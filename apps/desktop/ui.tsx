@@ -94,6 +94,13 @@ function Editor({
           </label>
           {(
             [
+              ["roam", "桌面散步", "在当前屏幕走走停停，靠近鼠标时停下。"],
+              [
+                "inertia",
+                "抛掷和回弹",
+                "轻放会停在手边，快速甩出会沿惯性弹跳。",
+              ],
+              ["bubbles", "心情气泡", "在动作、睡醒和来访时偶尔说一句。"],
               ["door", "开门迎客", "新来信可自动播放，关门后只留信。"],
               ["dnd", "勿扰", "隐藏桌宠，信箱照常收信。"],
               ["reduced", "减少动态效果", "保留静态角色和来信，暂停动作。"],
@@ -424,7 +431,7 @@ function App() {
                       ? "正在勿扰，信箱依旧开着。"
                       : s.prefs.reduced
                         ? "今天安安静静地陪着你。"
-                        : "点一下摸头，拖动桌宠换个位置。"}
+                        : "点按互动，甩动抛出，右键更多。"}
                   </p>
                   <button className="primary" onClick={() => page(2)}>
                     <Send />
@@ -464,6 +471,14 @@ function App() {
                           "☀️",
                           "🪁",
                           "🧡",
+                          "🤹",
+                          "📖",
+                          "⌨️",
+                          "🫧",
+                          "🪁",
+                          "🍪",
+                          "🎧",
+                          "🪄",
                         ][i]
                       }
                     </span>
@@ -477,7 +492,12 @@ function App() {
             </>
           )}
           {(tab === 1 || tab === 5) && (
-            <Editor key={tab} s={s} run={run} settings={tab === 5} />
+            <Editor
+              key={tab + "-" + JSON.stringify(s.prefs)}
+              s={s}
+              run={run}
+              settings={tab === 5}
+            />
           )}
           {tab === 2 && (
             <>

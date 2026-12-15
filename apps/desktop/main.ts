@@ -9,7 +9,7 @@ import {
   powerMonitor,
   safeStorage,
   dialog,
-  type Point,
+  type MenuItemConstructorOptions,
 } from "electron";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -18,8 +18,8 @@ import { readFile, stat } from "node:fs/promises";
 import koffi from "koffi";
 import { builtin, maxFile, code, type Pet } from "../../packages/protocol";
 import { importFile } from "../../packages/petpack";
-import { command, type Scene, type Bridge } from "./model";
-import { clampPosition } from "./runtime";
+import { command, tricks, type Scene, type Bridge } from "./model";
+import { Desktop } from "./desktop";
 import { Local } from "./local";
 import { Sync } from "./sync";
 const profile = process.env.HUAPET_PROFILE;
@@ -33,7 +33,7 @@ let panel: BrowserWindow,
   tray: Tray,
   db: Local,
   client: Sync;
-let dragging: Point | undefined,
+let desk: Desktop,
   locked = false,
   hidden = false,
   quitting = false,
@@ -54,32 +54,109 @@ function visibility() {
   const hide = locked || db.prefs.dnd || !!fullScreen();
   if (hide !== hidden) {
     hidden = hide;
+    desk.visibility(hide, performance.now());
     if (hide) {
-      drop();
       stage.hide();
       stage.webContents.send("play", { pet: db.pet, motion: "idle" });
     } else stage.showInactive();
   }
 }
-function place(point?: Point) {
-  const n = Math.round(db.prefs.size * 1.85),
-    a = screen.getPrimaryDisplay().workArea;
-  const p =
-    point ??
-    db.get("position", { x: a.x + a.width - n - 12, y: a.y + a.height - n });
-  const area = screen.getDisplayNearestPoint({
-    x: p.x + n / 2,
-    y: p.y + n / 2,
-  }).workArea;
-  const pos = clampPosition(p, area, n);
-  stage.setBounds({ ...pos, width: n, height: n });
+function nap() {
+  desk.toggleSleep(performance.now());
+  // 结束正在进行的串门或姿势，唤醒时单独播放舒展。
+  if (!desk.asleep) play({ pet: db.pet, motion: "wake" });
+  refreshTray();
 }
-function drop() {
-  if (!dragging) return;
-  dragging = undefined;
-  const [x, y] = stage.getPosition();
-  db.set("position", { x, y });
-  stage.setIgnoreMouseEvents(true, { forward: true });
+function doTrick(motion: keyof typeof tricks) {
+  if (desk.asleep) return;
+  if (motion === "zoom" && !db.prefs.reduced) {
+    desk.walk(performance.now());
+    panel.webContents.send("play", { pet: db.pet, motion });
+  } else play({ pet: db.pet, motion });
+}
+function options(): MenuItemConstructorOptions[] {
+  const prefs = db.prefs;
+  const active = !desk.asleep && !prefs.reduced;
+  function toggle(key: "roam" | "inertia" | "bubbles" | "dnd") {
+    db.set("prefs", { ...db.prefs, [key]: !db.prefs[key] });
+    desk.refresh();
+    visibility();
+    notify();
+  }
+  const items: MenuItemConstructorOptions[] = [
+    {
+      label: db.mail().some((m) => !m.seen) ? "打开未读来信" : "打开花伴",
+      click: show,
+    },
+    { label: desk.asleep ? "叫醒它" : "睡到我叫醒", click: nap },
+    {
+      label: "陪它玩",
+      enabled: active,
+      submenu: Object.entries(tricks).map(([motion, label]) => ({
+        label,
+        click: () => doTrick(motion as keyof typeof tricks),
+      })),
+    },
+    {
+      label: "来回走走",
+      enabled: active,
+      submenu: [
+        { label: "向左走", click: () => desk.walk(performance.now(), -1) },
+        { label: "向右走", click: () => desk.walk(performance.now(), 1) },
+      ],
+    },
+    { type: "separator" },
+    {
+      label: "桌面散步",
+      type: "checkbox",
+      checked: prefs.roam,
+      enabled: !prefs.reduced,
+      click: () => toggle("roam"),
+    },
+    {
+      label: "抛掷和回弹",
+      type: "checkbox",
+      checked: prefs.inertia,
+      enabled: !prefs.reduced,
+      click: () => toggle("inertia"),
+    },
+    {
+      label: "心情气泡",
+      type: "checkbox",
+      checked: prefs.bubbles,
+      click: () => toggle("bubbles"),
+    },
+    {
+      label: "勿扰",
+      type: "checkbox",
+      checked: prefs.dnd,
+      click: () => toggle("dnd"),
+    },
+    {
+      label: "找回桌宠",
+      click: () => {
+        if (db.prefs.dnd) toggle("dnd");
+        desk.refresh(true);
+      },
+    },
+    { type: "separator" },
+    { label: "退出花伴", click: () => app.quit() },
+  ];
+  return items;
+}
+function refreshTray() {
+  tray.setContextMenu(Menu.buildFromTemplate(options()));
+}
+function contextMenu() {
+  desk.menu = true;
+  desk.hover(true, performance.now());
+  Menu.buildFromTemplate(options()).popup({
+    window: stage,
+    callback: () => {
+      desk.menu = false;
+      desk.publish();
+    },
+  });
 }
 function show() {
   panel.show();
@@ -93,6 +170,7 @@ function notify() {
   if (lastPair && lastPair !== state.pair)
     play({ pet: db.pet, motion: "idle" });
   lastPair = state.pair;
+  refreshTray();
   panel.webContents.send("state", state);
   stage.webContents.send("state", {
     ...state,
@@ -105,7 +183,9 @@ function notify() {
   );
 }
 function play(scene: Scene) {
-  if (!hidden && !quitting) stage.webContents.send("play", scene);
+  if (quitting) return;
+  if (desk.action(scene.motion, performance.now(), scene.visit))
+    stage.webContents.send("play", scene);
   panel.webContents.send("play", scene);
 }
 function createWindow(petStage: boolean) {
@@ -148,17 +228,24 @@ async function execute(
   isStage: boolean,
 ): ReturnType<Bridge["run"]> {
   const c = command.parse(raw);
-  if (isStage && !["state", "show", "pat", "drag", "drop"].includes(c.op))
+  if (
+    isStage &&
+    !["state", "show", "pat", "press", "menu", "drag", "drop"].includes(c.op)
+  )
     return { error: "不可用" };
   if (c.op === "state") return { state: client.state() };
-  if (c.op === "drag" && isStage) {
-    const [x, y] = stage.getPosition(),
-      p = screen.getCursorScreenPoint();
-    dragging = { x: p.x - x, y: p.y - y };
-    return {};
-  }
-  if (c.op === "drop") {
-    drop();
+  if (
+    c.op === "press" ||
+    c.op === "drag" ||
+    c.op === "drop" ||
+    c.op === "menu"
+  ) {
+    if (!isStage) return { error: "不可用" };
+    const now = performance.now();
+    if (c.op === "press") desk.press(now);
+    else if (c.op === "drag") desk.drag();
+    else if (c.op === "drop") desk.drop(c.cancel, now);
+    else contextMenu();
     return {};
   }
   if (c.op === "show") {
@@ -197,12 +284,19 @@ async function execute(
       db.set("prefs", c.prefs);
     });
     imported = undefined;
-    place();
+    desk.refresh();
     visibility();
     play({ pet: next, motion: "idle" });
   }
-  if (c.op === "do" || c.op === "pat")
-    play({ pet: db.pet, motion: c.op === "do" ? c.motion : "pat" });
+  if (c.op === "do") {
+    doTrick(c.motion);
+    return {};
+  }
+  if (c.op === "pat") {
+    if (desk.asleep) nap();
+    else play({ pet: db.pet, motion: "pat" });
+    return {};
+  }
   if (c.op === "simulate") {
     const m = db.simulate();
     if (client.active) void client.present(m);
@@ -260,33 +354,46 @@ async function start() {
   panel = createWindow(false);
   stage = createWindow(true);
   stage.setIgnoreMouseEvents(true, { forward: true });
-  place();
+  desk = new Desktop(
+    db,
+    {
+      primary: () => screen.getPrimaryDisplay().workArea,
+      area: (p) =>
+        screen.getDisplayNearestPoint({
+          x: Math.round(p.x),
+          y: Math.round(p.y),
+        }).workArea,
+      cursor: () => screen.getCursorScreenPoint(),
+      place: (rect, frame) => {
+        const before = stage.getBounds();
+        if (
+          rect.x !== before.x ||
+          rect.y !== before.y ||
+          rect.width !== before.width ||
+          rect.height !== before.height
+        )
+          stage.setBounds(rect);
+        stage.webContents.send("body", frame);
+      },
+      intercept: (on) => stage.setIgnoreMouseEvents(!on, { forward: true }),
+    },
+    performance.now(),
+  );
+  desk.publish();
   tray = new Tray(join(__dirname, "icon.png"));
   tray.on("click", show);
-  tray.setContextMenu(
-    Menu.buildFromTemplate([
-      { label: "打开花伴", click: show },
-      {
-        label: "找回桌宠",
-        click: () => {
-          db.set("position", {
-            x: screen.getPrimaryDisplay().workArea.x + 25,
-            y: screen.getPrimaryDisplay().workArea.y + 25,
-          });
-          place();
-        },
-      },
-      { label: "退出", click: () => app.quit() },
-    ]),
-  );
+  refreshTray();
+  ipcMain.on("body-ready", (e) => {
+    if (e.sender === stage.webContents && e.senderFrame?.url === url + "#stage")
+      desk.publish();
+  });
   ipcMain.on("hit", (e, v) => {
     if (
       e.sender === stage.webContents &&
       e.senderFrame?.url === url + "#stage" &&
-      !dragging &&
       typeof v === "boolean"
     )
-      stage.setIgnoreMouseEvents(!v, { forward: true });
+      desk.hover(v, performance.now());
   });
   ipcMain.handle("command", async (e, raw) => {
     const petStage = e.sender === stage.webContents;
@@ -312,10 +419,13 @@ async function start() {
   ]);
   visibility();
   if (!hidden) stage.showInactive();
-  panel.show();
+  if (!db.get("introduced", false)) {
+    panel.show();
+    db.set("introduced", true);
+  }
   notify();
-  screen.on("display-removed", () => place());
-  screen.on("display-metrics-changed", () => place());
+  screen.on("display-removed", () => desk.refresh());
+  screen.on("display-metrics-changed", () => desk.refresh());
   powerMonitor.on("lock-screen", () => {
     locked = true;
     visibility();
@@ -330,12 +440,12 @@ async function start() {
     void client.sync();
   });
   setInterval(visibility, 1100);
-  setInterval(() => {
-    if (dragging) {
-      const p = screen.getCursorScreenPoint();
-      place({ x: p.x - dragging.x, y: p.y - dragging.y });
-    }
-  }, 24);
+  function frame() {
+    if (quitting) return;
+    desk.tick(performance.now());
+    setTimeout(frame, desk.body.phase === "still" && !desk.pressed ? 50 : 16);
+  }
+  frame();
   setInterval(() => void client.sync(), 60000);
   client.connect();
   void client.sync();

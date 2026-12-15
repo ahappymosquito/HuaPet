@@ -1,4 +1,5 @@
 // 两个窗口共享的可见状态、动作和有限命令集合，不含中转凭据。
+import type { BodyFrame } from "./physics";
 import { z } from "zod";
 import {
   anchor,
@@ -23,6 +24,14 @@ export const tricks = {
   stretch: "伸懒腰",
   float: "乘风",
   wiggle: "摇尾巴",
+  juggle: "抛彩球",
+  read: "读绘本",
+  code: "敲键盘",
+  bubbles: "吹泡泡",
+  kite: "放风筝",
+  munch: "啃饼干",
+  listen: "听音乐",
+  magic: "变魔术",
 };
 export type Motion =
   | keyof typeof tricks
@@ -31,8 +40,16 @@ export type Motion =
   | "idle"
   | "enter"
   | "leave"
-  | "wait";
+  | "wait"
+  | "held"
+  | "air"
+  | "land"
+  | "walk"
+  | "wake";
 export const prefs = z.object({
+  roam: z.boolean(),
+  inertia: z.boolean(),
+  bubbles: z.boolean(),
   size: z.int().min(80).max(180),
   dnd: z.boolean(),
   door: z.boolean(),
@@ -40,6 +57,7 @@ export const prefs = z.object({
   side: z.enum(["left", "right"]),
 });
 export const command = z.discriminatedUnion("op", [
+  z.object({ op: z.literal("drop"), cancel: z.boolean() }),
   z.object({
     op: z.literal("save"),
     name: petName,
@@ -68,8 +86,10 @@ export const command = z.discriminatedUnion("op", [
       "simulate",
       "sync",
       "show",
+      "menu",
+      "press",
       "drag",
-      "drop",
+
       "pat",
       "state",
       "quit",
@@ -102,9 +122,7 @@ declare global {
   }
 }
 export type Bridge = {
-  run: (
-    cmd: Command,
-  ) => Promise<{
+  run: (cmd: Command) => Promise<{
     error?: string;
     code?: string;
     imported?: Pet;
@@ -113,5 +131,6 @@ export type Bridge = {
   listen: (fn: (state: Snapshot) => void) => void;
   play: (fn: (scene: Scene) => void) => void;
   inbox: (fn: () => void) => void;
+  body: (fn: (body: BodyFrame) => void) => () => void;
   hit: (inside: boolean) => void;
 };

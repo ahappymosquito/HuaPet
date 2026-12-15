@@ -1,8 +1,25 @@
 // 以单调时钟编排入场、心意、停留和离场，独立计算身体运动与粒子轨迹。
 import type { Motion, Scene } from "./model";
 import type { Pose } from "../../packages/animals";
+export function duration(m: Motion) {
+  return [
+    "read",
+    "code",
+    "juggle",
+    "bubbles",
+    "kite",
+    "listen",
+    "magic",
+    "munch",
+    "sleep",
+  ].includes(m)
+    ? 5600
+    : m === "wake"
+      ? 1450
+      : 2600;
+}
 export function timeline(scene: Scene, ms: number): Motion {
-  if (!scene.visit) return ms < 2600 ? scene.motion : "idle";
+  if (!scene.visit) return ms < duration(scene.motion) ? scene.motion : "idle";
   if (ms < 1050) return "enter";
   if (ms < 2250) return "wave";
   if (ms < 5250) return scene.motion;
@@ -25,6 +42,53 @@ export function movement(m: Motion, ms: number, side = 1) {
     pose: Pose = "rest",
     effect = "";
   switch (m) {
+    case "held":
+      pose = "carry";
+      break;
+    case "air":
+      pose = "air";
+      break;
+    case "land":
+      pose = "land";
+      break;
+    case "walk":
+      pose = "run";
+      break;
+    case "wake":
+      pose = "stretch";
+      sy = 1 - 0.17 * Math.max(0, 1 - t);
+      effect = "✦";
+      break;
+    case "juggle":
+      pose = "play";
+      angle = 0.035 * s;
+      break;
+    case "read":
+      pose = "read";
+      break;
+    case "code":
+      pose = "type";
+      break;
+    case "bubbles":
+      pose = "eat";
+      break;
+    case "munch":
+      pose = "eat";
+      sy = 1 - 0.028 * hop;
+      break;
+    case "kite":
+      pose = "wave";
+      angle = 0.06 * c;
+      break;
+    case "magic":
+      pose = "wave";
+      effect = "✦";
+      break;
+    case "listen":
+      pose = "listen";
+      angle = 0.09 * s;
+      effect = "♫";
+      break;
     case "enter":
     case "leave": {
       const entering = m === "enter";
@@ -32,7 +96,7 @@ export function movement(m: Motion, ms: number, side = 1) {
       x = -side * 1.8 * (entering ? (1 - f) ** 2 : f * f);
       mirror = entering ? side : -side;
       pose = "run";
-      y = -0.09 * Math.abs(Math.sin(3 * a));
+      y = -0.045 * Math.abs(Math.sin(3 * a));
       break;
     }
     case "zoom":
@@ -57,7 +121,7 @@ export function movement(m: Motion, ms: number, side = 1) {
       effect = "✦";
       break;
     case "spin":
-      sx = Math.cos(a);
+      sx = Math.sign(Math.cos(a) || 1) * (0.32 + 0.68 * Math.abs(Math.cos(a)));
       pose = "happy";
       y = -0.1 * hop;
       effect = "✧";
@@ -77,8 +141,7 @@ export function movement(m: Motion, ms: number, side = 1) {
       effect = "♫";
       break;
     case "snack":
-      pose = "sniff";
-      effect = "🍪";
+      pose = "eat";
       sy = 1 - 0.07 * hop;
       break;
     case "hug":
@@ -90,12 +153,12 @@ export function movement(m: Motion, ms: number, side = 1) {
       break;
     case "flower":
       pose = "wave";
-      effect = "🌷";
+      effect = "✧";
       angle = 0.06 * s;
       break;
     case "rain":
       pose = "blink";
-      effect = "☂";
+      effect = "";
       x = 0.09 * s;
       break;
     case "star":
@@ -109,7 +172,7 @@ export function movement(m: Motion, ms: number, side = 1) {
     case "bell":
       pose = "wave";
       angle = 0.09 * s;
-      effect = m === "bell" ? "🔔" : "";
+      effect = m === "bell" ? "♫" : "";
       break;
     case "thanks":
     case "bow":
@@ -132,7 +195,7 @@ export function movement(m: Motion, ms: number, side = 1) {
       break;
     case "tea":
       pose = "sleep";
-      effect = "🍵";
+      effect = "";
       angle = 0.05 * s;
       break;
     case "sneeze":
@@ -157,7 +220,7 @@ export function movement(m: Motion, ms: number, side = 1) {
       break;
     default:
       sy = 1 + 0.017 * Math.sin(a * 0.52);
-      pose = t % 4.3 < 0.17 ? "blink" : "rest";
+      pose = (t + 1.3) % 4.3 < 0.15 ? "blink" : "rest";
   }
   return { x, y, sx, sy, angle, mirror, pose, effect };
 }

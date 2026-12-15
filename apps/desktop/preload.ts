@@ -6,6 +6,17 @@ const bridge: Bridge = {
   listen: (f) => void ipcRenderer.on("state", (_, s) => f(s)),
   play: (f) => void ipcRenderer.on("play", (_, s) => f(s)),
   inbox: (f) => void ipcRenderer.on("inbox", () => f()),
+  body: (fn) => {
+    const update = (
+      _: Electron.IpcRendererEvent,
+      body: Parameters<typeof fn>[0],
+    ) => fn(body);
+    ipcRenderer.on("body", update);
+    ipcRenderer.send("body-ready");
+    return () => {
+      ipcRenderer.removeListener("body", update);
+    };
+  },
   hit: (inside) => ipcRenderer.send("hit", inside),
 };
 contextBridge.exposeInMainWorld("pet", bridge);

@@ -48,13 +48,17 @@ export class Local {
     return this.get<Pet>("pet", builtin("fox"));
   }
   get prefs() {
-    return this.get<Snapshot["prefs"]>("prefs", {
+    return {
       size: 132,
       dnd: false,
       door: true,
       reduced: false,
-      side: "left",
-    });
+      side: "left" as const,
+      roam: true,
+      inertia: true,
+      bubbles: true,
+      ...this.get<Partial<Snapshot["prefs"]>>("prefs", {}),
+    };
   }
   mail() {
     return this.db

@@ -1,48 +1,35 @@
-// 在高分屏 Canvas 上绘制角色和粒子，使用真实像素透明度判断桌面点击区域。
+// 桌面舞台及预览共用连续绘制循环，拖动时保持捕获，其余时间只接收实心像素点击。
 import React, { useEffect, useRef } from "react";
 import { animal } from "../../packages/animals";
 import type { Pet } from "../../packages/protocol";
-import { movement, timeline } from "./runtime";
-import type { Scene, Snapshot } from "./model";
-const images = new Map<string, HTMLImageElement>();
-function load(src: string) {
-  let image = images.get(src);
-  if (!image) {
-    image = new Image();
-    image.src = src;
-    if (src.startsWith("data:image/png")) return image;
-    if (images.size > 130) images.delete(images.keys().next().value!);
-    images.set(src, image);
-  }
-  return image;
-}
-const sheet = (p: Pet) => p.tracks?.idle;
+import type { Snapshot, Scene, Motion } from "./model";
+import type { BodyFrame } from "./physics";
+import { paint } from "./paint";
+import { timeline } from "./runtime";
+import { chooseIdle, hintFor } from "./behavior";
 export function Portrait({ p }: { p: Pet }) {
-  const t = sheet(p);
   const ref = useRef<HTMLCanvasElement>(null);
+  const track = p.tracks?.idle;
   useEffect(() => {
-    const img = load(
-      t
-        ? "data:image/png;base64," + t.image
-        : "data:image/svg+xml;charset=utf-8," +
-            encodeURIComponent(animal(p.skin === "bun")),
-    );
-    let active = true;
-    img
-      .decode()
-      .then(() => {
-        if (!active || !ref.current) return;
-        const canvas = ref.current;
-        canvas.width = img.naturalWidth / (t?.frames || 1);
-        canvas.height = img.naturalHeight;
-        canvas.getContext("2d")!.drawImage(img, 0, 0);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
+    const canvas = ref.current!,
+      ctx = canvas.getContext("2d")!;
+    if (!track) {
+      canvas.width = canvas.height = 256;
+      animal(ctx, p.skin === "bun", "rest", 0);
+      return;
+    }
+    const img = new Image();
+    img.onload = () => {
+      canvas.width = img.naturalWidth / track.frames;
+      canvas.height = img.naturalHeight;
+      ctx.drawImage(img, 0, 0);
     };
-  }, [p.skin, t?.image]);
-  return <canvas ref={ref} className="portrait" aria-label={p.displayName} />;
+    img.src = "data:image/png;base64," + track.image;
+    return () => {
+      img.onload = null;
+    };
+  }, [track?.image, track?.frames, p.skin]);
+  return <canvas className="portrait" ref={ref} aria-label={p.displayName} />;
 }
 export function Stage({
   state,
@@ -54,219 +41,238 @@ export function Stage({
   scene?: Scene;
 }) {
   const ref = useRef<HTMLCanvasElement>(null),
-    latest = useRef(state);
-  latest.current = state;
+    latest = useRef({ state, scene });
+  latest.current = { state, scene };
+  const down = useRef<{
+    x: number;
+    y: number;
+    moving: boolean;
+    badge: boolean;
+  } | null>(null);
+  const badge = useRef<{ x: number; y: number } | undefined>(undefined);
+  const pointer = useRef({ x: -1, y: -1 });
   useEffect(() => {
     const canvas = ref.current!,
       ctx = canvas.getContext("2d", { willReadFrequently: stage })!;
+    let body: BodyFrame = {
+      foot: { x: 0, y: 0 },
+      phase: "still",
+      squash: 0,
+      tilt: 0,
+      stride: 0,
+      asleep: false,
+      facing: 1,
+    };
+    let current: Scene | undefined,
+      previous: Scene | undefined,
+      priorMotion: Motion = "idle";
     const init = performance.now();
-    let last = -1000,
-      tick = 0,
-      lastHit = false,
-      pointer = { x: -1, y: -1 },
-      next = init + 12000;
-    let current = scene,
-      started = init;
-    const source = new Map<string, HTMLImageElement>();
-    function hit() {
-      if (!stage) return;
-      const { x, y } = pointer;
-      const on =
-        x >= 0 &&
-        y >= 0 &&
-        x < canvas.width &&
-        y < canvas.height &&
-        ctx.getImageData(x, y, 1, 1).data[3] > 40;
-      if (on !== lastHit) {
-        lastHit = on;
-        window.pet.hit(on);
+    let started = init,
+      next = init + 12000,
+      last = -1000,
+      raf = 0,
+      look = 0,
+      hint = "",
+      until = 0,
+      hit = false;
+    const images = new Map<string, HTMLImageElement>();
+    let material = state.pet.tracks?.idle.image;
+    function load(src: string) {
+      const old = images.get(src);
+      if (old) return old;
+      const img = new Image();
+      img.src = "data:image/png;base64," + src;
+      if (images.size >= 8) images.delete(images.keys().next().value!);
+      images.set(src, img);
+      return img;
+    }
+    function check() {
+      if (!stage || down.current) return;
+      const { x, y } = pointer.current;
+      const d = canvas.width / canvas.clientWidth;
+      const alpha =
+        x >= 0 && y >= 0 && x < canvas.clientWidth && y < canvas.clientHeight
+          ? ctx.getImageData(Math.floor(x * d), Math.floor(y * d), 1, 1).data[3]
+          : 0;
+      const inside = alpha > 60;
+      if (inside !== hit) {
+        hit = inside;
+        window.pet.hit(hit);
       }
     }
+    function begin(s: Scene, now: number) {
+      current = s;
+      started = now;
+      next = now + 12500 + Math.random() * 14500;
+      hint = hintFor(s.visit ? "enter" : s.motion);
+      until = now + 1650;
+      last = -1000;
+    }
+    const off = stage
+      ? window.pet.body((frame) => {
+          if (frame.cursor) {
+            const { x, y } = frame.cursor;
+            pointer.current =
+              x >= 0 &&
+              y >= 0 &&
+              x < canvas.clientWidth &&
+              y < canvas.clientHeight
+                ? frame.cursor
+                : { x: -1, y: -1 };
+          }
+          if (frame.asleep !== body.asleep) {
+            current = undefined;
+            hint = hintFor(frame.asleep ? "sleep" : "wake");
+            until = performance.now() + 1600;
+          }
+          if (frame.phase !== "still" || frame.asleep) {
+            current = undefined;
+            next = performance.now() + 12000;
+          }
+          if (frame.phase !== body.phase) last = -1000;
+          body = frame;
+        })
+      : undefined;
     function draw(now: number) {
-      tick = requestAnimationFrame(draw);
-      const { pet, prefs, mail } = latest.current;
-      const ms = now - started;
-      const motion = current ? timeline(current, ms) : "idle";
-      if (now - last < (prefs.reduced ? 400 : motion === "idle" ? 80 : 33))
+      raf = requestAnimationFrame(draw);
+      const {
+        scene,
+        state: { pet, prefs, mail },
+      } = latest.current;
+      if (material !== pet.tracks?.idle.image) {
+        images.clear();
+        material = pet.tracks?.idle.image;
+      }
+      if (scene !== previous) {
+        previous = scene;
+        if (scene) begin(scene, now);
+      }
+      const active = body.phase !== "still";
+      const motion = current ? timeline(current, now - started) : "idle";
+      if (current && motion === "idle" && current.visit) {
+        current = undefined;
+        images.clear();
+      }
+      const slow = prefs.reduced && !active;
+      if (now - last < (slow ? 180 : active || motion !== "idle" ? 14 : 30))
         return;
       last = now;
-      if (motion === "idle" && now > next && !prefs.reduced) {
-        current = {
-          pet,
-          motion: (["stretch", "wiggle", "sleep", "peek", "sneeze"] as const)[
-            Math.floor(Math.random() * 5)
-          ],
-        };
-        started = now;
-        next = now + 18000 + Math.random() * 24000;
-        return;
+      const width = canvas.clientWidth;
+      if (!width || document.hidden) return;
+      if (!stage) body.foot = { x: width * 0.5, y: width * 0.865 };
+      else if (!body.foot.y) return;
+      if (
+        motion === "idle" &&
+        !active &&
+        !body.asleep &&
+        now >= next &&
+        !prefs.reduced
+      ) {
+        priorMotion = chooseIdle(priorMotion);
+        begin({ pet, motion: priorMotion }, now);
       }
-      const p = motion !== "idle" && current ? current.pet : pet;
-      const d = window.devicePixelRatio;
-      const size = Math.round(canvas.clientWidth * d);
-      if (size < 1) return;
-      if (canvas.width !== size) canvas.width = canvas.height = size;
-      ctx.setTransform(size / 256, 0, 0, size / 256, 0, 0);
-      ctx.clearRect(0, 0, 256, 256);
-      const time = prefs.reduced ? 0 : ms;
-      const { x, y, sx, sy, angle, pose, effect, mirror } = movement(
-        prefs.reduced ? "idle" : motion,
-        time,
-        prefs.side === "left" ? 1 : -1,
-      );
-      const key =
-        pose === "run"
-          ? "walk"
-          : pose === "wave"
-            ? "wave"
-            : pose === "happy"
-              ? "happy"
-              : "idle";
-      const track = p.tracks?.[key] ?? p.tracks?.idle;
-      const step = Math.floor(time / (motion === "idle" ? 190 : 95)) % 8;
-      const name = track ? track.image : p.skin + pose + step;
-      let img = source.get(name);
-      if (!img) {
-        if (track && source.size >= 4) source.clear();
-        img = load(
-          track
-            ? "data:image/png;base64," + track.image
-            : "data:image/svg+xml;charset=utf-8," +
-                encodeURIComponent(
-                  animal(p.skin === "bun", prefs.reduced ? "rest" : pose, step),
-                ),
-        );
-        source.set(name, img);
-      }
-      if (img.naturalWidth) {
-        const fw = img.naturalWidth / (track?.frames ?? 1),
-          fh = img.naturalHeight;
-        const frame = track
-          ? Math.floor((time / 1000) * track.fps) % track.frames
-          : 0;
-        const scale = 138 / Math.max(fw, fh);
-        const w = fw * scale,
-          h = fh * scale;
-        const foot = Math.min(223, 250 - (1 - p.anchor.y) * h);
-        const center = Math.max(
-          p.anchor.x * w + 2,
-          Math.min(128, 254 - w * (1 - p.anchor.x)),
-        );
-        ctx.save();
-        ctx.translate(center + x * 138, foot + y * 138);
-        ctx.rotate(angle);
-        ctx.scale(sx * mirror, sy);
-        ctx.drawImage(
-          img,
-          fw * frame,
-          0,
-          fw,
-          fh,
-          -w * p.anchor.x,
-          -h * p.anchor.y,
-          w,
-          h,
-        );
-        ctx.restore();
-      }
-      if (effect) {
-        for (let i = 0; i < 5; i++) {
-          const u = (time / 1600 + i * 0.2) % 1;
-          ctx.save();
-          ctx.globalAlpha = Math.sin(Math.PI * u);
-          ctx.translate(128 + Math.sin(i * 7 + u * 2) * 72, 118 - 98 * u);
-          ctx.rotate(0.2 * Math.sin(i + u * 5));
-          ctx.fillStyle =
-            effect === "★" || effect === "✦"
-              ? "#ed9a2c"
-              : effect === "z"
-                ? "#397cad"
-                : "#f05d78";
-          ctx.font = "bold " + (16 + 8 * u) + 'px "Segoe UI Emoji",sans-serif';
-          ctx.fillText(effect, -9, 0);
-          ctx.restore();
-        }
-      }
-      if (stage && mail.some((m) => !m.seen)) {
-        ctx.fillStyle = "#cb405c";
-        ctx.beginPath();
-        ctx.arc(193, 82, 17, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = "white";
-        for (const [x, y, r] of [
-          [193, 86, 6],
-          [185, 80, 2.6],
-          [190, 75, 2.6],
-          [196, 75, 2.6],
-          [201, 80, 2.6],
-        ]) {
-          ctx.beginPath();
-          ctx.arc(x, y, r, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-      hit();
+      const pixels = Math.round(width * devicePixelRatio);
+      if (canvas.width !== pixels) canvas.width = canvas.height = pixels;
+      ctx.setTransform(pixels / width, 0, 0, pixels / width, 0, 0);
+      ctx.clearRect(0, 0, width, width);
+      const size = stage ? prefs.size : width * 0.53;
+      const x = pointer.current.x;
+      const focus =
+        x < 0 ? 0 : Math.min(1, Math.max(-1, ((x - body.foot.x) / size) * 2.5));
+      look += (focus - look) * 0.16;
+      const ms = now - started;
+      let bubble = now < until ? hint : "";
+      if (current?.visit && ms > 2300 && ms < 4400)
+        bubble = hintFor(current.motion);
+      if (current?.visit && ms > 6600 && ms < 7700) bubble = hintFor("leave");
+      if (!current && !body.asleep && now - init < 2200) bubble = "右键找我玩";
+      badge.current = paint(ctx, {
+        width,
+        size,
+        body,
+        pet,
+        scene: current,
+        ms,
+        clock: now - init,
+        look,
+        reduced: prefs.reduced,
+        side: prefs.side === "left" ? 1 : -1,
+        unread: stage && mail.some((m) => !m.seen),
+        hint: stage && prefs.bubbles ? bubble : "",
+        load,
+      });
+      check();
     }
-    function move(e: MouseEvent) {
-      pointer = {
-        x: e.offsetX * devicePixelRatio,
-        y: e.offsetY * devicePixelRatio,
-      };
-      hit();
-    }
-    function leave() {
-      pointer.x = -1;
-      hit();
-    }
+    const move = (e: MouseEvent) => {
+      pointer.current = { x: e.offsetX, y: e.offsetY };
+      if (down.current && !(e.buttons & 1)) release(true);
+      check();
+    };
+    const leave = () => {
+      pointer.current.x = -1;
+      check();
+    };
     canvas.addEventListener("mousemove", move);
     canvas.addEventListener("mouseleave", leave);
     draw(init);
     return () => {
-      cancelAnimationFrame(tick);
+      off?.();
+      cancelAnimationFrame(raf);
       canvas.removeEventListener("mousemove", move);
       canvas.removeEventListener("mouseleave", leave);
     };
-  }, [scene, state.pet.skin, state.prefs.reduced]);
-  const down = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  }, [stage]);
   function release(cancel = false) {
     const p = down.current;
-    down.current = null;
     if (!p) return;
-    if (p.moved) void window.pet.run({ op: "drop" });
-    else if (!cancel)
-      void window.pet.run({
-        op: stage && state.mail.some((m) => !m.seen) ? "show" : "pat",
-      });
+    down.current = null;
+    if (stage) void window.pet.run({ op: "drop", cancel });
+    if (!cancel && !p.moving)
+      void window.pet.run({ op: p.badge ? "show" : "pat" });
   }
   return (
     <canvas
-      ref={ref}
       className="stage"
+      ref={ref}
       aria-label={state.pet.displayName}
       onContextMenu={(e) => {
         e.preventDefault();
-        void window.pet.run({ op: "show" });
+        if (stage) void window.pet.run({ op: "menu" });
       }}
       onPointerDown={(e) => {
         if (e.button !== 0) return;
         e.currentTarget.setPointerCapture(e.pointerId);
-        down.current = { x: e.screenX, y: e.screenY, moved: false };
+        const b = badge.current;
+        down.current = {
+          x: e.screenX,
+          y: e.screenY,
+          moving: false,
+          badge:
+            !!b &&
+            Math.hypot(
+              e.nativeEvent.offsetX - b.x,
+              e.nativeEvent.offsetY - b.y,
+            ) < 18,
+        };
+        if (stage) void window.pet.run({ op: "press" });
       }}
       onPointerMove={(e) => {
         const p = down.current;
         if (
           stage &&
           p &&
-          !p.moved &&
-          Math.hypot(p.x - e.screenX, p.y - e.screenY) > 3
+          !p.moving &&
+          Math.hypot(p.x - e.screenX, p.y - e.screenY) > 4
         ) {
-          p.moved = true;
+          p.moving = true;
           void window.pet.run({ op: "drag" });
         }
       }}
-      onPointerUp={() => release()}
-      onLostPointerCapture={() => release(true)}
+      onPointerUp={(e) => {
+        if (e.button === 0) release();
+      }}
       onPointerCancel={() => release(true)}
+      onLostPointerCapture={() => release(true)}
     />
   );
 }

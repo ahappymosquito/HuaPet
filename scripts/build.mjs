@@ -1,7 +1,7 @@
 // 打包两个 Electron 进程、受限桥接和中转入口，生成同源托盘图标。
 import { build } from "esbuild";
 import { mkdir, writeFile, copyFile } from "node:fs/promises";
-import sharp from "sharp";
+import { createCanvas, Path2D } from "@napi-rs/canvas";
 import pngToIco from "png-to-ico";
 import { animal } from "../packages/animals.ts";
 await mkdir("dist", { recursive: true });
@@ -38,7 +38,8 @@ await Promise.all([
   copyFile("apps/desktop/index.html", "dist/index.html"),
   copyFile("apps/desktop/style.css", "dist/style.css"),
 ]);
-await sharp(Buffer.from(animal(false, "wave", 1)))
-  .png()
-  .toFile("dist/icon.png");
+Object.assign(globalThis, { Path2D });
+const icon = createCanvas(256, 256);
+animal(icon.getContext("2d"), false, "wave", 1);
+await writeFile("dist/icon.png", icon.toBuffer("image/png"));
 await writeFile("dist/icon.ico", await pngToIco("dist/icon.png"));

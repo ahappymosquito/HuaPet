@@ -1,6 +1,7 @@
 // 在无图形界面的 Node 环境检查所有姿势、入场时序、多屏边界和归档限制。
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createCanvas, Path2D } from "@napi-rs/canvas";
 import sharp from "sharp";
 import { ZipFile } from "yazl";
 import { animal, type Pose } from "../packages/animals";
@@ -9,25 +10,36 @@ import { importFile } from "../packages/petpack";
 import { tricks, type Motion } from "../apps/desktop/model";
 import { movement, timeline, clampPosition } from "../apps/desktop/runtime";
 
-test("28 个动作和 128 张角色分层关键帧可渲染", async () => {
+Object.assign(globalThis, { Path2D });
+function sprite(bunny: boolean, pose: Pose, n: number) {
+  const canvas = createCanvas(256, 256);
+  animal(
+    canvas.getContext("2d") as unknown as CanvasRenderingContext2D,
+    bunny,
+    pose,
+    (n * Math.PI) / 4,
+  );
+  return canvas.toBuffer("image/png");
+}
+test("36 个自主动作、心意和回礼，16 种姿势各采样两只宠物的 8 个关键帧", async () => {
   const motions = Object.keys({
     ...tricks,
     ...wishes,
     ...responses,
   }) as Motion[];
-  assert.equal(motions.length, 28);
-  const poses = new Set<Pose>(["rest", "blink"]);
+  assert.equal(motions.length, 36);
+  const poses = new Set<Pose>(["rest", "blink", "carry", "land", "air"]);
   for (const m of motions)
     for (let i = 0; i < 2600; i += 50) {
       const f = movement(m, i);
       assert.ok([f.x, f.y, f.sx, f.sy, f.angle].every(Number.isFinite));
       poses.add(f.pose);
     }
-  assert.equal(poses.size, 8);
+  assert.equal(poses.size, 16);
   for (const p of poses)
     for (const bunny of [false, true])
       for (let n = 0; n < 8; n++) {
-        const { data, info } = await sharp(Buffer.from(animal(bunny, p, n)))
+        const { data, info } = await sharp(sprite(bunny, p, n))
           .ensureAlpha()
           .raw()
           .toBuffer({ resolveWithObject: true });
@@ -71,7 +83,7 @@ async function pack(name: string, image: Buffer, frames = 2) {
   return Buffer.concat(bytes);
 }
 test("宠物包规范、单图重编码、拒绝越界和无效格式", async () => {
-  const buf = await sharp(Buffer.from(animal(true)))
+  const buf = await sharp(sprite(true, "rest", 0))
     .webp()
     .toBuffer();
   const p = await importFile(await pack("cat.png", buf), true);

@@ -1,0 +1,158 @@
+// 用记录式桌面适配器覆盖可见窗口位移、抛掷碰撞、输入抢占与恢复，完全不启动 Electron。
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  Body,
+  windowFor,
+  limits,
+  type Area,
+  type BodyFrame,
+} from "../apps/desktop/physics";
+import { Desktop } from "../apps/desktop/desktop";
+import { Local } from "../apps/desktop/local";
+const area = { x: 0, y: 0, width: 1600, height: 870 };
+const left = { x: -1440, y: -200, width: 1440, height: 1040 };
+function fixture() {
+  const db = new Local(":memory:");
+  const frames: { window: Area; body: BodyFrame }[] = [];
+  const mouse = { x: 400, y: 250 };
+  let on = false;
+  const desk = new Desktop(
+    db,
+    {
+      primary: () => area,
+      area: (p) => (p.x < 0 ? left : area),
+      cursor: () => ({ ...mouse }),
+      place: (window, body) => frames.push({ window, body }),
+      intercept: (value) => {
+        on = value;
+      },
+    },
+    0,
+  );
+  desk.publish();
+  return { db, frames, mouse, desk, hit: () => on };
+}
+test("窗口随脚步移动并持久化，收起动画和关闭散步都能停住", () => {
+  const { db, desk, frames } = fixture();
+  const start = desk.body.point.x;
+  for (let ms = 0; ms < 16000; ms += 16) desk.tick(ms);
+  assert.ok(desk.body.point.x < start - 60);
+  assert.ok(frames.length > 55);
+  assert.equal(desk.body.phase, "still");
+  assert.equal(db.get("foot", { x: 0 }).x, desk.body.point.x);
+  const still = desk.body.point.x;
+  db.set("prefs", { ...db.prefs, roam: false });
+  desk.refresh();
+  desk.tick(60000);
+  assert.equal(desk.body.point.x, still);
+  db.set("prefs", { ...db.prefs, roam: true, reduced: true });
+  desk.refresh();
+  desk.tick(120000);
+  desk.walk(120000);
+  assert.equal(desk.body.phase, "still");
+  db.db.close();
+});
+test("正常甩出沿惯性运动，撞墙、落地回弹并在工作区内停稳", () => {
+  for (const hz of [30, 60, 120]) {
+    const b = new Body({ x: 1310, y: 260 }, area, 135);
+    b.grab({ x: 1300, y: 250 });
+    for (let n = 1; n <= 10; n++)
+      b.tick(0.01, { x: 1300 + 16 * n, y: 250 - 6 * n });
+    b.release(true);
+    assert.equal(b.phase, "air");
+    let bounced = false,
+      tilt = 0,
+      impact = 0;
+    for (let i = 0; i < hz * 6; i++) {
+      b.tick(1 / hz);
+      bounced ||= b.vx < 0;
+      tilt = Math.max(tilt, Math.abs(b.tilt));
+      impact = Math.max(impact, Math.abs(b.squash));
+      const { x, y } = b.point;
+      const bounds = limits(area, b.size);
+      assert.ok(
+        x >= bounds.left &&
+          x <= bounds.right &&
+          y >= bounds.top &&
+          y <= bounds.bottom,
+      );
+    }
+    assert.ok(bounced && tilt > 0.08 && impact > 0.04);
+    assert.equal(b.phase, "still");
+    assert.equal(b.point.y, 866);
+    assert.equal(b.tilt, 0);
+    assert.equal(b.squash, 0);
+  }
+});
+test("拖动捕获在空白区保持，跨屏轻放原位、取消甩动和空中抢停", () => {
+  const { db, desk, mouse, frames, hit } = fixture();
+  Object.assign(mouse, desk.body.point);
+  desk.press(10);
+  desk.drag();
+  desk.hover(false, 20);
+  assert.equal(hit(), true);
+  mouse.x = -800;
+  mouse.y = 530;
+  for (let t = 20; t < 1020; t += 16) desk.tick(t);
+  desk.drop(false, 1030);
+  assert.equal(hit(), false);
+  assert.equal(desk.body.phase, "still");
+  assert.ok(Math.abs(desk.body.point.x + 800) < 1);
+  const last = frames.at(-1)!;
+  assert.ok(last.window.x < 0 && last.window.x + last.window.width <= 0);
+  desk.press(1040);
+  desk.drag();
+  mouse.x += 180;
+  desk.tick(1070);
+  desk.drop(false, 1072);
+  assert.equal(desk.body.phase, "air");
+  desk.press(1090);
+  assert.equal(desk.body.phase, "still");
+  desk.drag();
+  mouse.x += 120;
+  desk.tick(1110);
+  desk.drop(true, 1120);
+  assert.equal(desk.body.phase, "still");
+  db.db.close();
+});
+test("睡眠、全屏、来访与按下的优先级高于自动散步", () => {
+  const { db, desk } = fixture();
+  desk.toggleSleep(15);
+  desk.tick(30000);
+  assert.equal(desk.action("heart", 30000, true), false);
+  assert.equal(desk.body.phase, "still");
+  desk.toggleSleep(30001);
+  desk.walk(30002);
+  assert.equal(desk.body.phase, "walk");
+  desk.action("heart", 30100, true);
+  assert.equal(desk.body.phase, "still");
+  desk.visibility(true, 31000);
+  desk.tick(65000);
+  assert.equal(desk.body.phase, "still");
+  desk.visibility(false, 66000);
+  desk.press(67000);
+  desk.tick(130000);
+  assert.equal(desk.body.phase, "still");
+  db.db.close();
+});
+test("不同大小、负原点和四角的窗口均保留实际脚底坐标", () => {
+  for (const a of [area, left])
+    for (const size of [80, 132, 180]) {
+      const b = limits(a, size);
+      for (const x of [b.left, b.right])
+        for (const y of [b.top, b.bottom]) {
+          const r = windowFor({ x, y }, a, size);
+          assert.ok(
+            r.x >= a.x &&
+              r.y >= a.y &&
+              r.x + r.width <= a.x + a.width &&
+              r.y + r.height <= a.y + a.height,
+          );
+          assert.ok(
+            Math.abs(r.x + r.foot.x - x) < 0.001 &&
+              Math.abs(r.y + r.foot.y - y) < 0.001,
+          );
+        }
+    }
+});

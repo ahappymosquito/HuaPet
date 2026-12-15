@@ -1,0 +1,54 @@
+{
+  "name": "huapet",
+  "productName": "HuaPet",
+  "version": "0.2.0",
+  "private": true,
+  "description": "花伴 · 双人桌宠与来访信箱",
+  "author": "HuaPet",
+  "license": "UNLICENSED",
+  "main": "dist/main.cjs",
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "build": "node scripts/build.mjs",
+    "start": "npm run build && electron .",
+    "make": "npm run build && electron-forge make --platform=win32 --arch=x64",
+    "relay": "tsx apps/relay/start.ts",
+    "invite": "tsx apps/relay/enroll.ts",
+    "verify": "node scripts/verify.mjs"
+  },
+  "dependencies": {
+    "@fastify/rate-limit": "^11.3.0",
+    "@fastify/websocket": "^11.3.8",
+    "fastify": "^5.12.9",
+    "koffi": "^3.5.0",
+    "sharp": "^0.35.6",
+    "ws": "^8.23.2",
+    "yauzl": "^3.4.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@electron-forge/cli": "^8.0.1",
+    "@electron-forge/maker-zip": "^8.0.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/ws": "^8.18.2",
+    "@types/yauzl": "^3.4.0",
+    "@types/yazl": "^3.3.1",
+    "electron": "^45.7.0",
+    "esbuild": "^0.28.2",
+    "lucide-react": "^1.92.0",
+    "png-to-ico": "^3.0.2",
+    "prettier": "^3.10.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "yazl": "^3.3.1"
+  },
+  "config": {
+    "forge": "./forge.config.js"
+  }
+}

@@ -1,0 +1,12 @@
+node_modules/
+dist/
+out/
+release/
+data/
+*.sqlite*
+*.log
+.env*
+.tmp/
+*.pem
+*.key
+*.tgz

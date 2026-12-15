@@ -1,0 +1,117 @@
+// 两个窗口共享的可见状态、动作和有限命令集合，不含中转凭据。
+import { z } from "zod";
+import {
+  anchor,
+  code,
+  petName,
+  uuid,
+  wish,
+  reaction,
+  type Letter,
+  type Pet,
+} from "../../packages/protocol";
+export const tricks = {
+  wave: "挥爪",
+  jump: "蹦高",
+  twist: "扭扭舞",
+  spin: "转圈",
+  bow: "鞠躬",
+  peek: "躲猫猫",
+  sleep: "打盹",
+  zoom: "小跑",
+  sneeze: "打喷嚏",
+  stretch: "伸懒腰",
+  float: "乘风",
+  wiggle: "摇尾巴",
+};
+export type Motion =
+  | keyof typeof tricks
+  | z.infer<typeof wish>
+  | z.infer<typeof reaction>
+  | "idle"
+  | "enter"
+  | "leave"
+  | "wait";
+export const prefs = z.object({
+  size: z.int().min(80).max(180),
+  dnd: z.boolean(),
+  door: z.boolean(),
+  reduced: z.boolean(),
+  side: z.enum(["left", "right"]),
+});
+export const command = z.discriminatedUnion("op", [
+  z.object({
+    op: z.literal("save"),
+    name: petName,
+    anchor,
+    skin: z.enum(["fox", "bun", "custom"]),
+    prefs,
+  }),
+  z.object({
+    op: z.literal("do"),
+    motion: z.enum(
+      Object.keys(tricks) as [keyof typeof tricks, ...(keyof typeof tricks)[]],
+    ),
+  }),
+  z.object({ op: z.literal("enter"), url: z.string().max(240), code }),
+  z.object({ op: z.literal("bind"), code }),
+  z.object({ op: z.literal("share"), peer: uuid, pair: uuid }),
+  z.object({ op: z.literal("send"), kind: wish, pair: uuid }),
+  z.object({ op: z.literal("open"), id: uuid }),
+  z.object({ op: z.literal("revoke"), id: uuid }),
+  z.object({ op: z.literal("respond"), id: uuid, kind: reaction }),
+  z.object({
+    op: z.enum([
+      "invite",
+      "import",
+      "unlink",
+      "simulate",
+      "sync",
+      "show",
+      "drag",
+      "drop",
+      "pat",
+      "state",
+      "quit",
+    ]),
+  }),
+]);
+export type Command = z.infer<typeof command>;
+export type Mail = Letter & {
+  seen: boolean;
+  mock?: boolean;
+  pending?: boolean;
+};
+export type Snapshot = {
+  pet: Pet;
+  prefs: z.infer<typeof prefs>;
+  mail: Mail[];
+  pending: number;
+  online: boolean;
+  account?: string;
+  peer?: string;
+  pair?: string;
+  shared?: string;
+  error?: string;
+  server?: string;
+};
+export type Scene = { pet: Pet; motion: Motion; visit?: boolean };
+declare global {
+  interface Window {
+    pet: Bridge;
+  }
+}
+export type Bridge = {
+  run: (
+    cmd: Command,
+  ) => Promise<{
+    error?: string;
+    code?: string;
+    imported?: Pet;
+    state?: Snapshot;
+  }>;
+  listen: (fn: (state: Snapshot) => void) => void;
+  play: (fn: (scene: Scene) => void) => void;
+  inbox: (fn: () => void) => void;
+  hit: (inside: boolean) => void;
+};

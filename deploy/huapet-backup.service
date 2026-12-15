@@ -1,0 +1,18 @@
+# 花伴每日私有快照，在线校验数据库和素材。
+[Unit]
+Description=HuaPet SQLite and asset snapshot
+After=huapet.service
+
+[Service]
+Type=oneshot
+User=huapet
+Group=huapet
+WorkingDirectory=/opt/huapet/current
+Environment=HUAPET_DATA=/var/lib/huapet
+ExecStart=/opt/huapet/runtime/node_modules/node-linux-x64/bin/node dist/relay/backup.cjs
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/huapet
+MemoryMax=256M
+CPUQuota=40%

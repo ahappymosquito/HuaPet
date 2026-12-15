@@ -1,0 +1,313 @@
+// 主进程中转客户端。WSS 只触发补拉，先对账再重发，下载按大小及摘要校验。
+import WebSocket from "ws";
+import { randomUUID, createHash } from "node:crypto";
+import { z } from "zod";
+import {
+  page,
+  version,
+  uuid,
+  code,
+  pet,
+  builtin,
+  maxWire,
+  type Letter,
+  type Pet,
+} from "../../packages/protocol";
+import { Local } from "./local";
+import type { Snapshot, Scene } from "./model";
+
+export function origin(input: string) {
+  const url = new URL(input);
+  if (
+    (url.protocol !== "https:" &&
+      !(url.protocol === "http:" && url.hostname === "127.0.0.1")) ||
+    url.username ||
+    url.password ||
+    url.pathname !== "/" ||
+    url.search ||
+    url.hash
+  )
+    throw Error("请输入 HTTPS 服务地址");
+  return url.origin;
+}
+class Status extends Error {
+  constructor(public status: number) {
+    super(
+      (
+        {
+          400: "格式有误或入驻码已过期",
+          401: "设备会话已失效",
+          403: "配对或共享已失效",
+          409: "邀请码或操作已失效",
+          429: "请稍后再试",
+          507: "中转空间不足",
+        } as Record<number, string>
+      )[status] || "暂时无法连接中转",
+    );
+  }
+}
+export class Sync {
+  socket?: WebSocket;
+  running?: Promise<void>;
+  again = false;
+  online = false;
+  error = "";
+  closed = false;
+  retry?: NodeJS.Timeout;
+  reconnect?: NodeJS.Timeout;
+  heartbeat?: NodeJS.Timeout;
+  constructor(
+    public db: Local,
+    private key: () => string,
+    public notify: () => void,
+    private play: (scene: Scene) => void,
+  ) {}
+  get server() {
+    return this.db.get("server", "");
+  }
+  get pair() {
+    return this.db.get<string | undefined>("pair", undefined);
+  }
+  get peer() {
+    return this.db.get<string | undefined>("peer", undefined);
+  }
+  get shared() {
+    return this.db.get<string | undefined>("shared", undefined);
+  }
+  get active() {
+    const p = this.db.prefs;
+    return p.door && !p.dnd && !p.reduced;
+  }
+  state(): Snapshot {
+    const jobs = this.db.jobs();
+    return {
+      pet: this.db.pet,
+      prefs: this.db.prefs,
+      mail: this.db
+        .mail()
+        .map((m) => ({ ...m, pending: jobs.some((j) => j.letter === m.id) })),
+      pending: jobs.length,
+      account: this.db.get("account", ""),
+      pair: this.pair,
+      peer: this.peer,
+      shared: this.shared,
+      server: this.server,
+      online: this.online,
+      error: this.error,
+    };
+  }
+  async request(
+    path: string,
+    body?: object,
+    method = body ? "POST" : "GET",
+    base = this.server,
+    assetSize?: number,
+  ) {
+    const res = await fetch(base + "/v1/" + path, {
+      method,
+      redirect: "error",
+      signal: AbortSignal.timeout(assetSize ? 6500 : 20000),
+      headers: {
+        ...(body ? { "Content-Type": "application/json" } : {}),
+        ...(path === "device/bootstrap"
+          ? {}
+          : { Authorization: "Bearer " + this.key() }),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (!res.ok) {
+      await res.body?.cancel();
+      throw new Status(res.status);
+    }
+    const chunks: Buffer[] = [];
+    let size = 0;
+    if (!res.body) throw Error();
+    for await (const c of res.body) {
+      size += c.length;
+      if (size > (assetSize ?? maxWire)) throw Error();
+      chunks.push(Buffer.from(c));
+    }
+    const buf = Buffer.concat(chunks);
+    return assetSize ? buf : JSON.parse(buf.toString("utf8"));
+  }
+  async enroll(url: string, value: string, protect: (t: string) => string) {
+    if (this.server) throw Error("此设备已入驻");
+    const base = origin(url);
+    const r = z
+      .object({ id: uuid, token: code })
+      .parse(
+        await this.request("device/bootstrap", { code: value }, "POST", base),
+      );
+    this.db.tx(() => {
+      this.db.set("server", base);
+      this.db.set("account", r.id);
+      this.db.set("key", protect(r.token));
+    });
+    this.connect();
+  }
+  connect() {
+    if (!this.server || this.socket || this.closed) return;
+    const ws = (this.socket = new WebSocket(
+      this.server.replace(/^http/, "ws") + "/v1/stream",
+      {
+        headers: { Authorization: "Bearer " + this.key() },
+        handshakeTimeout: 9000,
+        maxPayload: 128,
+      },
+    ));
+    ws.on("open", () => {
+      this.heartbeat = setInterval(() => {
+        if (ws.readyState === WebSocket.OPEN) ws.ping();
+      }, 30000);
+    });
+    ws.on("message", (m) => {
+      if (m.toString() === "sync_needed") void this.sync();
+    });
+    ws.on("error", () => ws.terminate());
+    ws.on("close", () => {
+      clearInterval(this.heartbeat);
+      this.socket = undefined;
+      if (!this.closed)
+        this.reconnect = setTimeout(
+          () => this.connect(),
+          10000 + Math.random() * 5000,
+        );
+    });
+  }
+  stop() {
+    this.closed = true;
+    clearTimeout(this.retry);
+    clearTimeout(this.reconnect);
+    clearInterval(this.heartbeat);
+    this.socket?.terminate();
+  }
+  async share(pair: string, peer: string) {
+    if (pair !== this.pair || peer !== this.peer) throw Error("配对已变化");
+    const p = this.db.pet;
+    const v = version.parse(await this.request("pet-versions", p));
+    await this.request("pet-versions/" + v.id + "/share", { pair, peer });
+    if (this.pair === pair && JSON.stringify(this.db.pet) === JSON.stringify(p))
+      this.db.set("shared", v.id);
+  }
+  queue(kind: string, pair: string, letter?: string) {
+    const v = this.shared;
+    if (!this.pair || pair !== this.pair || (!letter && !v))
+      throw Error("请先配对并分享当前形象");
+    if (letter && this.db.jobs().some((j) => j.letter === letter)) return;
+    this.db.set("failed", "");
+    this.db.enqueue({
+      path: letter ? "visits/" + letter + "/reaction" : "visits",
+      body: {
+        pair,
+        nonce: randomUUID(),
+        kind,
+        ...(letter ? {} : { version: v }),
+      },
+      letter,
+    });
+    this.notify();
+    void this.sync();
+  }
+  async guest(m: Letter): Promise<Pet> {
+    const fallback = builtin(this.db.pet.skin === "bun" ? "fox" : "bun");
+    if (!m.asset) return fallback;
+    const { id, size, sha } = m.asset;
+    try {
+      const cached = this.db.cached(id);
+      if (cached) return cached;
+      const raw: Buffer = await this.request(
+        "pet-versions/" + id + "/assets/pack",
+        undefined,
+        "GET",
+        this.server,
+        size,
+      );
+      if (
+        raw.length !== size ||
+        createHash("sha256").update(raw).digest("hex") !== sha
+      )
+        return fallback;
+      const p = pet.parse(JSON.parse(raw.toString()));
+      if (!this.db.mail().some((x) => x.asset?.id === id)) return fallback;
+      this.db.cache(id, p);
+      return p;
+    } catch {
+      return fallback;
+    }
+  }
+  async present(m: Letter, manual = false) {
+    const p = m.incoming ? await this.guest(m) : this.db.pet;
+    if (!manual && !this.active) return;
+    if (
+      this.db.mail().some((x) => x.id === m.id && x.asset?.id === m.asset?.id)
+    )
+      this.play({
+        pet: p,
+        motion: m.incoming ? m.kind : (m.answer ?? "wave"),
+        visit: m.incoming,
+      });
+  }
+  async pull() {
+    let more = true,
+      restoring = false;
+    while (more) {
+      const data = page.parse(
+        await this.request("sync?after=" + this.db.get("cursor", 0)),
+      );
+      restoring ||= data.reset;
+      const plays = this.db.apply(data, this.active && !restoring);
+      more = data.more;
+      const latest = plays.at(-1);
+      if (latest) void this.present(latest);
+    }
+  }
+  sync(): Promise<void> {
+    if (!this.server || this.closed) return Promise.resolve();
+    if (this.running) {
+      this.again = true;
+      return this.running;
+    }
+    this.running = this.cycle().finally(() => {
+      this.running = undefined;
+      if (this.again) {
+        this.again = false;
+        void this.sync();
+      }
+    });
+    return this.running;
+  }
+  private async cycle() {
+    try {
+      await this.pull();
+      const jobs = this.db.jobs();
+      for (const job of jobs) {
+        try {
+          await this.request(job.path, job.body);
+        } catch (e) {
+          if (!(e instanceof Status && [400, 403, 409].includes(e.status)))
+            throw e;
+          if (e.status === 403 && job.body.version === this.shared)
+            this.db.set("shared", null);
+          this.db.set("failed", "有一封信或回礼已失效，未重复投递");
+        }
+        this.db.done(job.body.nonce);
+      }
+      if (jobs.length) await this.pull();
+      this.online = true;
+      this.error = this.db.get("failed", "");
+    } catch (e) {
+      this.online = false;
+      this.error =
+        e instanceof Status ? e.message : "暂时离线，联网后会自动补拉";
+      if (!this.closed && this.db.jobs().length && !this.retry)
+        this.retry = setTimeout(
+          () => {
+            this.retry = undefined;
+            void this.sync();
+          },
+          6000 + Math.random() * 3000,
+        );
+    }
+    this.notify();
+  }
+}

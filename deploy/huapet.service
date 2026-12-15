@@ -1,0 +1,24 @@
+# 花伴中转独立运行单元，持久化范围仅含私有数据目录。
+[Unit]
+Description=HuaPet private relay
+After=network.target
+
+[Service]
+User=huapet
+Group=huapet
+WorkingDirectory=/opt/huapet/current
+Environment=HUAPET_DATA=/var/lib/huapet
+ExecStart=/opt/huapet/runtime/node_modules/node-linux-x64/bin/node dist/relay/start.cjs
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/huapet
+MemoryMax=512M
+CPUQuota=80%
+
+[Install]
+WantedBy=multi-user.target

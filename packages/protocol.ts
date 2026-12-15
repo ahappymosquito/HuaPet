@@ -1,0 +1,114 @@
+// 客户端与中转共用的宠物、来访和同步数据契约。
+import { z } from "zod";
+export const wishes = {
+  heart: "送爱心",
+  hug: "抱一抱",
+  flower: "送花花",
+  snack: "分饼干",
+  rain: "来撑伞",
+  star: "摘星星",
+  dance: "跳支舞",
+  bell: "打招呼",
+  tea: "喝口茶",
+  nap: "道晚安",
+  cheer: "加加油",
+  music: "唱首歌",
+} as const;
+export const responses = {
+  pat: "摸摸头",
+  kiss: "亲一下",
+  thanks: "收下啦",
+  cuddle: "抱回去",
+} as const;
+export const wish = z.enum(
+  Object.keys(wishes) as [keyof typeof wishes, ...(keyof typeof wishes)[]],
+);
+export const reaction = z.enum(
+  Object.keys(responses) as [
+    keyof typeof responses,
+    ...(keyof typeof responses)[],
+  ],
+);
+export const uuid = z.uuid();
+export const code = z.string().regex(/^[\w-]{16,100}$/);
+export const anchor = z.object({
+  x: z.number().min(0).max(1),
+  y: z.number().min(0).max(1),
+});
+export const petName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(18)
+  .regex(/^[^\p{C}]+$/u);
+export const track = z.object({
+  frames: z.int().min(1).max(32),
+  fps: z.number().positive().max(24),
+  image: z
+    .string()
+    .min(1)
+    .max(14 * 1024 * 1024),
+});
+export const tracks = z
+  .object({
+    idle: track,
+    walk: track.optional(),
+    happy: track.optional(),
+    wave: track.optional(),
+  })
+  .strict();
+export const pet = z
+  .object({
+    schemaVersion: z.literal(1),
+    displayName: petName,
+    anchor,
+    skin: z.enum(["fox", "bun", "custom"]),
+    tracks: tracks.optional(),
+  })
+  .strict()
+  .refine((p) => (p.skin === "custom" ? !!p.tracks : !p.tracks));
+export type Pet = z.infer<typeof pet>;
+export const builtin = (skin: "fox" | "bun"): Pet => ({
+  schemaVersion: 1,
+  skin,
+  displayName: skin === "fox" ? "橘子" : "雪团",
+  anchor: { x: 0.5, y: 0.92 },
+});
+export const send = z
+  .object({ pair: uuid, nonce: uuid, version: uuid, kind: wish })
+  .strict();
+export const reply = z
+  .object({ pair: uuid, nonce: uuid, kind: reaction })
+  .strict();
+export const version = z.object({
+  id: uuid,
+  sha: z.string().regex(/^[a-f0-9]{64}$/),
+  size: z
+    .int()
+    .positive()
+    .max(15 * 1024 * 1024),
+});
+export const letter = z.object({
+  id: uuid,
+  pair: uuid,
+  nonce: uuid,
+  incoming: z.boolean(),
+  kind: wish,
+  created: z.int(),
+  asset: version.nullable(),
+  answer: reaction.nullable(),
+});
+export type Letter = z.infer<typeof letter>;
+export const page = z.object({
+  pair: uuid.nullable(),
+  peer: uuid.nullable(),
+  cursor: z.int().nonnegative(),
+  reset: z.boolean(),
+  more: z.boolean(),
+  letters: z.array(letter),
+  revoked: z.array(uuid),
+});
+export const lifetime = 7 * 86400000;
+export const maxFile = 10 * 1024 * 1024;
+export const maxWire = 15 * 1024 * 1024;
+export const defaultServer = "https://pet.tingle272.xyz";

@@ -1,0 +1,433 @@
+/* 设置窗的窗边草地、表单与信箱布局；桌面舞台保留透明背景。 */
+:root {
+  --sky: oklch(65% 0.1 230);
+  --primary: oklch(46% 0.105 230);
+  --ink: oklch(25% 0.035 232);
+  --muted: oklch(46% 0.035 232);
+  --line: oklch(90% 0.02 230);
+  --tint: oklch(94% 0.03 230);
+  --paper: oklch(100% 0 0);
+  --red: oklch(50% 0.17 14);
+  font:
+    14px/1.6 "Segoe UI",
+    "Microsoft YaHei UI",
+    sans-serif;
+  color: var(--ink);
+}
+* {
+  box-sizing: border-box;
+}
+body,
+h1,
+h2,
+h3,
+p,
+fieldset {
+  margin: 0;
+}
+body {
+  overflow: hidden;
+}
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+button {
+  background: transparent;
+  border: 1px solid transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-weight: 550;
+  cursor: pointer;
+  padding: 8px 13px;
+  border-radius: 10px;
+  transition: background 0.14s;
+}
+button:hover,
+button[aria-pressed="true"],
+button[aria-current] {
+  background: var(--tint);
+  color: var(--primary);
+}
+button[aria-pressed="true"] {
+  border-color: var(--sky);
+}
+button:active {
+  transform: translateY(1px);
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+:focus-visible {
+  outline: 3px solid var(--sky);
+  outline-offset: 2px;
+}
+button svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.8;
+}
+button.primary {
+  background: var(--primary);
+  color: var(--paper);
+  padding: 10px 20px;
+}
+button.primary:hover {
+  background: oklch(39% 0.1 230);
+}
+button.danger,
+.new {
+  color: var(--red);
+}
+.new {
+  fill: currentColor;
+}
+input,
+select {
+  display: block;
+  background: white;
+  border: 1px solid oklch(79% 0.03 230);
+  padding: 10px 12px;
+  border-radius: 8px;
+  margin-top: 6px;
+  width: min(400px, 100%);
+  accent-color: var(--primary);
+}
+input[type="range"] {
+  width: 230px;
+}
+input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+}
+select {
+  width: 130px;
+}
+label {
+  display: block;
+  margin: 18px 0;
+}
+.shell {
+  display: grid;
+  grid-template-columns: 154px 1fr;
+  background: white;
+  height: 100vh;
+}
+aside {
+  display: flex;
+  flex-direction: column;
+  padding: 24px 15px 18px;
+  background: oklch(98% 0.009 230);
+  border-right: 1px solid var(--line);
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--primary);
+  font-size: 21px;
+  font-weight: 750;
+  padding-left: 12px;
+  letter-spacing: 2px;
+}
+nav {
+  margin-top: 36px;
+  display: grid;
+  gap: 7px;
+}
+nav button,
+footer button {
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 11px 16px;
+}
+nav b {
+  margin-left: auto;
+  border-radius: 50%;
+  font-size: 12px;
+  background: var(--red);
+  color: white;
+  min-width: 20px;
+}
+footer {
+  margin-top: auto;
+}
+footer small {
+  padding: 0 16px;
+}
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.online {
+  background: oklch(55% 0.12 163);
+}
+main {
+  overflow: auto;
+  padding: 18px 30px 36px;
+}
+.top,
+.line,
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.top {
+  margin-bottom: 22px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 13px;
+}
+.top strong {
+  font-size: 17px;
+  margin-right: auto;
+}
+.top button,
+.title button {
+  color: var(--muted);
+  padding: 7px 10px;
+}
+.row {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 14px;
+}
+.title {
+  margin: 20px 0 12px;
+  border: none;
+  padding: 0;
+}
+fieldset {
+  border: none;
+  min-width: 0;
+  padding: 0;
+}
+h1 {
+  font-size: 32px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+h2 {
+  font-size: 21px;
+}
+small,
+p {
+  color: var(--muted);
+}
+p {
+  margin: 8px 0 20px;
+}
+small {
+  display: block;
+  font-size: 13px;
+}
+.meadow {
+  position: relative;
+  isolation: isolate;
+  border-radius: 22px;
+  overflow: hidden;
+  background: oklch(93% 0.046 222);
+  height: 246px;
+}
+.greeting {
+  position: absolute;
+  left: 5%;
+  top: 16%;
+  width: 49%;
+  z-index: 2;
+}
+.greeting h1 {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.greeting p {
+  margin: 10px 0 22px;
+}
+.hill {
+  background: oklch(84% 0.084 155);
+  position: absolute;
+  bottom: -35%;
+  right: -25%;
+  width: 120%;
+  height: 65%;
+  border-radius: 50% 50% 0 0;
+  transform: rotate(-7deg);
+}
+.near {
+  background: oklch(89% 0.09 133);
+  transform: rotate(7deg);
+  bottom: -43%;
+  right: 1%;
+}
+.cloud {
+  width: 88px;
+  height: 88px;
+  fill: white;
+  stroke: none;
+  position: absolute;
+  opacity: 0.8;
+}
+.cloud.a {
+  right: 2%;
+  top: 12%;
+}
+.cloud.b {
+  right: 34%;
+  top: 2%;
+  width: 55px;
+}
+.daisy {
+  position: absolute;
+  bottom: 5%;
+  right: 5%;
+  color: white;
+  font-size: 21px;
+  pointer-events: none;
+}
+.stage {
+  display: block;
+  width: 100vw;
+  height: 100vw;
+  touch-action: none;
+  cursor: grab;
+}
+.meadow .stage {
+  position: absolute;
+  width: 280px;
+  height: 280px;
+  right: 2%;
+  bottom: 0;
+  cursor: pointer;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+.grid button,
+.choices button {
+  border-color: var(--line);
+  padding: 15px 8px;
+}
+.grid span {
+  font-size: 19px;
+}
+.choices button {
+  flex-direction: column;
+  width: 112px;
+  min-height: 106px;
+  overflow: hidden;
+}
+.choices button > svg {
+  width: 33px;
+  height: 48px;
+}
+.portrait {
+  width: 52px;
+  height: 52px;
+  object-fit: contain;
+}
+.anchor {
+  width: 200px;
+  height: 200px;
+  display: grid;
+  place-items: center;
+  background: var(--tint);
+  border-radius: 14px;
+  touch-action: none;
+  cursor: crosshair;
+}
+.anchor .frame {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+.anchor .portrait {
+  width: auto;
+  height: auto;
+  max-width: 200px;
+  max-height: 200px;
+}
+.anchor svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--red);
+}
+.editor,
+.share {
+  gap: 26px;
+  margin: 22px 0;
+}
+.share {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 18px;
+}
+.share button {
+  margin-left: auto;
+}
+.empty {
+  text-align: center;
+  padding: 70px 0;
+  color: var(--muted);
+}
+.empty h3 {
+  margin: 12px;
+}
+article {
+  border-bottom: 1px solid var(--line);
+}
+.letter {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 16px;
+  padding: 15px 10px;
+}
+.letter small {
+  margin-left: auto;
+}
+.answers {
+  padding: 10px 24px 18px;
+}
+output {
+  position: fixed;
+  bottom: 22px;
+  left: 50%;
+  transform: translateX(-35%);
+  background: var(--ink);
+  color: white;
+  padding: 10px 24px;
+  border-radius: 10px;
+  pointer-events: none;
+}
+@media (max-width: 820px) {
+  .shell {
+    grid-template-columns: 140px 1fr;
+  }
+  main {
+    padding-inline: 18px;
+  }
+  .grid {
+    gap: 7px;
+  }
+  .greeting p {
+    font-size: 13px;
+  }
+  .meadow .stage {
+    right: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  button {
+    transition: none;
+  }
+}

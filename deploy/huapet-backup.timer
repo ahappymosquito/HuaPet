@@ -1,0 +1,10 @@
+# 每日 UTC 19:15 备份并保留最近三天的成功快照。
+[Unit]
+Description=Daily HuaPet backup
+
+[Timer]
+OnCalendar=*-*-* 19:15:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

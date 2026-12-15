@@ -108,6 +108,16 @@ input[type="checkbox"] {
 select {
   width: 130px;
 }
+.row .line select {
+  width: auto;
+  margin-top: 0;
+}
+.row + h2 {
+  margin-top: 22px;
+}
+h2 + .row {
+  padding-top: 12px;
+}
 label {
   display: block;
   margin: 18px 0;

@@ -21,6 +21,13 @@ test("两个 profile 离线收信、事务恢复、授权下载与撤回", async
   const dir = join(root, "server");
   let app = createRelay(dir, 0);
   const base = await app.listen({ host: "127.0.0.1", port: 0 });
+  async function healthy(url: string) {
+    for (const path of ["/healthz", "/readyz"]) {
+      const response = await fetch(url + path);
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { ok: true });
+    }
+  }
   const admin = new Store(dir);
   const clients: Sync[] = [];
   t.after(async () => {
@@ -33,6 +40,7 @@ test("两个 profile 离线收信、事务恢复、授权下载与撤回", async
     rmSync(root, { force: true, recursive: true });
   });
   const profiles = ["a", "b", "c"];
+  await healthy(base);
   const play: string[] = [];
   function make(profile: string) {
     const db = new Local(join(root, profile + ".sqlite"));
@@ -92,6 +100,7 @@ test("两个 profile 离线收信、事务恢复、授权下载与撤回", async
   await app.close();
   app = createRelay(join(root, "recovered"), 0);
   const restored = await app.listen({ host: "127.0.0.1", port: 0 });
+  await healthy(restored);
   for (const client of clients) client.db.set("server", restored);
   b.db.set("prefs", { ...b.db.prefs, dnd: true });
   await b.pull();

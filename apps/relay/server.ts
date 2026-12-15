@@ -16,6 +16,8 @@ import { join } from "node:path";
 import { z } from "zod";
 import {
   code,
+  doorSetting,
+  hour,
   lifetime,
   maxWire,
   page,
@@ -138,9 +140,30 @@ export function createRelay(dir: string, reserve = 5 * 1024 ** 3) {
         pair,
       );
       s.run("DELETE FROM invites WHERE user IN (?,?)", u, invite.user);
+      s.run(
+        "INSERT OR REPLACE INTO doors(user,pair) VALUES(?,?),(?,?)",
+        u,
+        pair,
+        invite.user,
+        pair,
+      );
       return invite.user;
     });
     wake(u, peer);
+    return { ok: true };
+  });
+  app.post("/v1/door", async (req) => {
+    const u = user(req),
+      p = s.pair(u);
+    const b = doorSetting.parse(req.body);
+    check(p && p.pair === b.pair);
+    s.run(
+      "UPDATE doors SET hours=? WHERE user=? AND pair=?",
+      b.hours,
+      u,
+      p.pair,
+    );
+    wake(u, p.peer);
     return { ok: true };
   });
   app.delete("/v1/pairs/:id", async (req) => {
@@ -149,6 +172,7 @@ export function createRelay(dir: string, reserve = 5 * 1024 ** 3) {
     check(p && p.pair === routeId(req));
     s.tx(() => {
       s.run("DELETE FROM members WHERE pair=?", p.pair);
+      s.run("DELETE FROM doors WHERE pair=?", p.pair);
       s.run("UPDATE versions SET revoked=1 WHERE pair=?", p.pair);
       s.run("DELETE FROM events WHERE pair=?", p.pair);
       s.run(
@@ -210,15 +234,23 @@ export function createRelay(dir: string, reserve = 5 * 1024 ** 3) {
       id = routeId(req);
     const target = z.object({ pair: uuid, peer: uuid }).parse(req.body);
     check(p && p.pair === target.pair && p.peer === target.peer);
-    check(
+    s.tx(() => {
+      check(
+        s.run(
+          "UPDATE versions SET pair=? WHERE id=? AND owner=? AND revoked=0 AND (pair IS NULL OR pair=?)",
+          p.pair,
+          id,
+          u,
+          p.pair,
+        ).changes,
+      );
       s.run(
-        "UPDATE versions SET pair=? WHERE id=? AND owner=? AND revoked=0 AND (pair IS NULL OR pair=?)",
-        p.pair,
+        "UPDATE doors SET current=? WHERE user=? AND pair=?",
         id,
         u,
         p.pair,
-      ).changes,
-    );
+      );
+    });
     return { ok: true };
   });
   app.delete("/v1/pet-versions/:id/share", async (req) => {
@@ -235,6 +267,7 @@ export function createRelay(dir: string, reserve = 5 * 1024 ** 3) {
           u,
         ).changes,
       );
+      s.run("UPDATE doors SET current=NULL WHERE current=?", id);
       s.run(
         "INSERT INTO events(pair,revoked,created) VALUES(?,?,?)",
         p.pair,
@@ -268,7 +301,7 @@ export function createRelay(dir: string, reserve = 5 * 1024 ** 3) {
     check(p?.pair === b.pair);
     const id = s.tx(() => {
       const old = s.one(
-        "SELECT * FROM visits WHERE sender=? AND nonce=?",
+        "SELECT v.*,a.visit FROM visits v LEFT JOIN automatic a ON a.visit=v.id WHERE sender=? AND nonce=?",
         u,
         b.nonce,
       );
@@ -276,6 +309,7 @@ export function createRelay(dir: string, reserve = 5 * 1024 ** 3) {
         check(
           old.kind === b.kind &&
             old.version === b.version &&
+            !!old.visit === !!b.automatic &&
             old.pair === b.pair,
           409,
         );
@@ -291,6 +325,14 @@ export function createRelay(dir: string, reserve = 5 * 1024 ** 3) {
       );
       const key = randomUUID(),
         now = Date.now();
+      if (b.automatic) {
+        const d = s.door(u, p.pair, p.peer);
+        check(d.peerHours && d.current === b.version);
+        check(
+          d.lastAuto === null || now - d.lastAuto >= d.peerHours * hour,
+          409,
+        );
+      }
       s.run(
         "INSERT INTO visits VALUES(?,?,?,?,?,?,?,?)",
         key,
@@ -302,6 +344,7 @@ export function createRelay(dir: string, reserve = 5 * 1024 ** 3) {
         b.version,
         now,
       );
+      if (b.automatic) s.run("INSERT INTO automatic VALUES(?)", key);
       s.run(
         "INSERT INTO events(pair,visit,created) VALUES(?,?,?)",
         b.pair,
@@ -385,8 +428,9 @@ export function createRelay(dir: string, reserve = 5 * 1024 ** 3) {
     if (reset) after = 0;
     const rows = s.db
       .prepare(
-        `SELECT e.seq,e.revoked,v.id,v.pair,v.nonce,v.sender,v.kind,v.created,r.answer,a.id aid,a.sha,a.size
+        `SELECT e.seq,e.revoked,v.id,v.pair,v.nonce,v.sender,v.kind,v.created,r.answer,a.id aid,a.sha,a.size,auto.visit automatic
     FROM events e LEFT JOIN visits v ON v.id=e.visit AND v.created>?
+    LEFT JOIN automatic auto ON auto.visit=v.id
     LEFT JOIN receipts r ON r.visit=v.id LEFT JOIN versions a ON a.id=v.version AND a.revoked=0 AND a.pair=v.pair
     WHERE e.pair=? AND e.seq>? ORDER BY e.seq LIMIT 51`,
       )
@@ -395,6 +439,7 @@ export function createRelay(dir: string, reserve = 5 * 1024 ** 3) {
     if (more) rows.pop();
     return page.parse({
       ...p,
+      door: s.door(u, p.pair, p.peer),
       reset,
       more,
       cursor: rows.at(-1)?.seq ?? after,
@@ -403,6 +448,7 @@ export function createRelay(dir: string, reserve = 5 * 1024 ** 3) {
         .filter((r) => r.id)
         .map((r) => ({
           ...r,
+          automatic: r.automatic ? true : undefined,
           incoming: r.sender !== u,
           asset: r.aid ? { id: r.aid, sha: r.sha, size: r.size } : null,
         })),

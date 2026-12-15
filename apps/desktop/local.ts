@@ -3,13 +3,16 @@ import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import {
   builtin,
+  hour,
   lifetime,
+  type Door,
   type Pet,
   type Letter,
   type page,
 } from "../../packages/protocol";
 import type { z } from "zod";
-import type { Mail, Snapshot } from "./model";
+import type { Mail, Schedule, Snapshot } from "./model";
+type Plan = Schedule & { start: number; nonce: string };
 export type Job = {
   path: string;
   body: { pair: string; nonce: string; kind: string; version?: string };
@@ -46,6 +49,42 @@ export class Local {
   }
   get pet() {
     return this.get<Pet>("pet", builtin("fox"));
+  }
+  get door() {
+    return this.get<Door | null>("door", null);
+  }
+  setShared(id: string | null) {
+    this.set("shared", id);
+    this.schedule(null);
+  }
+  schedule(settings: Schedule | null, start = Date.now()) {
+    this.set(
+      "schedule",
+      settings && {
+        pair: settings.pair,
+        version: settings.version,
+        kind: settings.kind,
+        hours: settings.hours,
+        start,
+        nonce: randomUUID(),
+      },
+    );
+  }
+  get plan() {
+    const p = this.get<Plan | null>("schedule", null),
+      door = this.door;
+    if (
+      !p ||
+      !door?.peerHours ||
+      door.current !== p.version ||
+      p.version !== this.get<string | null>("shared", null) ||
+      p.pair !== this.get<string | null>("pair", null)
+    )
+      return;
+    const next =
+      Math.max(p.start, door.lastAuto ?? 0) +
+      Math.max(p.hours, door.peerHours) * hour;
+    return { ...p, next };
   }
   get prefs() {
     return {
@@ -123,11 +162,17 @@ export class Local {
         );
         if (changed) {
           this.db.exec("DELETE FROM queue");
-          this.set("shared", null);
+          this.setShared(null);
         }
       }
       this.set("pair", data.pair);
       this.set("peer", data.peer);
+      this.set("door", data.door);
+      const shared = this.get<string | null>("shared", null);
+      if (data.door && shared && data.door.current !== shared)
+        this.setShared(null);
+      const plan = this.plan;
+      if (!plan && this.get<Plan | null>("schedule", null)) this.schedule(null);
       const mail = new Map(this.mail().map((m) => [m.id, m]));
       for (const row of data.letters) {
         const old = mail.get(row.id) ?? previous.get(row.id);
@@ -135,7 +180,10 @@ export class Local {
         const m = { ...row, seen: fresh ? false : (old?.seen ?? true) };
         mail.set(row.id, m);
         this.put(m);
-        if (!row.incoming) this.done(row.nonce);
+        if (!row.incoming) {
+          this.done(row.nonce);
+          if (plan?.nonce === row.nonce) this.schedule(plan, row.created);
+        }
         if (row.incoming && row.answer) {
           for (const job of this.jobs())
             if (job.letter === row.id) this.done(job.body.nonce);
@@ -151,7 +199,7 @@ export class Local {
       for (const id of data.revoked) {
         this.db.prepare("DELETE FROM assets WHERE id=?").run(id);
         if (this.get<string | null>("shared", null) === id)
-          this.set("shared", null);
+          this.setShared(null);
         for (const m of mail.values())
           if (m.asset?.id === id) this.put({ ...m, asset: null });
       }

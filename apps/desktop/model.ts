@@ -4,12 +4,15 @@ import { z } from "zod";
 import {
   anchor,
   code,
+  doorSetting,
+  interval,
   petName,
   uuid,
   wish,
   reaction,
   type Letter,
   type Pet,
+  type Door,
 } from "../../packages/protocol";
 export const tricks = {
   wave: "挥爪",
@@ -56,7 +59,17 @@ export const prefs = z.object({
   reduced: z.boolean(),
   side: z.enum(["left", "right"]),
 });
+const schedule = z.object({
+  pair: uuid,
+  version: uuid,
+  kind: wish,
+  hours: interval,
+});
+export type Schedule = z.infer<typeof schedule>;
 export const command = z.discriminatedUnion("op", [
+  doorSetting.extend({ op: z.literal("door") }),
+  schedule.extend({ op: z.literal("schedule") }),
+  z.object({ op: z.literal("stopSchedule") }),
   z.object({ op: z.literal("drop"), cancel: z.boolean() }),
   z.object({
     op: z.literal("save"),
@@ -112,6 +125,8 @@ export type Snapshot = {
   peer?: string;
   pair?: string;
   shared?: string;
+  door?: Door;
+  schedule?: Schedule & { next: number };
   error?: string;
   server?: string;
 };

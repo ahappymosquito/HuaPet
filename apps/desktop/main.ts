@@ -278,8 +278,7 @@ async function execute(
     if (c.skin !== base.skin) return { error: "请重新导入" };
     const next = { ...base, anchor: c.anchor, displayName: c.name };
     db.tx(() => {
-      if (JSON.stringify(next) !== JSON.stringify(db.pet))
-        db.set("shared", null);
+      if (JSON.stringify(next) !== JSON.stringify(db.pet)) db.setShared(null);
       db.set("pet", next);
       db.set("prefs", c.prefs);
     });
@@ -315,6 +314,12 @@ async function execute(
   if (c.op === "bind")
     await client.request("pair-invites/redeem", { code: c.code });
   if (c.op === "share") await client.share(c.pair, c.peer);
+  if (c.op === "door") {
+    await client.request("door", { pair: c.pair, hours: c.hours });
+    await client.sync();
+  }
+  if (c.op === "schedule") client.schedule(c);
+  if (c.op === "stopSchedule") db.schedule(null);
   if (c.op === "revoke") {
     await client.request(
       "pet-versions/" + c.id + "/share",
@@ -350,6 +355,7 @@ async function start() {
     () => safeStorage.decryptString(Buffer.from(db.get("key", ""), "base64")),
     notify,
     play,
+    () => locked || hidden || !!fullScreen(),
   );
   panel = createWindow(false);
   stage = createWindow(true);

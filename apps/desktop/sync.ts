@@ -14,7 +14,7 @@ import {
   type Pet,
 } from "../../packages/protocol";
 import { Local } from "./local";
-import type { Snapshot, Scene } from "./model";
+import type { Snapshot, Scene, Schedule } from "./model";
 
 export function origin(input: string) {
   const url = new URL(input);
@@ -61,6 +61,7 @@ export class Sync {
     private key: () => string,
     public notify: () => void,
     private play: (scene: Scene) => void,
+    private busy: () => boolean = () => false,
   ) {}
   get server() {
     return this.db.get("server", "");
@@ -76,10 +77,17 @@ export class Sync {
   }
   get active() {
     const p = this.db.prefs;
-    return p.door && !p.dnd && !p.reduced;
+    return (
+      p.door &&
+      !p.dnd &&
+      !p.reduced &&
+      !this.busy() &&
+      !this.db.get("sleeping", false)
+    );
   }
   state(): Snapshot {
     const jobs = this.db.jobs();
+    const plan = this.db.plan;
     return {
       pet: this.db.pet,
       prefs: this.db.prefs,
@@ -91,6 +99,14 @@ export class Sync {
       pair: this.pair,
       peer: this.peer,
       shared: this.shared,
+      door: this.db.door ?? undefined,
+      schedule: plan && {
+        pair: plan.pair,
+        version: plan.version,
+        kind: plan.kind,
+        hours: plan.hours,
+        next: plan.next,
+      },
       server: this.server,
       online: this.online,
       error: this.error,
@@ -186,8 +202,57 @@ export class Sync {
     const p = this.db.pet;
     const v = version.parse(await this.request("pet-versions", p));
     await this.request("pet-versions/" + v.id + "/share", { pair, peer });
+    await this.sync();
     if (this.pair === pair && JSON.stringify(this.db.pet) === JSON.stringify(p))
-      this.db.set("shared", v.id);
+      this.db.setShared(v.id);
+  }
+  schedule(settings: Schedule) {
+    const d = this.db.door;
+    if (
+      !this.online ||
+      !d?.peerHours ||
+      settings.pair !== this.pair ||
+      settings.version !== this.shared ||
+      settings.version !== d.current
+    )
+      throw Error("请同步后确认对方门牌和当前共享形象");
+    // 对方今后降低间隔，也不能比这次确认的频率更高。
+    this.db.schedule({
+      ...settings,
+      hours: settings.hours < d.peerHours ? d.peerHours : settings.hours,
+    });
+  }
+  // 每轮先拉取门牌和回执。计划中的 nonce 跨重启保留，只有同步到来信才确认寄出。
+  private async visitIfDue() {
+    const plan = this.db.plan,
+      now = Date.now();
+    if (!plan || now < plan.next || this.closed) return;
+    if (
+      now - plan.next >= 120000 ||
+      this.db.prefs.dnd ||
+      this.db.get("sleeping", false) ||
+      this.busy()
+    ) {
+      this.db.schedule(plan, now);
+      return;
+    }
+    const { pair, version, kind, nonce } = plan;
+    try {
+      await this.request("visits", {
+        pair,
+        version,
+        kind,
+        nonce,
+        automatic: true,
+      });
+    } catch (e) {
+      if (!(e instanceof Status && [400, 403, 409].includes(e.status))) throw e;
+      if (this.db.plan?.nonce === nonce) {
+        this.db.schedule(null);
+        this.db.set("failed", "门牌、频率或形象已变化，自动串门已停止");
+      }
+    }
+    await this.pull();
   }
   queue(kind: string, pair: string, letter?: string) {
     const v = this.shared;
@@ -271,7 +336,7 @@ export class Sync {
       this.running = undefined;
       if (this.again) {
         this.again = false;
-        void this.sync();
+        return this.sync();
       }
     });
     return this.running;
@@ -286,13 +351,18 @@ export class Sync {
         } catch (e) {
           if (!(e instanceof Status && [400, 403, 409].includes(e.status)))
             throw e;
-          if (e.status === 403 && job.body.version === this.shared)
-            this.db.set("shared", null);
+          if (
+            e.status === 403 &&
+            job.body.version &&
+            job.body.version === this.shared
+          )
+            this.db.setShared(null);
           this.db.set("failed", "有一封信或回礼已失效，未重复投递");
         }
         this.db.done(job.body.nonce);
       }
       if (jobs.length) await this.pull();
+      await this.visitIfDue();
       this.online = true;
       this.error = this.db.get("failed", "");
     } catch (e) {

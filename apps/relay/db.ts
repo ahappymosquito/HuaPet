@@ -18,6 +18,7 @@ export class Store {
     this.db.exec(`
    PRAGMA busy_timeout=5000;
    PRAGMA journal_mode=WAL;
+   PRAGMA foreign_keys=ON;
    CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,session TEXT UNIQUE);
    CREATE TABLE IF NOT EXISTS codes(digest TEXT PRIMARY KEY,owner TEXT,expires INTEGER);
    CREATE TABLE IF NOT EXISTS members(user TEXT PRIMARY KEY,pair TEXT);
@@ -27,7 +28,13 @@ export class Store {
    CREATE TABLE IF NOT EXISTS receipts(visit TEXT PRIMARY KEY,recipient TEXT,nonce TEXT,answer TEXT,created INTEGER,UNIQUE(recipient,nonce));
    CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,pair TEXT,visit TEXT,revoked TEXT,created INTEGER);
    CREATE INDEX IF NOT EXISTS by_pair ON events(pair,seq);
-   PRAGMA user_version=1;`);
+   CREATE TABLE IF NOT EXISTS doors(user TEXT PRIMARY KEY,pair TEXT NOT NULL,hours INTEGER NOT NULL DEFAULT 0,current TEXT);
+   CREATE TABLE IF NOT EXISTS automatic(visit TEXT PRIMARY KEY REFERENCES visits(id) ON DELETE CASCADE);
+   CREATE INDEX IF NOT EXISTS by_sender ON visits(pair,sender,created DESC);
+   INSERT OR IGNORE INTO doors(user,pair,current)
+     SELECT m.user,m.pair,(SELECT id FROM versions WHERE owner=m.user AND pair=m.pair AND revoked=0 ORDER BY rowid DESC LIMIT 1)
+     FROM members m;
+   PRAGMA user_version=2;`);
   }
   tx<T>(fn: () => T) {
     this.db.exec("BEGIN IMMEDIATE");
@@ -51,6 +58,29 @@ export class Store {
       "SELECT a.pair,b.user AS peer FROM members a JOIN members b ON a.pair=b.pair AND a.user<>b.user WHERE a.user=?",
       user,
     ) as { pair: string; peer: string } | undefined;
+  }
+  door(user: string, pair: string, peer: string) {
+    const own = this.one(
+      "SELECT hours,current FROM doors WHERE user=? AND pair=?",
+      user,
+      pair,
+    );
+    const other = this.one(
+      "SELECT hours FROM doors WHERE user=? AND pair=?",
+      peer,
+      pair,
+    );
+    const last = this.one(
+      "SELECT created FROM visits JOIN automatic ON automatic.visit=visits.id WHERE pair=? AND sender=? ORDER BY created DESC LIMIT 1",
+      pair,
+      user,
+    );
+    return {
+      hours: own?.hours ?? 0,
+      peerHours: other?.hours ?? 0,
+      current: own?.current ?? null,
+      lastAuto: last?.created ?? null,
+    };
   }
   issue(owner = randomUUID() as string) {
     const value = secret();
@@ -81,7 +111,9 @@ export class Store {
         "DELETE FROM receipts WHERE visit NOT IN (SELECT id FROM visits)",
       );
       this.run(
-        "DELETE FROM versions WHERE revoked=1 OR (created<? AND id NOT IN (SELECT version FROM visits))",
+        `DELETE FROM versions WHERE revoked=1 OR (created<?
+          AND id NOT IN (SELECT version FROM visits)
+          AND id NOT IN (SELECT current FROM doors WHERE current IS NOT NULL))`,
         now - 86400000,
       );
     });

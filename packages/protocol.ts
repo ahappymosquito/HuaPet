@@ -74,8 +74,27 @@ export const builtin = (skin: "fox" | "bun"): Pet => ({
   displayName: skin === "fox" ? "橘子" : "雪团",
   anchor: { x: 0.5, y: 0.92 },
 });
+// 门牌仅公开收件人选择的最短间隔。0 只允许手动来信。
+export const interval = z.literal([6, 12, 24]);
+export const doorSetting = z
+  .object({ pair: uuid, hours: z.union([z.literal(0), interval]) })
+  .strict();
+export const door = z.object({
+  hours: doorSetting.shape.hours,
+  peerHours: doorSetting.shape.hours,
+  current: uuid.nullable(),
+  lastAuto: z.int().nonnegative().nullable(),
+});
+export type Door = z.infer<typeof door>;
+export const hour = 3600000;
 export const send = z
-  .object({ pair: uuid, nonce: uuid, version: uuid, kind: wish })
+  .object({
+    pair: uuid,
+    nonce: uuid,
+    version: uuid,
+    kind: wish,
+    automatic: z.literal(true).optional(),
+  })
   .strict();
 export const reply = z
   .object({ pair: uuid, nonce: uuid, kind: reaction })
@@ -93,6 +112,7 @@ export const letter = z.object({
   pair: uuid,
   nonce: uuid,
   incoming: z.boolean(),
+  automatic: z.literal(true).optional(),
   kind: wish,
   created: z.int(),
   asset: version.nullable(),
@@ -107,6 +127,7 @@ export const page = z.object({
   more: z.boolean(),
   letters: z.array(letter),
   revoked: z.array(uuid),
+  door: door.optional(),
 });
 export const lifetime = 7 * 86400000;
 export const maxFile = 10 * 1024 * 1024;

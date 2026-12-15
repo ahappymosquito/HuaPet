@@ -1,4 +1,4 @@
-// 花伴设置窗与舞台入口，负责本地编辑、配对授权、主动串门和显式回礼。
+// 花伴设置窗与舞台入口，负责本地编辑、配对授权、门牌、串门计划和显式回礼。
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -23,6 +23,7 @@ import {
   wishes,
   responses,
   defaultServer,
+  type Door,
   type Pet,
 } from "../../packages/protocol";
 import {
@@ -101,7 +102,7 @@ function Editor({
                 "轻放会停在手边，快速甩出会沿惯性弹跳。",
               ],
               ["bubbles", "心情气泡", "在动作、睡醒和来访时偶尔说一句。"],
-              ["door", "开门迎客", "新来信可自动播放，关门后只留信。"],
+              ["door", "来信自动入场", "关闭后只留信，不改变对方看到的门牌。"],
               ["dnd", "勿扰", "隐藏桌宠，信箱照常收信。"],
               ["reduced", "减少动态效果", "保留静态角色和来信，暂停动作。"],
             ] as const
@@ -213,6 +214,129 @@ function Editor({
     </>
   );
 }
+const intervals = [6, 12, 24] as const;
+function DoorSign({ pair, door, run }: { pair: string; door: Door; run: Run }) {
+  const [hours, setHours] = useState(door.hours);
+  return (
+    <>
+      <h2>我的门牌</h2>
+      <p>
+        对方只会看到你选择的收信频率。手动来信照常接收，桌面是否播放由本机偏好决定。
+      </p>
+      <div className="row">
+        <label className="line">
+          自动来信
+          <select
+            value={hours}
+            onChange={(e) => setHours(Number(e.target.value) as Door["hours"])}
+          >
+            <option value={0}>不接收</option>
+            {intervals.map((h) => (
+              <option key={h} value={h}>
+                每 {h} 小时最多一次
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          className="primary"
+          disabled={hours === door.hours}
+          onClick={() => run({ op: "door", pair, hours }, "已更新门牌")}
+        >
+          更新门牌
+        </button>
+      </div>
+    </>
+  );
+}
+function Visits({
+  s,
+  run,
+  kind,
+}: {
+  s: Snapshot;
+  run: Run;
+  kind: keyof typeof wishes;
+}) {
+  const [hours, setHours] = useState<(typeof intervals)[number]>(24);
+  const { pair, door, schedule, shared } = s;
+  if (!pair || !door) return null;
+  const selected = schedule?.hours ?? hours;
+  const gap =
+    door.peerHours && door.peerHours > selected ? door.peerHours : selected;
+  return (
+    <>
+      <h2>自动串门</h2>
+      <p>
+        对方门牌 ·{" "}
+        {door.peerHours
+          ? `每 ${door.peerHours} 小时最多接收一次自动来信`
+          : "只收手动来信"}
+      </p>
+      {schedule ? (
+        <div className="row">
+          <span>
+            {wishes[schedule.kind]} · 每 {gap} 小时一次
+            <small>
+              下次预计在 {new Date(schedule.next).toLocaleString("zh-CN")}
+            </small>
+          </span>
+          <button
+            className="danger"
+            onClick={() => run({ op: "stopSchedule" }, "自动串门已关闭")}
+          >
+            停止自动串门
+          </button>
+        </div>
+      ) : (
+        !!door.peerHours &&
+        (!shared || shared !== door.current ? (
+          <p>请先分享当前形象并同步，再开启自动串门。</p>
+        ) : (
+          <div className="row">
+            <label className="line">
+              {wishes[kind]}
+              <select
+                aria-label="自动串门间隔"
+                value={gap}
+                onChange={(e) =>
+                  setHours(Number(e.target.value) as typeof hours)
+                }
+              >
+                {intervals
+                  .filter((h) => h >= door.peerHours)
+                  .map((h) => (
+                    <option key={h} value={h}>
+                      每 {h} 小时
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <button
+              disabled={!s.online}
+              onClick={() =>
+                confirm(
+                  `让「${s.pet.displayName}」每隔至少 ${gap} 小时自动给 ${s.peer} ${wishes[kind]}？可随时停止。`,
+                ) &&
+                run(
+                  { op: "schedule", pair, version: shared, kind, hours: gap },
+                  "已开启自动串门",
+                )
+              }
+            >
+              开启自动串门
+            </button>
+          </div>
+        ))
+      )}
+      {!!door.peerHours && (
+        <p>
+          按双方间隔中较长的一个执行。勿扰、锁屏、全屏或宠物睡眠时跳过，错过两分钟不补寄。更换形象后需重新开启。
+        </p>
+      )}
+    </>
+  );
+}
 function Pair({ s, run }: { s: Snapshot; run: Run }) {
   const [url, setUrl] = useState(defaultServer),
     [value, set] = useState(""),
@@ -257,6 +381,16 @@ function Pair({ s, run }: { s: Snapshot; run: Run }) {
           {s.peer ? (
             <>
               <p>对方编号　{s.peer}</p>
+              {s.door && s.pair ? (
+                <DoorSign
+                  key={s.pair + s.door.hours}
+                  pair={s.pair}
+                  door={s.door}
+                  run={run}
+                />
+              ) : (
+                <p>当前中转未提供门牌，仍可手动串门。</p>
+              )}
               <p>
                 解除后双方会停止投递并清理配对信件和素材缓存。对方已经另存的副本无法收回。
               </p>
@@ -360,6 +494,7 @@ function App() {
   const shares = new Set(
     [
       s.shared,
+      s.door?.current,
       ...s.mail.filter((m) => !m.incoming).map((m) => m.asset?.id),
     ].filter(Boolean) as string[],
   );
@@ -583,6 +718,8 @@ function App() {
                   </button>
                 )}
               </div>
+              <Visits key={s.pair} s={s} run={run} kind={kind} />
+              {!!shares.size && <h2>已分享的形象</h2>}
               {[...shares].map((id) => (
                 <div key={id} className="row">
                   <small>
@@ -640,10 +777,14 @@ function App() {
                       {m.mock
                         ? "模拟来信"
                         : m.incoming
-                          ? "收到来信"
+                          ? m.automatic
+                            ? "自动来信"
+                            : "收到来信"
                           : m.answer
                             ? "收到回礼"
-                            : "已寄出"}
+                            : m.automatic
+                              ? "自动寄出"
+                              : "已寄出"}
                     </strong>
                     <span>
                       {m.seen || !m.incoming ? wishes[m.kind] : "有一枚新爪印"}

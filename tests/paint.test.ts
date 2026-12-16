@@ -1,4 +1,4 @@
-// 从离屏舞台验证 Hook 试穿、刷新节奏、动作连续性、低动态、信件及自定义轨道。
+// 从离屏舞台验证任务提醒、Hook 试穿、刷新节奏、动作连续性、低动态和信件。
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
 import { createCanvas, Path2D, loadImage } from "@napi-rs/canvas";
@@ -102,6 +102,28 @@ function render(scale = 1) {
   };
   return { view, frame };
 }
+test("关闭普通气泡仍能看到任务文字，靠上时放到脚下，睡眠中隐藏", () => {
+  const { view, frame } = render();
+  view.body.foot = { x: 80, y: 162 };
+  view.unread = true;
+  view.reduced = true;
+  const base = Buffer.from(frame(0));
+  // 脚底在第 162 行，气泡尖端从第 174 行附近开始。
+  const bottom = 168 * 320 * 4;
+  view.notice = { count: 1, label: "等你回复", urgent: true };
+  const status = Buffer.from(frame(0));
+  assert.ok(!status.subarray(bottom).equals(base.subarray(bottom)));
+  assert.ok(status.subarray(0, bottom).equals(base.subarray(0, bottom)));
+  view.notice = { ...view.notice, label: "请确认审批" };
+  assert.ok(!status.equals(frame(0)));
+  view.notice = { ...view.notice, label: "" };
+  assert.ok(base.subarray(bottom).equals(frame(0).subarray(bottom)));
+  assert.ok(!base.equals(frame(0)));
+  view.body.asleep = true;
+  const sleep = Buffer.from(frame(0));
+  view.notice = undefined;
+  assert.ok(sleep.equals(frame(0)));
+});
 test("高刷下待机、挥爪和敲键盘不会整段停在同一幅画面", () => {
   const { view, frame } = render();
   view.pet = builtin("citrus");

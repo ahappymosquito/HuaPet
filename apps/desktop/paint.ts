@@ -1,4 +1,4 @@
-// 桌面与预览共用的舞台，按连续时钟绘制角色重心、原画动作、信物与气泡。
+// 桌面与预览共用的舞台，绘制角色动作、信物、气泡和分优先级的任务提示。
 import { drawCompanion, poseTransition } from "./companion";
 import { builtin } from "../../packages/protocol";
 import { pen, type Ink } from "../../packages/animals";
@@ -19,7 +19,7 @@ type View = {
   body: BodyFrame;
   pet: LocalPet;
   preview?: Slot;
-  tasks?: number;
+  notice?: ReturnType<typeof import("./tasks").taskNotice>;
   visitor?: boolean;
   scene?: Scene;
   ms: number;
@@ -429,37 +429,52 @@ export function paint(c: Ink, v: View) {
         }
     });
   }
-  if (v.hint && body.phase === "still" && foot.y > size + 42) {
+  const notice =
+    !body.asleep && (body.phase === "still" || body.phase === "walk")
+      ? v.notice
+      : undefined;
+  const text =
+    notice?.label ||
+    (body.phase === "still" && foot.y > size + 42 ? v.hint : "");
+  if (text) {
     c.save();
     c.font = 'bold 13px "Microsoft YaHei UI", sans-serif';
-    const w = Math.min(width - 12, c.measureText(v.hint).width + 26);
+    const w = Math.min(width - 12, c.measureText(text).width + 26);
     const x = Math.min(width - w / 2 - 5, Math.max(w / 2 + 5, foot.x));
-    const y = Math.max(20, foot.y - size * (interacting ? 1.32 : 1.37) - 21);
+    const below = notice?.label && foot.y < size + 42 && foot.y + 52 < width;
+    const y = below
+      ? foot.y + 33
+      : Math.max(20, foot.y - size * (interacting ? 1.32 : 1.37) - 21);
+    const urgent = notice?.label && notice.urgent;
+    const fill = urgent ? "#fff1df" : notice?.label ? "#effbf4" : "#fffef8";
+    const edge = urgent ? "#a33b1a" : notice?.label ? "#295d4c" : "#6e4240";
     c.translate(x, y);
-    c.fillStyle = "#fffef8";
-    c.strokeStyle = "#6e4240";
-    c.lineWidth = 1.6;
+    c.fillStyle = fill;
+    c.strokeStyle = edge;
+    c.lineWidth = urgent
+      ? 2.4 + (reduced ? 0 : 0.6 * Math.sin(clock * 0.005))
+      : 1.6;
     c.beginPath();
     c.roundRect(-w / 2, -15, w, 30, 14);
     c.fill();
     c.stroke();
-    path("M-6 14L0 21L7 14", "#fffef8", 1.6, "#6e4240");
-    c.fillStyle = "#543636";
+    path(below ? "M-6 -14L0 -21L7 -14" : "M-6 14L0 21L7 14", fill, 1.6, edge);
+    c.fillStyle = edge;
     c.textAlign = "center";
     c.textBaseline = "middle";
-    c.fillText(v.hint, 0, 0, w - 14);
+    c.fillText(text, 0, 0, w - 14);
     c.restore();
   }
-  if (v.tasks && !body.asleep) {
+  if (notice && !notice.label) {
     const x = Math.max(17, foot.x - size * 0.39),
       y = Math.max(17, foot.y - size * 0.89);
-    oval(x, y, 13, 13, "#356855", 2, "#fff");
+    oval(x, y, 13, 13, notice.urgent ? "#a33b1a" : "#356855", 2, "#fff");
     c.save();
     c.font = 'bold 12px "Segoe UI"';
     c.fillStyle = "#fff";
     c.textAlign = "center";
     c.textBaseline = "middle";
-    c.fillText(v.tasks > 99 ? "99+" : String(v.tasks), x, y, 22);
+    c.fillText(notice.count > 99 ? "99+" : String(notice.count), x, y, 22);
     c.restore();
   }
   if (v.unread) {

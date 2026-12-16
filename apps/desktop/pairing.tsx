@@ -1,11 +1,16 @@
-// 配对页的本机试穿、Hook 演示、一键接入与运行方式展示。演示仅驱动页内画布。
+// 配对页的本机试穿、Hook 演示、一键接入与桌宠提示设置。演示仅驱动页内画布。
 import React, { useEffect, useState } from "react";
 import { Check, Play, Square } from "lucide-react";
 import { builtin } from "../../packages/protocol";
 import { outfits, wardrobe, currentOutfit, type Outfit } from "./artwork";
 import { Portrait, Stage } from "./canvas";
 import type { Bridge, Command, Snapshot } from "./model";
-import { hookScenes, statusNames, type CodexState } from "./tasks";
+import {
+  hookScenes,
+  statusNames,
+  type CodexState,
+  type TaskDisplay,
+} from "./tasks";
 
 type Run = (command: Command, message?: string) => ReturnType<Bridge["run"]>;
 
@@ -121,7 +126,7 @@ export function HookDemo({ s, run }: { s: Snapshot; run: Run }) {
         <small>
           {example
             ? "模拟 " + example.event + " · " + example.detail
-            : "9 秒本机模拟，可单独点选状态。无需安装，也不会发送任务。"}
+            : "12 秒本机模拟，可单独点选状态。无需安装，也不会发送任务。"}
           {s.prefs.reduced && " 已开启减少动态效果，仅展示静态姿势和状态。"}
         </small>
       </div>
@@ -141,6 +146,26 @@ export function CodexSettings({ state, run }: { state: CodexState; run: Run }) {
         </button>
       </div>
       <p>只在本机接收任务状态，无需好友配对。聊天内容不会转发给花伴。</p>
+      <label className="line">
+        桌宠任务提示
+        <select
+          value={state.display ?? "status"}
+          onChange={(event) =>
+            run({
+              op: "codexDisplay",
+              display: event.target.value as TaskDisplay,
+            })
+          }
+        >
+          <option value="status">简短状态</option>
+          <option value="count">仅数量</option>
+          <option value="off">关闭提示</option>
+        </select>
+      </label>
+      <small>
+        联动时单击唤起
+        Codex，右键可选任务。收到审批或提问事件时，优先提示「请确认审批」或「等你回复」。
+      </small>
       <ol>
         <li>
           <h3>{state.installed ? "本机接入方式" : "接入当前用户"}</h3>
@@ -220,7 +245,7 @@ export function CodexSettings({ state, run }: { state: CodexState; run: Run }) {
         </div>
       ))}
       <div className="line">
-        <button onClick={() => act("open")}>新建 Codex 对话</button>
+        <button onClick={() => act("open")}>打开 Codex</button>
         {state.installed && (
           <button
             className="danger"

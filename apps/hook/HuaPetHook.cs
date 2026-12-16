@@ -1,4 +1,4 @@
-// Read one Codex event from stdin and send only lifecycle metadata to the local HuaPet pipe.
+// Filter Codex lifecycle and question events and send only metadata to the local HuaPet pipe.
 using System;
 using System.IO;
 using System.IO.Pipes;
@@ -11,6 +11,7 @@ using System.Text.RegularExpressions;
 internal sealed class CodexEvent
 {
     [DataMember] public string hook_event_name { get; set; }
+    [DataMember] public string tool_name { get; set; }
     [DataMember] public string session_id { get; set; }
     [DataMember] public string turn_id { get; set; }
     [DataMember] public string agent_id { get; set; }
@@ -49,6 +50,13 @@ internal static class HuaPetHook
                 switch (e.hook_event_name)
                 {
                     case "SessionEnd": break;
+                    case "PreToolUse":
+                    case "PostToolUse":
+                        if (e.tool_name != "request_user_input" &&
+                            e.tool_name != "message_user__request_user_input" &&
+                            e.tool_name != "mcp__message_user__request_user_input" &&
+                            !(e.hook_event_name == "PreToolUse" && e.tool_name == "request_user_input_async")) return;
+                        goto case "UserPromptSubmit";
                     case "UserPromptSubmit":
                     case "PermissionRequest":
                     case "Stop":

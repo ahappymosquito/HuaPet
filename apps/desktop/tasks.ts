@@ -1,12 +1,19 @@
-// 汇总本机 Hook 运行方式与任务状态，为真实提醒和配对演示提供统一动作映射。
+// 汇总本机 Hook 状态，按优先级生成桌宠提示，并为显式选择的任务提供链接。
 import { z } from "zod";
-export const hookEvents = [
+export const lifecycleEvents = [
   "UserPromptSubmit",
   "PermissionRequest",
   "Stop",
   "Interrupt",
   "SessionEnd",
 ] as const;
+export const hookEvents = [
+  ...lifecycleEvents,
+  "PreToolUse",
+  "PostToolUse",
+] as const;
+export const displayModes = ["status", "count", "off"] as const;
+export type TaskDisplay = (typeof displayModes)[number];
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
 export const signal = z
   .object({
@@ -20,7 +27,8 @@ export const signal = z
   .refine((e) => e.event === "SessionEnd" || !!e.turn);
 export type Signal = z.infer<typeof signal>;
 export const statusNames = {
-  waiting: "请查看审批",
+  waiting: "请确认审批",
+  input: "等你回复",
   reply: "有回复",
   working: "处理中",
   unknown: "状态待确认",
@@ -33,6 +41,12 @@ export const hookScenes = [
     status: "working",
     scene: { motion: "code", slot: "running" },
     detail: "提交任务，噜噜敲键盘。",
+  },
+  {
+    event: "PreToolUse",
+    status: "input",
+    scene: { motion: "wave", slot: "waiting" },
+    detail: "需要你回答问题，噜噜挥爪。",
   },
   {
     event: "PermissionRequest",
@@ -53,6 +67,7 @@ export type Task = {
   at: number;
 };
 export type CodexState = {
+  display?: TaskDisplay;
   runtime?: "node" | "exe";
   enabled: boolean;
   listening: boolean;
@@ -61,6 +76,17 @@ export type CodexState = {
   tasks: Task[];
   note?: string;
 };
+export function taskNotice(state?: CodexState) {
+  if (!state?.enabled || !state.tasks.length || state.display === "off") return;
+  const count = state.tasks.length;
+  const { status } = state.tasks[0];
+  const urgent = status === "waiting" || status === "input";
+  const label =
+    state.display === "count"
+      ? ""
+      : (count > 1 ? count + " 项 · " : "") + statusNames[status];
+  return { count, label, urgent };
+}
 type Entry = Task & {
   turn: string;
   retired: Set<string>;
@@ -68,6 +94,11 @@ type Entry = Task & {
   terminal: boolean;
 };
 const rank = Object.keys(statusNames);
+function stale(status: Task["status"], age: number) {
+  return status === "waiting"
+    ? age > 60000
+    : (status === "working" || status === "input") && age > 900000;
+}
 export class TaskBoard {
   private seq = 0;
   private sessions = new Map<string, Entry>();
@@ -80,11 +111,7 @@ export class TaskBoard {
     return [...this.sessions.values()]
       .filter((t) => !t.ignored)
       .map(({ key, status, at }) => {
-        if (
-          now - at > (status === "waiting" ? 60000 : 900000) &&
-          (status === "working" || status === "waiting")
-        )
-          status = "unknown";
+        if (stale(status, now - at)) status = "unknown";
         return { key, status, at };
       })
       .sort(
@@ -99,8 +126,7 @@ export class TaskBoard {
       if (item.key === key) item.ignored = true;
   }
   // 参数只能是当前表的临时编号，不能让渲染进程传入 URL。
-  link(key?: number) {
-    if (key === undefined) return "codex://threads/new";
+  link(key: number) {
     for (const [session, t] of this.sessions)
       if (t.key === key && !t.ignored) {
         if (
@@ -126,6 +152,7 @@ export class TaskBoard {
     if (!turn || old?.retired.has(turn)) return;
     const same = old?.turn === turn;
     if (old && !same && event !== "UserPromptSubmit") return;
+    if (event === "PostToolUse" && (!same || old.status !== "input")) return;
     const status =
       event === "Stop"
         ? e.reply
@@ -135,10 +162,14 @@ export class TaskBoard {
           ? "interrupted"
           : event === "PermissionRequest"
             ? "waiting"
-            : "working";
+            : event === "PreToolUse"
+              ? "input"
+              : "working";
     if (
       same &&
-      (old.status === status || old.terminal || event === "UserPromptSubmit")
+      (old.terminal ||
+        event === "UserPromptSubmit" ||
+        (old.status === status && !stale(status, at - old.at)))
     )
       return;
     const retired = old?.retired ?? new Set<string>();
@@ -153,20 +184,9 @@ export class TaskBoard {
       at,
       status,
       ignored: same && !!old?.ignored,
-      terminal: status !== "waiting" && status !== "working",
+      terminal: event === "Stop" || event === "Interrupt",
     } satisfies Entry;
     this.sessions.set(session, entry);
     if (!entry.ignored) return status;
   }
-}
-export function clickTarget(tasks: Task[]) {
-  return tasks.length === 0 ? "new" : tasks.length > 1 ? "list" : tasks[0].key;
-}
-export function resolveClick(
-  before: ReturnType<typeof clickTarget> | undefined,
-  tasks: Task[],
-) {
-  return before !== undefined && before === clickTarget(tasks)
-    ? before
-    : "list";
 }

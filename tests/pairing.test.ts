@@ -1,4 +1,4 @@
-// 用 React 静态渲染和内存数据库验证试穿、接入范围、运行方式和自检入口。
+// 用 React 静态渲染和内存数据库验证试穿、任务提示、接入范围和自检入口。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
@@ -36,7 +36,13 @@ test("三款缩略图都能单独选中，配对页默认显示已保存的内�
   const demo = renderToStaticMarkup(createElement(HookDemo, { s, run }));
   assert.ok(demo.includes('aria-label="西瓜裤" aria-pressed="true"'));
   assert.equal(demo.match(/<canvas/g)?.length, 4);
-  for (const label of ["演示 Hook", "处理中", "请查看审批", "有回复"])
+  for (const label of [
+    "演示 Hook",
+    "处理中",
+    "请确认审批",
+    "等你回复",
+    "有回复",
+  ])
     assert.ok(demo.includes(label));
   const other = renderToStaticMarkup(
     createElement(HookDemo, { s: { ...s, pet: builtin("plum") }, run }),
@@ -93,6 +99,15 @@ test("未安装时提示两个范围和审核步骤，监听后可自检，显�
     assert.ok(initial.includes(label));
   assert.match(initial, /<button disabled="">本机自检/);
   const live = render("project/.codex/hooks.json");
+  for (const label of ["简短状态", "仅数量", "关闭提示", "打开 Codex"])
+    assert.ok(live.includes(label));
+  assert.ok(!live.includes("新建 Codex"));
+  assert.ok(
+    command.safeParse({ op: "codexDisplay", display: "count" }).success,
+  );
+  assert.ok(
+    !command.safeParse({ op: "codexDisplay", display: "chat" }).success,
+  );
   assert.match(live, /<button>本机自检/);
   assert.ok(live.includes("最近收到事件") && live.includes("移除花伴 Hook"));
   assert.ok(

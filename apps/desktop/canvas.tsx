@@ -1,4 +1,4 @@
-// 桌面舞台与装扮预览共用绘制循环，按透明像素命中并区分单击和拖拽。
+// 桌面舞台与预览共用绘制循环，处理桌宠任务提示、像素命中、单击和拖拽。
 import type { Slot, LocalPet } from "./artwork";
 import React, { useEffect, useRef } from "react";
 import { Continuity } from "./continuity";
@@ -11,7 +11,7 @@ import { stepFor } from "./exchange";
 import { timeline, duration } from "./runtime";
 import { idleDeck, hintFor } from "./behavior";
 import { PetGesture } from "./gesture";
-import { statusNames } from "./tasks";
+import { taskNotice } from "./tasks";
 export function Portrait({ p }: { p: LocalPet }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const track = p.tracks?.idle;
@@ -196,18 +196,18 @@ export function Stage({
       const ms = now - started;
       let bubble = now < until ? hint : "";
       if (current?.exchange === "in" && ms < 800) bubble = "";
-      const tasks = latest.current.state.codex?.tasks;
-      if (stage && tasks?.length && !body.asleep && !current?.exchange) {
-        if (
-          !current ||
-          motion === "idle" ||
-          ["wave", "code", "read"].includes(motion)
-        )
-          bubble = statusNames[tasks[0].status];
-      }
       if (!current && !body.asleep && now - init < 2200) bubble = "右键找我玩";
       const visit = journey(stage ? latest.current.state.outing : undefined);
       if (visit.key && !body.asleep) bubble = visit.hint;
+      const notice =
+        stage && !prefs.dnd && !visit.visitor && !current?.exchange
+          ? taskNotice(latest.current.state.codex)
+          : undefined;
+      const keepBubble =
+        bubble &&
+        !notice?.urgent &&
+        (visit.key ||
+          (current && !["wave", "code", "read", "idle"].includes(motion)));
       badge.current = paint(ctx, {
         visitor: visit.visitor,
         flow,
@@ -217,7 +217,8 @@ export function Stage({
         pet,
         scene: current,
         preview,
-        tasks: stage ? tasks?.length : 0,
+        notice:
+          keepBubble && prefs.bubbles && notice?.label ? undefined : notice,
         ms,
         clock: now - init,
         look,

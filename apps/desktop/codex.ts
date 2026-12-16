@@ -1,4 +1,4 @@
-// 检测本机 Node.js，管理脚本或随包 EXE 的登记、管道接收和自检。
+// 检测本机 Node.js，登记生命周期与提问规则，管理两种转发器的管道接收和自检。
 import { createServer, type Server } from "node:net";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -37,7 +37,14 @@ function binary() {
 const digest = (data: Buffer) =>
   createHash("sha256").update(data).digest("hex");
 
-export function hookSource(pipe: string) {
+// 异步提问工具在用户回答前就返回，不能用它的 PostToolUse 解除提醒。
+const questionMatchers = {
+  PreToolUse:
+    "^(request_user_input|request_user_input_async|message_user__request_user_input|mcp__message_user__request_user_input)$",
+  PostToolUse:
+    "^(request_user_input|message_user__request_user_input|mcp__message_user__request_user_input)$",
+};
+export function hookSource(pipe: string, legacy = false) {
   return [
     "// HuaPet: forward only local lifecycle identifiers. Never forward chat or tool text.",
     "const net = require('node:net');",
@@ -50,6 +57,13 @@ export function hookSource(pipe: string) {
     "  try {",
     "    const e = JSON.parse(input);",
     "    if (e.agent_id || e.agent_type) return;",
+    ...(legacy
+      ? []
+      : [
+          "    const tools = " + JSON.stringify(questionMatchers) + ";",
+          "    const name = e.hook_event_name;",
+          "    if (Object.hasOwn(tools, name) && (typeof e.tool_name !== 'string' || !new RegExp(tools[name]).test(e.tool_name))) return;",
+        ]),
     "    const packet = JSON.stringify({ event:e.hook_event_name, session:e.session_id, turn:e.turn_id ?? undefined, at, reply:!!e.last_assistant_message });",
     "    if (packet.length > 1024) return;",
     "    const socket = net.createConnection(" + JSON.stringify(pipe) + ");",
@@ -153,19 +167,24 @@ export class CodexBridge {
     this.server?.close();
     this.server = undefined;
   }
-  private get match() {
-    return { hooks: [{ type: "command", command: this.command, timeout: 2 }] };
+  private match(event: Signal["event"], command = this.command) {
+    return {
+      ...(event === "PreToolUse" || event === "PostToolUse"
+        ? { matcher: questionMatchers[event] }
+        : {}),
+      hooks: [{ type: "command", command, timeout: 2 }],
+    };
   }
-  registered(file: string) {
+  registered(file: string, events: readonly Signal["event"][] = hookEvents) {
     try {
       const rules = JSON.parse(
         read(file)?.replace(/^\uFEFF/, "") || "{}",
       ).hooks;
-      return hookEvents.every(
+      return events.every(
         (event) =>
           Array.isArray(rules?.[event]) &&
           rules[event].some((item: unknown) =>
-            isDeepStrictEqual(item, this.match),
+            isDeepStrictEqual(item, this.match(event)),
           ),
       );
     } catch {
@@ -179,7 +198,14 @@ export class CodexBridge {
       ? readFileSync(this.helper)
       : undefined;
     if (!saved?.equals(next)) {
-      if (saved && digest(saved) !== previous)
+      if (
+        saved &&
+        digest(saved) !== previous &&
+        !(
+          this.runtime === "node" &&
+          saved.equals(Buffer.from(hookSource(this.pipe, true)))
+        )
+      )
         throw Error("本机 Hook 文件已修改，未覆盖");
       replace(this.helper, saved, next);
     }
@@ -209,9 +235,7 @@ export class CodexBridge {
       let entries = rules[event] ?? [];
       if (!Array.isArray(entries)) throw Error("原有 Hook 列表无法合并");
       if (previousCommand && install) {
-        const oldRule = {
-          hooks: [{ type: "command", command: previousCommand, timeout: 2 }],
-        };
+        const oldRule = this.match(event, previousCommand);
         const kept = entries.filter(
           (item) => !isDeepStrictEqual(item, oldRule),
         );
@@ -221,7 +245,7 @@ export class CodexBridge {
         }
       }
       // 极短的 CLI 轮次会在后台 Hook 完成前退出。同步转发只写本机管道，不等待界面。
-      const match = this.match;
+      const match = this.match(event);
       const ours = (v: unknown) => isDeepStrictEqual(v, match);
       if (
         entries.some(

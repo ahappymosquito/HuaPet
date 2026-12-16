@@ -1,4 +1,4 @@
-// 管理透明舞台、托盘、手势、本机换装、Codex 接入确认与双端互动权限。
+// 管理透明舞台、托盘、手势、本机换装、Codex 唤起与接入确认、双端互动权限。
 import {
   app,
   BrowserWindow,
@@ -40,6 +40,7 @@ import { fetchPackage, stagePackage, newer } from "./upgrade";
 import type { UpdateInfo } from "./model";
 import { Sync } from "./sync";
 import { CodexController } from "./codex-controller";
+import { activateCodex } from "./codex-app";
 import { demoOuting, journey } from "./journey";
 import { statusNames } from "./tasks";
 let codex: CodexController;
@@ -143,7 +144,7 @@ function taskOptions(): MenuItemConstructorOptions[] {
     click: () => openTask(t.key),
   }));
   if (items.length) items.push({ type: "separator" });
-  items.push({ label: "新建 Codex 对话", click: () => openTask() });
+  items.push({ label: "打开 Codex", click: () => openTask() });
   return items;
 }
 function options(): MenuItemConstructorOptions[] {
@@ -494,6 +495,10 @@ async function execute(
     if (isStage) desk.reserve(c.motion, performance.now());
     return {};
   }
+  if (c.op === "codexDisplay") {
+    codex.setDisplay(c.display);
+    return {};
+  }
   if (c.op === "codex") {
     await codex.run(c);
     return {};
@@ -526,7 +531,6 @@ async function execute(
     const now = performance.now();
     if (c.op === "press") {
       desk.press(now);
-      codex.press();
     } else if (c.op === "drag") desk.drag();
     else if (c.op === "drop") {
       const tap =
@@ -540,11 +544,7 @@ async function execute(
       if (tap && c.click === "actor") {
         if (desk.asleep) nap();
         else if (!codex.state.enabled) play({ motion: "pat" });
-        else {
-          const target = codex.click();
-          if (target === "list") contextMenu(taskOptions());
-          else openTask(target === "new" ? undefined : target);
-        }
+        else openTask();
       }
     } else contextMenu();
     return {};
@@ -767,7 +767,7 @@ async function start() {
       )
         play(scene);
     },
-    open: (link) => shell.openExternal(link),
+    open: (link) => (link ? shell.openExternal(link) : activateCodex()),
     chooseProject: async () =>
       (
         await dialog.showOpenDialog(panel, {
@@ -786,7 +786,7 @@ async function start() {
             command.startsWith("node ")
               ? "使用已检测到的 Node.js。"
               : "使用随花伴提供的独立转发器，无需安装 Node.js。",
-            "提交、审批、停止、中断和退出事件仅在本机处理。接入后请在 Codex 审核。",
+            "仅在本机处理提交、提问、审批、停止、中断和退出事件。提问只匹配输入工具，不转发问题正文。接入后请在 Codex 审核。",
           ].join("\n\n"),
           buttons: ["取消", "确认接入"],
           cancelId: 0,

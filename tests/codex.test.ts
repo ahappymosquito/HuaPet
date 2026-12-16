@@ -1,4 +1,4 @@
-// 无界面验证本机 Node.js 检测、独立 EXE、自检、重复接入、点击边界与任务转发。
+// 无界面验证两种转发器、旧规则升级、应用唤起、任务选择与本机提示。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -18,13 +18,13 @@ import { PetGesture } from "../apps/desktop/gesture";
 import {
   TaskBoard,
   hookScenes,
-  clickTarget,
-  resolveClick,
+  taskNotice,
   signal,
   type Signal,
 } from "../apps/desktop/tasks";
-import { CodexBridge, detectRuntime } from "../apps/desktop/codex";
+import { CodexBridge, detectRuntime, hookSource } from "../apps/desktop/codex";
 import { CodexController } from "../apps/desktop/codex-controller";
+import { activateCodex } from "../apps/desktop/codex-app";
 import { Local } from "../apps/desktop/local";
 import type { Scene } from "../apps/desktop/model";
 test("一键接入优先复用 Node，缺失时实际运行独立 EXE，重复接入不重写配置", async (t) => {
@@ -99,6 +99,25 @@ test("一键接入优先复用 Node，缺失时实际运行独立 EXE，重复�
   assert.equal(controller.state.last, undefined);
   await send(event);
   assert.equal(controller.state.tasks[0]?.status, "working");
+  const ask = {
+    ...event,
+    hook_event_name: "PreToolUse",
+    tool_name: "request_user_input",
+    tool_input: { question: "private" },
+  };
+  await send({ ...ask, tool_name: "Bash" });
+  assert.equal(controller.state.tasks[0]?.status, "working");
+  await send(ask);
+  assert.equal(controller.state.tasks[0]?.status, "input");
+  await send({ ...ask, hook_event_name: "PostToolUse" });
+  assert.equal(controller.state.tasks[0]?.status, "working");
+  await send({ ...ask, tool_name: "request_user_input_async" });
+  await send({
+    ...ask,
+    tool_name: "request_user_input_async",
+    hook_event_name: "PostToolUse",
+  });
+  assert.equal(controller.state.tasks[0]?.status, "input");
   await send({
     ...event,
     hook_event_name: "Stop",
@@ -117,6 +136,84 @@ test("一键接入优先复用 Node，缺失时实际运行独立 EXE，重复�
   await remove();
   assert.equal(readFileSync(helper, "utf8"), "externally changed");
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).hooks, {});
+});
+test("旧版五项登记保留监听，确认升级才添加提问规则，重启保留显示偏好", async (t) => {
+  if (process.platform !== "win32") return t.skip("Windows 命名管道");
+  const dir = mkdtempSync(join(tmpdir(), "pet-legacy-"));
+  const file = join(dir, "hooks.json");
+  const db = new Local(":memory:");
+  let accept = false,
+    hints = 0;
+  const host = {
+    notify() {},
+    hint() {
+      hints++;
+    },
+    async open() {},
+    async chooseProject() {
+      return dir;
+    },
+    async confirm() {
+      return accept;
+    },
+  };
+  let controller = new CodexController(db, dir, host);
+  t.after(() => {
+    controller.stop();
+    db.db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const pipe = "\\\\.\\pipe\\huapet-" + db.get("codexPipe", "");
+  const bridge = new CodexBridge(pipe, dir, () => {});
+  bridge.edit(file, true);
+  const rules = JSON.parse(readFileSync(file, "utf8"));
+  delete rules.hooks.PreToolUse;
+  delete rules.hooks.PostToolUse;
+  writeFileSync(file, JSON.stringify(rules));
+  const helper = join(dir, "huapet-codex-v1.cjs");
+  writeFileSync(helper, hookSource(pipe, true));
+  db.set("codexHooks", file);
+  db.set("codexEnabled", true);
+  assert.equal(controller.state.display, "status");
+  controller.setDisplay("off");
+  controller = new CodexController(db, dir, host);
+  await controller.restore();
+  assert.equal(controller.state.display, "off");
+  assert.ok(controller.state.listening);
+  assert.match(controller.state.note!, /提问/);
+  await controller.run({ op: "codex", task: "connect" });
+  assert.equal(readFileSync(file, "utf8"), JSON.stringify(rules));
+  assert.equal(readFileSync(helper, "utf8"), hookSource(pipe, true));
+  accept = true;
+  await controller.run({ op: "codex", task: "connect" });
+  assert.ok(bridge.registered(file));
+  const forward = async (tool_name: string) => {
+    const child = spawn(process.execPath, [helper], { windowsHide: true });
+    child.stdin.end(
+      JSON.stringify({
+        hook_event_name: "PreToolUse",
+        tool_name,
+        session_id: "thr_a",
+        turn_id: "1",
+      }),
+    );
+    await once(child, "close");
+  };
+  await forward("Bash");
+  assert.equal(controller.state.last, undefined);
+  await forward("request_user_input_async");
+  assert.equal(controller.state.tasks[0]?.status, "input");
+  assert.equal(hints, 0);
+});
+test("优先聚焦 Codex，冷启动只传 Windows 应用标识", async () => {
+  const calls: string[] = [];
+  const launch = async (target: string) => {
+    calls.push(target);
+  };
+  await activateCodex(() => true, launch);
+  assert.equal(calls.length, 0);
+  await activateCodex(() => false, launch);
+  assert.deepEqual(calls, ["shell:AppsFolder\\OpenAI.Codex_2p2nqsd0c76g0!App"]);
 });
 test("仅主指针点击一次，抬起补判，拖回、换指针、失去捕获都不误开", () => {
   const g = new PetGesture();
@@ -146,7 +243,7 @@ test("仅主指针点击一次，抬起补判，拖回、换指针、失去捕�
   g.press(p, false);
   assert.equal(g.finish(undefined, true)?.click, undefined);
 });
-test("三条对话按状态排序，旧轮次与重复消息不抢占，松手不切错任务", () => {
+test("三条对话按状态排序，旧轮次与重复消息不抢占，只有有效编号能跳转", () => {
   const board = new TaskBoard();
   const event: Signal = {
     event: "UserPromptSubmit",
@@ -155,10 +252,7 @@ test("三条对话按状态排序，旧轮次与重复消息不抢占，松手�
     at: 1,
     reply: false,
   };
-  assert.equal(clickTarget(board.list()), "new");
   board.receive(event);
-  const before = clickTarget(board.list());
-  assert.equal(before, 1);
   board.receive({
     ...event,
     session: "thr_b",
@@ -176,11 +270,16 @@ test("三条对话按状态排序，旧轮次与重复消息不抢占，松手�
     board.list(4).map((t) => t.status),
     ["waiting", "reply", "working"],
   );
-  assert.equal(resolveClick(before, board.list()), "list");
   assert.equal(board.link(1), "codex://threads/thr_a");
   assert.equal(board.link(999), undefined);
-  assert.equal(board.link(), "codex://threads/new");
   assert.equal(board.list(61000).find((t) => t.key === 3)?.status, "unknown");
+  board.receive({
+    ...event,
+    session: "thr_c",
+    event: "PermissionRequest",
+    at: 62000,
+  });
+  assert.equal(board.list(62001)[0].status, "waiting");
   board.receive({ ...event, turn: "2", at: 4 });
   board.receive({ ...event, event: "Stop", at: 5, reply: true });
   assert.equal(board.list(6).find((t) => t.key === 1)?.status, "working");
@@ -193,6 +292,46 @@ test("三条对话按状态排序，旧轮次与重复消息不抢占，松手�
   assert.equal(board.list().length, 2);
   assert.ok(!signal.safeParse({ ...event, session: "../new" }).success);
   assert.ok(!signal.safeParse({ ...event, prompt: "forbidden" }).success);
+});
+test("优先显示审批和提问，支持仅计数和关闭，不用无关事件解除提醒", () => {
+  const board = new TaskBoard();
+  const e = { session: "thr_ask", turn: "1", at: 1, reply: false };
+  const state = () => ({
+    enabled: true,
+    listening: true,
+    tasks: board.list(30),
+  });
+  assert.equal(taskNotice(state()), undefined);
+  board.receive({ ...e, event: "PostToolUse" });
+  assert.equal(board.list().length, 0);
+  board.receive({ ...e, event: "PreToolUse" });
+  assert.deepEqual(taskNotice(state()), {
+    label: "等你回复",
+    count: 1,
+    urgent: true,
+  });
+  assert.equal(board.list(900002)[0].status, "unknown");
+  board.receive({ ...e, session: "thr_b", event: "PermissionRequest", at: 2 });
+  board.receive({ ...e, session: "thr_b", event: "PostToolUse", at: 3 });
+  assert.equal(taskNotice(state())?.label, "2 项 · 请确认审批");
+  assert.deepEqual(taskNotice({ ...state(), display: "count" }), {
+    label: "",
+    count: 2,
+    urgent: true,
+  });
+  assert.equal(taskNotice({ ...state(), display: "off" }), undefined);
+  board.ignore(2);
+  board.receive({ ...e, event: "PostToolUse", turn: "old", at: 4 });
+  assert.equal(taskNotice(state())?.label, "等你回复");
+  board.receive({ ...e, event: "PostToolUse", at: 5 });
+  assert.deepEqual(taskNotice(state()), {
+    label: "处理中",
+    count: 1,
+    urgent: false,
+  });
+  board.receive({ ...e, event: "Interrupt", at: 6 });
+  board.receive({ ...e, event: "PreToolUse", at: 7 });
+  assert.equal(taskNotice(state())?.label, "已中断");
 });
 test("安装、重复安装、自检、移除仅操作花伴自己的规则，其他字段原样保留", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "pet-test-"));
@@ -241,7 +380,7 @@ test("安装、重复安装、自检、移除仅操作花伴自己的规则，�
   assert.throws(() => bridge.edit(file, true));
   assert.equal(readFileSync(file, "utf8"), "invalid");
 });
-test("项目 Hook 自检不创建任务，转发的三种模拟事件与演示动作一致，移除后停止监听", async (t) => {
+test("项目 Hook 自检不创建任务，转发的四种模拟事件与演示动作一致，移除后停止监听", async (t) => {
   if (process.platform !== "win32") return t.skip("Windows 命名管道");
   const dir = mkdtempSync(join(tmpdir(), "pet-demo-"));
   const db = new Local(":memory:");
@@ -278,6 +417,17 @@ test("项目 Hook 自检不创建任务，转发的三种模拟事件与演示�
   assert.equal(controller.state.tasks.length, 0);
   assert.equal(scenes.length, 0);
   const config = JSON.parse(readFileSync(file, "utf8"));
+  const pre = new RegExp(config.hooks.PreToolUse[0].matcher);
+  const post = new RegExp(config.hooks.PostToolUse[0].matcher);
+  assert.ok(
+    pre.test("request_user_input_async") &&
+      !post.test("request_user_input_async"),
+  );
+  assert.ok(
+    post.test("request_user_input") &&
+      !pre.test("Bash") &&
+      !pre.test("other_request_user_input"),
+  );
   for (const { event, status } of hookScenes) {
     assert.ok(config.hooks[event].length);
     const child = spawn(process.execPath, [join(dir, "huapet-codex-v1.cjs")], {
@@ -286,6 +436,8 @@ test("项目 Hook 自检不创建任务，转发的三种模拟事件与演示�
     child.stdin.end(
       JSON.stringify({
         hook_event_name: event,
+        tool_name: "request_user_input",
+        tool_input: { question: "private" },
         session_id: "thr_example",
         turn_id: "first",
         last_assistant_message: event === "Stop" ? "收到" : undefined,
@@ -295,8 +447,10 @@ test("项目 Hook 自检不创建任务，转发的三种模拟事件与演示�
     assert.equal(controller.state.tasks[0]?.status, status);
   }
   assert.ok(controller.state.last);
+  assert.ok(!JSON.stringify(controller.state).includes("private"));
   assert.deepEqual(scenes, [
     { motion: "code", slot: "running" },
+    { motion: "wave", slot: "waiting" },
     { motion: "wave", slot: "waiting" },
     { motion: "read", slot: "review" },
   ]);
@@ -312,7 +466,7 @@ test("只在启用后接收，项目安装经确认，可停用和移除", async
   if (process.platform !== "win32") return t.skip("Windows 命名管道");
   const dir = mkdtempSync(join(tmpdir(), "pet-test-"));
   const db = new Local(":memory:");
-  const links: string[] = [];
+  const links: (string | undefined)[] = [];
   const controller = new CodexController(db, dir, {
     notify() {},
     hint() {},
@@ -335,10 +489,8 @@ test("只在启用后接收，项目安装经确认，可停用和移除", async
   await controller.run({ op: "codex", task: "project" });
   await controller.run({ op: "codex", task: "probe" });
   assert.equal(controller.state.tasks.length, 0);
-  controller.press();
-  assert.equal(controller.click(), "new");
   await controller.open();
-  assert.deepEqual(links, ["codex://threads/new"]);
+  assert.deepEqual(links, [undefined]);
   const submit = async (session_id: string, agent_id?: string) => {
     const processHook = spawn(
       process.execPath,
@@ -359,19 +511,19 @@ test("只在启用后接收，项目安装经确认，可停用和移除", async
   const session = randomUUID();
   await submit(session);
   await submit(randomUUID(), "child");
-  controller.press();
-  const target = controller.click();
-  assert.ok(typeof target === "number");
+  await controller.open();
+  const target = controller.state.tasks[0].key;
   await controller.open(target);
-  assert.deepEqual(links, [
-    "codex://threads/new",
-    "codex://threads/" + session,
-  ]);
+  assert.deepEqual(links, [undefined, undefined, "codex://threads/" + session]);
   assert.equal(JSON.stringify(controller.state.tasks).includes(session), false);
-  controller.press();
   await submit(randomUUID());
-  assert.equal(controller.click(), "list");
-  assert.equal(links.length, 2);
+  await controller.run({ op: "codex", task: "open" });
+  assert.deepEqual(links, [
+    undefined,
+    undefined,
+    "codex://threads/" + session,
+    undefined,
+  ]);
   await controller.run({ op: "codex", task: "ignore", key: target });
   await assert.rejects(controller.open(target), /无法定位/);
   await controller.run({ op: "codex", task: "disable" });

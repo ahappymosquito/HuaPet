@@ -1,4 +1,5 @@
-// 桌面窗口共享的状态、Codex 接入、装扮与互动命令，不含中转凭据。
+// 桌面窗口共享的状态、Codex 接入与提示偏好、装扮与互动命令，不含中转凭据。
+import { displayModes } from "./tasks";
 import { slotNames, outfits, type LocalPet, type Slot } from "./artwork";
 import type { BodyFrame } from "./physics";
 import { z } from "zod";
@@ -210,6 +211,10 @@ export const command = z.discriminatedUnion("op", [
     frames: z.int().min(1).max(32),
     fps: z.number().positive().max(24),
     draft: z.string().optional(),
+  }),
+  z.object({
+    op: z.literal("codexDisplay"),
+    display: z.enum(displayModes),
   }),
   z.object({
     op: z.literal("codex"),

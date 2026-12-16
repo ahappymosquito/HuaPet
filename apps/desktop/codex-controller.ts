@@ -1,4 +1,4 @@
-// 按本机运行环境接入或复用 Codex Hook，管理自检、监听、任务提醒与跳转。
+// 接入或复用 Codex Hook，管理本机提醒偏好，区分唤起应用和显式跳转任务。
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { homedir } from "node:os";
@@ -8,15 +8,15 @@ import { CodexBridge, detectRuntime } from "./codex";
 import {
   TaskBoard,
   type CodexState,
-  clickTarget,
+  type TaskDisplay,
   hookScenes,
-  resolveClick,
+  lifecycleEvents,
 } from "./tasks";
 
 type Host = {
   notify(): void;
   hint(scene: Scene): void;
-  open(url: string): Promise<void>;
+  open(url?: string): Promise<void>;
   chooseProject(): Promise<string | undefined>;
   confirm(path: string, command: string): Promise<boolean>;
 };
@@ -27,7 +27,8 @@ export class CodexController {
   private note?: string;
   private checked = false;
   private changing = false;
-  private pressed?: ReturnType<typeof clickTarget>;
+  private mode: TaskDisplay;
+  private legacy = false;
   private enabled = false;
   private installed?: string;
   private display = "";
@@ -37,6 +38,7 @@ export class CodexController {
     private host: Host,
   ) {
     const channel = db.get("codexPipe", "") || randomUUID();
+    this.mode = db.get<TaskDisplay>("codexDisplay", "status");
     db.set("codexPipe", channel);
     this.installed = db.get("codexHooks", "") || undefined;
     this.bridge = new CodexBridge(
@@ -52,7 +54,12 @@ export class CodexController {
         this.note = undefined;
         const status = this.board.receive(e);
         const top = this.board.list()[0];
-        if (status && top?.at === e.at && top.status === status) {
+        if (
+          this.mode !== "off" &&
+          status &&
+          top?.at === e.at &&
+          top.status === status
+        ) {
           const example = hookScenes.find((item) => item.status === status);
           if (example) host.hint(example.scene);
         }
@@ -66,24 +73,31 @@ export class CodexController {
   get state(): CodexState {
     return {
       enabled: this.enabled,
+      display: this.mode,
       listening: this.bridge.listening,
       installed: this.installed,
       runtime: this.installed ? this.bridge.runtime : undefined,
       last: this.last,
       tasks: this.board.list(),
-      note: this.note,
+      note: this.legacy
+        ? "原有提醒已保留。请点击「重新接入并自检」，在 Codex 审核新增的提问规则。"
+        : this.note,
     };
   }
   async restore() {
     if (this.db.get("codexEnabled", false)) {
       try {
         if (this.installed) {
-          if (!this.bridge.registered(this.installed))
-            throw Error("原有登记不完整，请点击重新接入");
-          this.db.set(
-            "codexHelperHash",
-            this.bridge.prepare(this.db.get("codexHelperHash", "")),
-          );
+          if (!this.bridge.registered(this.installed)) {
+            if (!this.bridge.registered(this.installed, lifecycleEvents))
+              throw Error("原有登记不完整，请点击重新接入");
+            this.legacy = true;
+          } else {
+            this.db.set(
+              "codexHelperHash",
+              this.bridge.prepare(this.db.get("codexHelperHash", "")),
+            );
+          }
         }
         await this.bridge.start();
         this.enabled = true;
@@ -108,19 +122,16 @@ export class CodexController {
     this.enabled = false;
     this.last = undefined;
     this.board.clear();
-    this.pressed = undefined;
   }
-  press() {
-    this.pressed = this.enabled ? clickTarget(this.board.list()) : undefined;
-  }
-  click() {
-    const target = resolveClick(this.pressed, this.board.list());
-    this.pressed = undefined;
-    return target;
+  setDisplay(mode: TaskDisplay) {
+    this.db.set("codexDisplay", mode);
+    this.mode = mode;
+    this.host.notify();
   }
   async open(key?: number) {
-    const link = this.board.link(key);
-    if (!link) throw Error("无法定位这条对话，可从菜单新建对话");
+    const link = key === undefined ? undefined : this.board.link(key);
+    if (key !== undefined && !link)
+      throw Error("无法定位这条对话，可直接打开 Codex 查看");
     try {
       await this.host.open(link);
     } catch {
@@ -183,6 +194,7 @@ export class CodexController {
           if (!hash) this.bridge.runtime = before;
         }
         this.installed = path;
+        this.legacy = false;
         this.db.set("codexHooks", path);
         this.db.set("codexRuntime", this.bridge.runtime);
         this.db.set("codexHelperHash", hash);
@@ -195,6 +207,7 @@ export class CodexController {
             this.db.get("codexHelperHash", ""),
           );
           this.installed = undefined;
+          this.legacy = false;
           this.db.set("codexHooks", "");
           this.db.set("codexHelperHash", "");
         }

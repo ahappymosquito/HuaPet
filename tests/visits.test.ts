@@ -1,4 +1,4 @@
-// 用回环中转和临时 SQLite 资料验证门牌、自动串门、升级及跨重启去重。
+// 用回环中转和临时 SQLite 验证串门原型、门牌、自动互动、升级及跨重启去重。
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -13,6 +13,7 @@ import { Sync } from "../apps/desktop/sync";
 import { Store } from "../apps/relay/db";
 import { createRelay } from "../apps/relay/server";
 import { builtin, hour, page } from "../packages/protocol";
+import { hookMotion, visitMenu, VisitLab } from "../scripts/visit-lab";
 
 async function setup(t: TestContext, share = true) {
   const clips: Record<string, Scene[]> = { a: [], b: [] };
@@ -82,6 +83,58 @@ async function setup(t: TestContext, share = true) {
   } as const;
   return { a, b, admin, dir, busy, pair, profile, schedule, clips };
 }
+
+test("串门实验：菜单点击后到访，收到对应回信才带礼物回来，超时自行回家", async (t) => {
+  const { a, b, pair, admin } = await setup(t, false);
+  assert.equal(hookMotion("UserPromptSubmit"), "code");
+  assert.equal(hookMotion("Stop"), "wave");
+  assert.equal(hookMotion("Interrupt"), "idle");
+  let sent = false;
+  const menu = visitMenu(
+    () => !sent && a.active && a.pair === pair,
+    () => {
+      a.queue("bell", pair);
+      sent = true;
+    },
+  );
+  assert.ok(menu.enabled);
+  a.db.set("sleeping", true);
+  menu.click();
+  assert.equal(a.db.jobs().length, 0);
+  a.db.set("sleeping", false);
+  menu.click();
+  menu.click();
+  assert.equal(a.db.jobs().length, 1);
+  const nonce = a.db.jobs()[0].body.nonce;
+  const trip = new VisitLab(pair, nonce);
+  await a.sync();
+  assert.equal(trip.frame(0).phase, "home");
+  await b.sync();
+  const invite = b.db.mail()[0];
+  trip.observe("host", { ...invite, automatic: true }, 500);
+  assert.equal(trip.frame(500).phase, "home");
+  trip.observe("host", invite, 1000);
+  assert.equal(trip.frame(2000).phase, "visiting");
+  b.db.put({ ...invite, seen: true });
+  b.queue("thanks", pair, invite.id);
+  await b.sync();
+  await a.sync();
+  const reply = a.db.mail()[0];
+  trip.observe("guest", { ...reply, nonce: randomUUID() }, 2500);
+  assert.equal(trip.frame(2500).phase, "visiting");
+  trip.observe("guest", reply, 4000);
+  trip.observe("guest", reply, 4500);
+  assert.deepEqual(trip.frame(5000), {
+    phase: "returned", ms: 1000, gift: true,
+  });
+  assert.equal(admin.one("SELECT count(*) n FROM receipts")?.n, 1);
+  const timeout = new VisitLab(pair, nonce);
+  timeout.observe("host", invite, 0);
+  timeout.observe("guest", reply, 31000);
+  assert.deepEqual(timeout.frame(31000), {
+    phase: "returned", ms: 1000, gift: false,
+  });
+});
 
 test("各端一只：无素材寄信、回礼、重拉与换装回放均只传动作", async (t) => {
   const { a, b, pair, admin, clips } = await setup(t, false);

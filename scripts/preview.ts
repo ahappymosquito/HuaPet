@@ -1,18 +1,18 @@
-// 将真实动作与桌面物理按固定时间步离屏合成到示意背景，输出可重复检查的 MP4。
+// 用两块彼此隔离的离屏画布演示送出、接收、手动回礼，画面中的两列代表不同设备。
 import { createCanvas, Path2D } from "@napi-rs/canvas";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { Body, windowFor } from "../apps/desktop/physics";
+import { routines, exchangeDuration } from "../apps/desktop/exchange";
 import { paint } from "../apps/desktop/paint";
 import { builtin } from "../packages/protocol";
-import type { Scene } from "../apps/desktop/model";
+import type { Scene, Interaction } from "../apps/desktop/model";
 Object.assign(globalThis, { Path2D });
 const version = JSON.parse(readFileSync("package.json", "utf8")).version;
 mkdirSync("release", { recursive: true });
 const name = "release/HuaPet-" + version + "-motion";
-const W = 960,
-  H = 540,
+const W = 1080,
+  H = 620,
   rate = 30;
 const canvas = createCanvas(W, H);
 const c = canvas.getContext("2d") as unknown as CanvasRenderingContext2D;
@@ -48,115 +48,105 @@ const pipe = spawn(
   { stdio: ["pipe", "ignore", "inherit"], windowsHide: true },
 );
 const finished = once(pipe, "close");
-const area = { x: 0, y: 0, width: W, height: 456 };
-const size = 180,
-  fox = builtin("fox"),
-  bun = builtin("bun");
-const body = new Body({ x: 744, y: 452 }, area, size);
-body.walk(-405);
-function background() {
-  const g = c.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, "#bce8fc");
-  g.addColorStop(0.8, "#fff9eb");
-  c.fillStyle = g;
-  c.fillRect(0, 0, W, H);
-  for (const [x, y, r] of [
-    [190, 117, 38],
-    [760, 82, 34],
-    [890, 204, 18],
-  ]) {
-    c.fillStyle = "#ffffffa0";
-    c.beginPath();
-    c.ellipse(x, y, r * 2, r * 0.56, 0, 0, 7);
-    c.ellipse(x - r * 0.4, y - r * 0.35, r, r, 0, 0, 7);
-    c.ellipse(x + r * 0.6, y - r * 0.4, r * 0.72, r * 0.7, 0, 0, 7);
-    c.fill();
-  }
-  for (const [x, y, col] of [
-    [20, 620, "#a9dac6"],
-    [930, 635, "#93cdbd"],
-    [520, 708, "#d3e9ab"],
-  ] as const) {
-    c.fillStyle = col;
-    c.beginPath();
-    c.ellipse(x, y, 745, 300, 0, 0, 7);
-    c.fill();
-  }
-  for (let i = 0; i < 30; i++) {
-    c.fillStyle = i % 3 ? "#fffdee" : "#ffb878";
-    c.beginPath();
-    c.ellipse(18 + i * 37, 485 + 30 * Math.sin(i * 5), 4, 2, -0.45, 0, 7);
-    c.fill();
-  }
-}
+const boards = [createCanvas(520, 520), createCanvas(520, 520)];
+const events: [Interaction, number, string][] = [
+  ["flower", 0, "送一朵花"],
+  ["pat", 1, "主动回礼 · 摸摸头"],
+  ["star", 1, "摘星星"],
+  ["cuddle", 0, "主动回礼 · 抱回去"],
+];
+const label = (
+  txt: string,
+  x: number,
+  y: number,
+  pt: number,
+  color: string,
+) => {
+  c.fillStyle = color;
+  c.textAlign = "center";
+  c.font = "bold " + pt + 'px "Microsoft YaHei UI", sans-serif';
+  c.fillText(txt, x, y);
+};
 for (let frame = 0; frame < 24 * rate; frame++) {
-  const t = frame / rate;
-  if (frame === 96) body.grab({ ...body.point });
-  if (frame === 118) body.release(true);
-  const u = Math.max(0, t - 3.2);
-  body.tick(1 / rate, { x: 339 + 460 * u * u, y: 452 - 350 * u });
-  const { x, y, width, foot } = windowFor(body.point, area, size);
-  background();
-  const show = t >= 7;
-  const visit = t >= 16;
-  const start = visit ? 16 : t >= 13 ? 13 : t >= 10 ? 10 : 7;
-  const pet = t >= 10 && t < 13 ? bun : fox;
-  const scene: Scene | undefined = show
-    ? {
-        motion: visit
-          ? "flower"
-          : t >= 13
-            ? "juggle"
-            : t >= 10
-              ? "read"
-              : "bubbles",
-        visit,
-        pet: visit ? bun : pet,
-      }
-    : undefined;
-  const ms = (t - start) * 1000;
-  const hint =
-    ms < 1500
-      ? visit
-        ? "我来串门啦"
-        : start === 10
-          ? "再翻一页"
-          : start === 13
-            ? "一、二、三！"
-            : "呼——"
-      : visit && ms > 2400 && ms < 4200
-        ? "刚摘的小花"
-        : "";
-  c.save();
-  c.translate(show ? (W - width) / 2 : x, y);
-  c.beginPath();
-  c.rect(0, 0, width, width);
-  c.clip();
-  paint(c, {
-    width,
-    size,
-    body: {
-      foot: show ? { x: width / 2, y: width - 4 } : foot,
-      phase: body.phase,
-      tilt: body.tilt,
-      squash: body.squash,
-      stride: body.stride,
-      facing: show ? 1 : body.facing,
-      asleep: false,
-    },
-    clock: t * 1000,
-    ms: show ? ms : 0,
-    scene,
-    pet,
-    look: 0,
-    side: 1,
-    reduced: false,
-    unread: false,
-    hint: show ? hint : "",
-    load: () => undefined,
-  });
-  c.restore();
-  if (frame === 19 * rate)
+  const ms = (frame * 1000) / rate,
+    t = ms % 6000;
+  const [motion, from, title] = events[Math.floor(ms / 6000)];
+  c.fillStyle = "#faf7f1";
+  c.fillRect(0, 0, W, H);
+  label(title, W / 2, 52, 28, "#432e35");
+  for (const i of [0, 1]) {
+    const out = i === from;
+    const elapsed = t - (out ? 0 : 1570);
+    const active = elapsed >= 0 && elapsed < exchangeDuration;
+    const scene: Scene | undefined = active
+      ? { motion, exchange: out ? "out" : "in" }
+      : undefined;
+    const pet = builtin(i === 0 ? "fox" : "bun");
+    const left = 14 + i * 532;
+    c.save();
+    c.beginPath();
+    c.roundRect(left, 84, 520, 520, 25);
+    c.clip();
+    const grad = c.createLinearGradient(0, 84, 0, 604);
+    grad.addColorStop(0, i ? "#c3e6f9" : "#ffddb4");
+    grad.addColorStop(1, i ? "#f5fcff" : "#fff8e9");
+    c.fillStyle = grad;
+    c.fillRect(left, 84, 520, 520);
+    for (const d of [-1, 1]) {
+      c.fillStyle = i ? "#c4e5db" : "#f5ca99";
+      c.beginPath();
+      c.ellipse(left + 260 + d * 235, 632, 389, 110, 0, 0, 2 * Math.PI);
+      c.fill();
+    }
+    c.fillStyle = i ? "#dcece3" : "#ffeac9";
+    c.beginPath();
+    c.ellipse(left + 260, 644, 403, 110, 0, 0, 2 * Math.PI);
+    c.fill();
+    const local = boards[i];
+    const ink = local.getContext("2d") as unknown as CanvasRenderingContext2D;
+    ink.clearRect(0, 0, 520, 520);
+    paint(ink, {
+      width: 520,
+      size: 268,
+      pet,
+      body: {
+        foot: { x: 260, y: 456 },
+        phase: "still",
+        facing: i ? -1 : 1,
+        squash: 0,
+        tilt: 0,
+        stride: 0,
+        asleep: false,
+      },
+      ms: Math.max(0, elapsed),
+      clock: ms,
+      look: 0,
+      scene,
+      side: from === 0 ? 1 : -1,
+      reduced: false,
+      hint: "",
+      unread: false,
+      load: () => undefined,
+    });
+    canvas.getContext("2d").drawImage(local, left, 84);
+    label(
+      (i ? "B" : "A") + " 端  ·  " + pet.displayName,
+      left + 260,
+      136,
+      23,
+      i ? "#265071" : "#843f21",
+    );
+    if (active)
+      label(
+        routines[motion][out ? "out" : "in"][3],
+        left + 260,
+        181,
+        20,
+        "#573d37",
+      );
+    c.restore();
+  }
+  if (frame === rate * 3)
     writeFileSync(name + ".png", canvas.toBuffer("image/png"));
   if (!pipe.stdin.write(canvas.data())) await once(pipe.stdin, "drain");
 }

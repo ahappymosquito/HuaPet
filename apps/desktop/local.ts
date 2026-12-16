@@ -76,8 +76,10 @@ export class Local {
     if (
       !p ||
       !door?.peerHours ||
-      door.current !== p.version ||
-      p.version !== this.get<string | null>("shared", null) ||
+      (p.version
+        ? door.current !== p.version ||
+          p.version !== this.get<string | null>("shared", null)
+        : !this.get<boolean>("actionsOnly", false)) ||
       p.pair !== this.get<string | null>("pair", null)
     )
       return;
@@ -112,12 +114,12 @@ export class Local {
       .prepare("INSERT OR REPLACE INTO mail VALUES(?,?)")
       .run(m.id, JSON.stringify(m));
   }
-  simulate() {
+  simulate(kind: Letter["kind"] = "heart") {
     const m: Mail = {
       id: randomUUID(),
       pair: randomUUID(),
       nonce: randomUUID(),
-      kind: "heart",
+      kind,
       created: Date.now(),
       incoming: true,
       answer: null,
@@ -168,6 +170,7 @@ export class Local {
       this.set("pair", data.pair);
       this.set("peer", data.peer);
       this.set("door", data.door);
+      this.set("actionsOnly", !!data.actionsOnly);
       const shared = this.get<string | null>("shared", null);
       if (data.door && shared && data.door.current !== shared)
         this.setShared(null);
@@ -192,7 +195,8 @@ export class Local {
           fresh &&
           allowPlay &&
           !data.reset &&
-          Date.now() - row.created < 120000
+          Date.now() - ((!row.incoming && row.answeredAt) || row.created) <
+            120000
         )
           play.push(m);
       }

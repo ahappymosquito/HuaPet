@@ -41,9 +41,8 @@ export type Motion =
   | z.infer<typeof wish>
   | z.infer<typeof reaction>
   | "idle"
-  | "enter"
-  | "leave"
-  | "wait"
+  | "catch"
+  | "nuzzle"
   | "held"
   | "air"
   | "land"
@@ -61,12 +60,13 @@ export const prefs = z.object({
 });
 const schedule = z.object({
   pair: uuid,
-  version: uuid,
+  version: uuid.optional(),
   kind: wish,
   hours: interval,
 });
 export type Schedule = z.infer<typeof schedule>;
 export const command = z.discriminatedUnion("op", [
+  z.object({ op: z.literal("simulate"), kind: wish.optional() }),
   doorSetting.extend({ op: z.literal("door") }),
   schedule.extend({ op: z.literal("schedule") }),
   z.object({ op: z.literal("stopSchedule") }),
@@ -96,7 +96,7 @@ export const command = z.discriminatedUnion("op", [
       "invite",
       "import",
       "unlink",
-      "simulate",
+
       "sync",
       "show",
       "menu",
@@ -125,12 +125,17 @@ export type Snapshot = {
   peer?: string;
   pair?: string;
   shared?: string;
+  actionsOnly: boolean;
   door?: Door;
   schedule?: Schedule & { next: number };
   error?: string;
   server?: string;
 };
-export type Scene = { pet: Pet; motion: Motion; visit?: boolean };
+export type Interaction = Letter["kind"] | NonNullable<Letter["answer"]>;
+// 舞台只从本机 Snapshot 取角色，互动指令不能携带另一端的形象。
+export type Scene =
+  | { motion: Motion; exchange?: never; letterId?: never }
+  | { motion: Interaction; exchange: "in" | "out"; letterId?: string };
 declare global {
   interface Window {
     pet: Bridge;

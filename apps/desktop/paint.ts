@@ -1,9 +1,10 @@
-// 桌面和离屏验收使用同一条绘制路径。角色、锚点、访客和气泡均使用逻辑像素。
+// 桌面和离屏验收使用同一条绘制路径。角色、锚点、信物和气泡均使用逻辑像素。
 import { animal, pen, type Ink } from "../../packages/animals";
 import type { Pet } from "../../packages/protocol";
 import { movement, timeline, duration } from "./runtime";
 import type { Motion, Scene } from "./model";
 import type { BodyFrame, Point } from "./physics";
+import { drawParcel, stepFor } from "./exchange";
 import { props } from "./props";
 const unit = (v: number) => Math.min(1, Math.max(0, v));
 const smooth = (v: number) => unit(v) ** 2 * (3 - 2 * unit(v));
@@ -32,17 +33,17 @@ export function drawActor(
   size: number,
   world: View,
   dir: number,
-  guest = false,
+  exchanging = false,
 ) {
   const { body, load, reduced } = world;
   const m = reduced ? "idle" : action;
   const ms = reduced ? 0 : time;
   const f = movement(m, ms);
   const walking = m === "walk";
-  const physical = !guest && ["air", "held", "walk", "land"].includes(m);
+  const physical = !exchanging && ["air", "held", "walk", "land"].includes(m);
   const resting = m === "idle" || (m === "sleep" && body.asleep);
   const weight =
-    physical || resting || guest
+    physical || resting || exchanging
       ? 1
       : smooth(ms / 145) * smooth((duration(m) - ms) / 195);
   const phase = walking
@@ -56,14 +57,17 @@ export function drawActor(
           : m === "zoom"
             ? 12
             : 6.28);
-  const pose = reduced ? "rest" : weight < 0.06 && !guest ? "rest" : f.pose;
-  const x =
-    at.x + size * (guest && ["enter", "leave"].includes(m) ? 0 : f.x * weight);
+  const pose = reduced
+    ? "rest"
+    : weight < 0.06 && !exchanging
+      ? "rest"
+      : f.pose;
+  const x = at.x + size * f.x * weight;
   const y =
     at.y +
     size * (f.y * weight - (walking ? 0.043 * Math.abs(Math.sin(phase)) : 0));
-  const ownTilt = guest ? 0 : body.tilt,
-    squash = guest ? 0 : body.squash;
+  const ownTilt = body.tilt,
+    squash = body.squash;
   const h = size / 256;
   const { oval } = pen(c);
   c.save();
@@ -86,11 +90,15 @@ export function drawActor(
       ? "walk"
       : pose === "wave"
         ? "wave"
-        : pose === "happy" || pose === "play"
+        : ["happy", "play", "embrace", "kiss"].includes(pose)
           ? "happy"
           : "idle";
-  const track = p.tracks?.[key] ?? p.tracks?.idle;
-  const img = track && load(track.image);
+  let track = p.tracks?.[key] ?? p.tracks?.idle;
+  let img = track && load(track.image);
+  if (p.tracks && !img?.naturalWidth) {
+    track = p.tracks.idle;
+    img = load(track.image);
+  }
   if (track && img && img.naturalWidth) {
     const fw = img.naturalWidth / track.frames,
       fh = img.naturalHeight;
@@ -117,7 +125,7 @@ export function drawActor(
       w,
       hh,
     );
-  } else {
+  } else if (p.skin !== "custom") {
     c.save();
     c.translate(-128, -236);
     animal(
@@ -132,15 +140,14 @@ export function drawActor(
   }
   c.translate(-128, -236);
   c.globalAlpha *= weight;
-  props(c, m, ms / 1000, f.effect);
+  if (!exchanging || !["tea", "munch", "bell", "rain"].includes(m) || ms > 1130)
+    props(c, m, ms / 1000, f.effect);
   c.restore();
 }
 export function paint(c: Ink, v: View) {
   const { width, size, body, scene, pet, ms, clock, reduced } = v;
   const foot = body.foot;
   const m = scene ? timeline(scene, ms) : "idle";
-  const guest =
-    scene?.visit && m !== "idle" && !body.asleep && body.phase === "still";
   const step = body.phase;
   const active: Motion = body.asleep
     ? "sleep"
@@ -153,53 +160,19 @@ export function paint(c: Ink, v: View) {
           : step === "walk"
             ? "walk"
             : m;
-  if (guest && scene) {
-    // 访客从边缘进出，主人向旁边让位；两者的脚底始终在同一条基线上。
-    const enter = smooth(ms / 1050),
-      leave = smooth((ms - 6950) / 1050),
-      join = enter - leave;
-    const side = v.side;
-    const mid = Math.min(width - 0.89 * size, Math.max(0.89 * size, foot.x));
-    const visitingSize = size * 0.82;
-    const home = mid + side * 0.43 * size;
-    const there = mid - side * 0.43 * size;
-    const edge = side > 0 ? -size * 0.56 : width + size * 0.56;
-    // 主人先挥手，随后对礼物作出本地表情，不触发网络回礼。
-    const response =
-      ms > 1150 && ms < 2550
-        ? "wave"
-        : ms > 3100 && ms < 4550
-          ? "bow"
-          : ms > 5900 && ms < 7250
-            ? "wave"
-            : "idle";
-    const since =
-      response === "bow"
-        ? ms - 3100
-        : response === "wave"
-          ? ms - (ms > 5900 ? 5900 : 1150)
-          : clock;
-    drawActor(
-      c,
-      pet,
-      response,
-      since,
-      { x: foot.x + (home - foot.x) * join, y: foot.y },
-      size + (visitingSize - size) * join,
-      v,
-      -side,
-    );
-    drawActor(
-      c,
-      scene.pet,
-      m,
-      ms,
-      { x: edge + (there - edge) * join, y: foot.y },
-      visitingSize,
-      v,
-      m === "leave" ? -side : side,
-      true,
-    );
+  const interacting =
+    scene?.exchange &&
+    m !== "idle" &&
+    step === "still" &&
+    !body.asleep &&
+    !reduced;
+  if (interacting && scene?.exchange) {
+    const out = scene.exchange === "out";
+    // 本机选择来信方向，送出朝另一侧；不接收对方的坐标或贴图。
+    const dir = out ? v.side : -v.side;
+    const beat = stepFor(scene, ms);
+    drawActor(c, pet, beat.motion, beat.time, foot, size, v, dir, true);
+    drawParcel(c, scene.motion, out, ms, foot, size, dir, width);
   } else {
     drawActor(
       c,
@@ -238,7 +211,7 @@ export function paint(c: Ink, v: View) {
     c.font = 'bold 13px "Microsoft YaHei UI", sans-serif';
     const w = Math.min(width - 12, c.measureText(v.hint).width + 26);
     const x = Math.min(width - w / 2 - 5, Math.max(w / 2 + 5, foot.x));
-    const y = Math.max(20, foot.y - size * (guest ? 1.23 : 1.37) - 21);
+    const y = Math.max(20, foot.y - size * (interacting ? 1.32 : 1.37) - 21);
     c.translate(x, y);
     c.fillStyle = "#fffef8";
     c.strokeStyle = "#6e4240";

@@ -8,13 +8,14 @@ import { test, type TestContext } from "node:test";
 import { once } from "node:events";
 import WS from "ws";
 import { Local } from "../apps/desktop/local";
-import { command } from "../apps/desktop/model";
+import { command, type Scene } from "../apps/desktop/model";
 import { Sync } from "../apps/desktop/sync";
 import { Store } from "../apps/relay/db";
 import { createRelay } from "../apps/relay/server";
-import { hour, page } from "../packages/protocol";
+import { builtin, hour, page } from "../packages/protocol";
 
-async function setup(t: TestContext) {
+async function setup(t: TestContext, share = true) {
+  const clips: Record<string, Scene[]> = { a: [], b: [] };
   const root = mkdtempSync(join(tmpdir(), "huapet-door-"));
   const dir = join(root, "relay");
   const app = createRelay(dir, 0);
@@ -37,7 +38,7 @@ async function setup(t: TestContext) {
       db,
       () => db.get("key", ""),
       () => {},
-      () => {},
+      (scene) => clips[name].push(scene),
       () => busy.value,
     );
     clients.push(c);
@@ -58,15 +59,131 @@ async function setup(t: TestContext) {
   await b.request("pair-invites/redeem", await a.request("pair-invites", {}));
   await Promise.all([a.sync(), b.sync()]);
   const pair = a.pair!;
-  await a.share(pair, a.peer!);
+  if (share) await a.share(pair, a.peer!);
   const schedule = {
     pair,
     version: a.shared!,
     kind: "flower",
     hours: 6,
   } as const;
-  return { a, b, admin, dir, busy, pair, profile, schedule };
+  return { a, b, admin, dir, busy, pair, profile, schedule, clips };
 }
+
+test("各端一只：无素材寄信、回礼、重拉与换装回放均只传动作", async (t) => {
+  const { a, b, pair, admin, clips } = await setup(t, false);
+  a.db.set("pet", builtin("fox"));
+  b.db.set("pet", builtin("bun"));
+  assert.ok(a.actionsOnly && b.actionsOnly);
+  assert.equal(a.shared, null);
+  a.queue("flower", pair);
+  assert.equal(clips.a.length, 0);
+  assert.equal(a.db.jobs()[0].body.version, undefined);
+  await a.sync();
+  const first = a.db.mail()[0];
+  assert.equal(first.asset, null);
+  assert.deepEqual(clips.a, [
+    { motion: "flower", exchange: "out", letterId: first.id },
+  ]);
+  await b.sync();
+  await b.sync();
+  assert.deepEqual(clips.b, [
+    { motion: "flower", exchange: "in", letterId: first.id },
+  ]);
+  assert.equal(b.db.pet.skin, "bun");
+  assert.equal(b.db.mail()[0].answer, null);
+  assert.equal(admin.one("SELECT count(*) AS n FROM receipts")?.n, 0);
+  b.db.put({ ...b.db.mail()[0], seen: true });
+  b.queue("cuddle", pair, first.id);
+  b.queue("cuddle", pair, first.id);
+  await b.sync();
+  await a.sync();
+  await a.sync();
+  assert.deepEqual(clips.b[1], {
+    motion: "cuddle",
+    exchange: "out",
+    letterId: first.id,
+  });
+  assert.deepEqual(clips.a[1], {
+    motion: "cuddle",
+    exchange: "in",
+    letterId: first.id,
+  });
+  assert.equal(clips.a.length, 2);
+  assert.equal(clips.b.length, 2);
+  assert.equal(admin.one("SELECT count(*) AS n FROM receipts")?.n, 1);
+  assert.equal(admin.one("SELECT count(*) AS n FROM versions")?.n, 0);
+  b.db.set("pet", builtin("fox"));
+  b.present(b.db.mail()[0], true);
+  assert.deepEqual(clips.b[2], clips.b[0]);
+  assert.equal(b.db.pet.skin, "fox");
+  assert.equal(a.db.jobs().length + b.db.jobs().length, 0);
+});
+test("纯动作自动互动仍需接收方门牌，自动确认一次，关门后停止", async (t) => {
+  const { a, b, pair, clips, admin } = await setup(t, false);
+  const plan = { kind: "tea", hours: 6, pair } as const;
+  assert.throws(() => a.schedule(plan));
+  await assert.rejects(
+    a.request("visits", {
+      pair,
+      kind: "tea",
+      nonce: randomUUID(),
+      automatic: true,
+    }),
+    { status: 403 },
+  );
+  await b.request("door", { pair, hours: 6 });
+  await a.sync();
+  a.schedule(plan);
+  a.db.schedule(plan, Date.now() - 6 * hour);
+  await a.sync();
+  await a.sync();
+  await b.sync();
+  assert.deepEqual(
+    clips.a.map((s) => s.exchange),
+    ["out"],
+  );
+  assert.deepEqual(
+    clips.b.map((s) => s.exchange),
+    ["in"],
+  );
+  assert.equal(b.db.mail()[0].automatic, true);
+  assert.equal(admin.one("SELECT count(*) AS n FROM versions")?.n, 0);
+  await b.request("door", { pair, hours: 0 });
+  await a.sync();
+  assert.equal(a.db.plan, undefined);
+});
+test("兼容旧版信笺只用固定内置形象，来信播放不请求对方素材", async (t) => {
+  const { a, b, pair, clips } = await setup(t, false);
+  a.db.set("pet", { ...builtin("bun"), displayName: "不应被上传" });
+  await a.share(pair, a.peer!, true);
+  const version = a.shared;
+  assert.ok(version);
+  const id = (
+    await a.request("visits", {
+      pair,
+      kind: "heart",
+      nonce: randomUUID(),
+      version,
+    })
+  ).id;
+  const paths: string[] = [];
+  const request = b.request.bind(b);
+  b.request = (...args) => {
+    paths.push(args[0]);
+    return request(...args);
+  };
+  await b.pull();
+  b.present(b.db.mail()[0], true);
+  assert.ok(paths.every((path) => path.startsWith("sync?")));
+  assert.deepEqual(clips.b[0], {
+    motion: "heart",
+    letterId: id,
+    exchange: "in",
+  });
+  const stamp = await b.guest(b.db.mail()[0]);
+  assert.equal(stamp.skin, "fox");
+  assert.equal(stamp.displayName, "花伴信笺");
+});
 
 test("门牌默认仅手动，自动串门需双向选择，取较长间隔并保留手动来信", async (t) => {
   const { a, b, pair, schedule } = await setup(t);

@@ -1,4 +1,4 @@
-// 测试舞台真正输出的像素，涵盖动画连续性、低动态、访客同框与非方形自定义轨道。
+// 测试舞台真正输出的像素，涵盖动画连续性、低动态、双端单角色与非方形自定义轨道。
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
 import { createCanvas, Path2D, loadImage } from "@napi-rs/canvas";
@@ -48,7 +48,7 @@ test("36 个动作分别在 30fps 时间线上输出动态画面，无空白帧�
     ...wishes,
     ...responses,
   }) as Motion[]) {
-    view.scene = { pet: view.pet, motion };
+    view.scene = { motion };
     const samples = new Set();
     for (let f = 0; f < 30; f++) {
       const pixels = frame(250 + (1000 * f) / 30);
@@ -63,22 +63,57 @@ test("36 个动作分别在 30fps 时间线上输出动态画面，无空白帧�
     assert.ok(samples.size >= 24, motion + " 动态帧过少");
   }
 });
-test("1 / 1.25 / 1.5 倍离屏画布同时保留主人与访客，低动态帧静止", () => {
+test("每端始终只绘制本机角色，16 组双向互动均有独立画面且低动态静止", () => {
   for (const d of [1, 1.25, 1.5]) {
     const { view, frame } = render(d);
-    view.scene = { pet: builtin("bun"), motion: "flower", visit: true };
-    for (const side of [1, -1]) {
-      view.side = side;
-      const pixels = frame(3470);
-      for (const x of [100, 220]) {
-        const i = 4 * (Math.round(236 * d) * 320 * d + Math.round(x * d));
-        assert.ok(pixels[i + 3] > 200);
+    const interactions = { ...wishes, ...responses };
+    for (const motion of Object.keys(
+      interactions,
+    ) as (keyof typeof interactions)[]) {
+      for (const side of [1, -1]) {
+        view.side = side;
+        const seen = new Set<string>();
+        for (const exchange of ["in", "out"] as const) {
+          view.scene = { motion, exchange };
+          const input = frame(1480);
+          const i = 4 * (Math.round(221 * d) * 320 * d + Math.round(160 * d));
+          assert.ok(input[i + 3] > 200, motion + " 本机宠物必须留在中心");
+          seen.add(createHash("sha1").update(input).digest("hex"));
+        }
+        assert.equal(seen.size, 2, motion);
       }
     }
-    view.scene = { pet: view.pet, motion: "jump" };
     view.reduced = true;
-    assert.deepEqual(Buffer.from(frame(200)), Buffer.from(frame(600)));
+    assert.deepEqual(Buffer.from(frame(200)), Buffer.from(frame(1600)));
   }
+});
+test("自定义角色接收心意只用本机贴图，切换动作时不闪现默认角色", async () => {
+  const { view, frame } = render();
+  const strip = createCanvas(80, 80);
+  const ink = strip.getContext("2d");
+  ink.fillStyle = "#17bd71";
+  ink.fillRect(0, 0, 80, 80);
+  const image = await loadImage(strip.toBuffer("image/png"));
+  view.pet = {
+    ...view.pet,
+    skin: "custom",
+    tracks: {
+      idle: { image: "own", frames: 1, fps: 1 },
+      wave: { image: "pending", frames: 1, fps: 1 },
+    },
+  };
+  const seen = new Set<string>();
+  view.load = (key) => {
+    seen.add(key);
+    return key === "own" ? (image as unknown as HTMLImageElement) : undefined;
+  };
+  view.scene = { motion: "flower", exchange: "in" };
+  const data = frame(300);
+  assert.deepEqual([...seen], ["pending", "own"]);
+  assert.deepEqual(
+    [...data.subarray((160 + 209 * 320) * 4, (160 + 209 * 320) * 4 + 3)],
+    [23, 189, 113],
+  );
 });
 test("自定义双帧横向轨道根据帧率换帧，保持原始透明区", async () => {
   const strip = createCanvas(160, 60),

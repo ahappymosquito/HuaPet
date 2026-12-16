@@ -91,7 +91,7 @@ export const send = z
   .object({
     pair: uuid,
     nonce: uuid,
-    version: uuid,
+    version: uuid.optional(),
     kind: wish,
     automatic: z.literal(true).optional(),
   })
@@ -117,6 +117,7 @@ export const letter = z.object({
   created: z.int(),
   asset: version.nullable(),
   answer: reaction.nullable(),
+  answeredAt: z.int().nullable().optional(),
 });
 export type Letter = z.infer<typeof letter>;
 export const page = z.object({
@@ -128,6 +129,7 @@ export const page = z.object({
   letters: z.array(letter),
   revoked: z.array(uuid),
   door: door.optional(),
+  actionsOnly: z.literal(true).optional(),
 });
 export const lifetime = 7 * 86400000;
 export const maxFile = 10 * 1024 * 1024;

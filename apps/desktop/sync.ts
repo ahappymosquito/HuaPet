@@ -75,6 +75,9 @@ export class Sync {
   get shared() {
     return this.db.get<string | undefined>("shared", undefined);
   }
+  get actionsOnly() {
+    return this.db.get<boolean>("actionsOnly", false);
+  }
   get active() {
     const p = this.db.prefs;
     return (
@@ -99,6 +102,7 @@ export class Sync {
       pair: this.pair,
       peer: this.peer,
       shared: this.shared,
+      actionsOnly: this.actionsOnly,
       door: this.db.door ?? undefined,
       schedule: plan && {
         pair: plan.pair,
@@ -197,13 +201,18 @@ export class Sync {
     clearInterval(this.heartbeat);
     this.socket?.terminate();
   }
-  async share(pair: string, peer: string) {
+  async share(pair: string, peer: string, stationery = false) {
     if (pair !== this.pair || peer !== this.peer) throw Error("配对已变化");
-    const p = this.db.pet;
+    const p = stationery
+      ? { ...builtin("fox"), displayName: "花伴信笺" }
+      : this.db.pet;
     const v = version.parse(await this.request("pet-versions", p));
     await this.request("pet-versions/" + v.id + "/share", { pair, peer });
     await this.sync();
-    if (this.pair === pair && JSON.stringify(this.db.pet) === JSON.stringify(p))
+    if (
+      this.pair === pair &&
+      (stationery || JSON.stringify(this.db.pet) === JSON.stringify(p))
+    )
       this.db.setShared(v.id);
   }
   schedule(settings: Schedule) {
@@ -212,8 +221,9 @@ export class Sync {
       !this.online ||
       !d?.peerHours ||
       settings.pair !== this.pair ||
-      settings.version !== this.shared ||
-      settings.version !== d.current
+      (settings.version
+        ? settings.version !== this.shared || settings.version !== d.current
+        : !this.actionsOnly)
     )
       throw Error("请同步后确认对方门牌和当前共享形象");
     // 对方今后降低间隔，也不能比这次确认的频率更高。
@@ -249,14 +259,18 @@ export class Sync {
       if (!(e instanceof Status && [400, 403, 409].includes(e.status))) throw e;
       if (this.db.plan?.nonce === nonce) {
         this.db.schedule(null);
-        this.db.set("failed", "门牌、频率或形象已变化，自动串门已停止");
+        this.db.set("failed", "门牌、频率或形象已变化，自动互动已停止");
       }
     }
     await this.pull();
   }
   queue(kind: string, pair: string, letter?: string) {
-    const v = this.shared;
-    if (!this.pair || pair !== this.pair || (!letter && !v))
+    const v = this.actionsOnly ? undefined : this.shared;
+    if (
+      !this.pair ||
+      pair !== this.pair ||
+      (!letter && !v && !this.actionsOnly)
+    )
       throw Error("请先配对并分享当前形象");
     if (letter && this.db.jobs().some((j) => j.letter === letter)) return;
     this.db.set("failed", "");
@@ -266,7 +280,7 @@ export class Sync {
         pair,
         nonce: randomUUID(),
         kind,
-        ...(letter ? {} : { version: v }),
+        ...(letter || !v ? {} : { version: v }),
       },
       letter,
     });
@@ -300,17 +314,37 @@ export class Sync {
       return fallback;
     }
   }
-  async present(m: Letter, manual = false) {
-    const p = m.incoming ? await this.guest(m) : this.db.pet;
+  present(m: Letter, manual = false) {
     if (!manual && !this.active) return;
-    if (
-      this.db.mail().some((x) => x.id === m.id && x.asset?.id === m.asset?.id)
-    )
-      this.play({
-        pet: p,
-        motion: m.incoming ? m.kind : (m.answer ?? "wave"),
-        visit: m.incoming,
-      });
+    if (!this.db.mail().some((x) => x.id === m.id)) return;
+    this.play({
+      motion: m.incoming ? m.kind : (m.answer ?? m.kind),
+      exchange: m.incoming || m.answer ? "in" : "out",
+      letterId: m.id,
+    });
+  }
+  // 只有中转对账成功才演送出；旧信重拉和丢包重试不能重复挥手。
+  private confirmed(rows: Letter[]) {
+    const jobs = this.db.jobs();
+    const plan = this.db.plan;
+    for (const row of rows) {
+      if (
+        !row.incoming &&
+        (row.nonce === plan?.nonce ||
+          jobs.some((j) => !j.letter && j.body.nonce === row.nonce))
+      )
+        return { motion: row.kind, exchange: "out", letterId: row.id } as const;
+      if (
+        row.incoming &&
+        row.answer &&
+        jobs.some((j) => j.letter === row.id && j.body.kind === row.answer)
+      )
+        return {
+          motion: row.answer,
+          exchange: "out",
+          letterId: row.id,
+        } as const;
+    }
   }
   async pull() {
     let more = true,
@@ -320,10 +354,21 @@ export class Sync {
         await this.request("sync?after=" + this.db.get("cursor", 0)),
       );
       restoring ||= data.reset;
+      const outgoing =
+        !restoring && this.pair === data.pair
+          ? this.confirmed(data.letters)
+          : undefined;
       const plays = this.db.apply(data, this.active && !restoring);
       more = data.more;
       const latest = plays.at(-1);
-      if (latest) void this.present(latest);
+      if (latest) this.present(latest);
+      else if (
+        outgoing &&
+        !this.busy() &&
+        !this.db.get("sleeping", false) &&
+        !this.db.prefs.dnd
+      )
+        this.play(outgoing);
     }
   }
   sync(): Promise<void> {
@@ -358,8 +403,8 @@ export class Sync {
           )
             this.db.setShared(null);
           this.db.set("failed", "有一封信或回礼已失效，未重复投递");
+          this.db.done(job.body.nonce);
         }
-        this.db.done(job.body.nonce);
       }
       if (jobs.length) await this.pull();
       await this.visitIfDue();

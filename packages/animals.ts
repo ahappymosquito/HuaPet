@@ -1,6 +1,9 @@
 // 花伴的原创角色骨架与着色。以 256 单位为一身长，所有关节均由连续相位驱动。
 export type Pose =
   | "rest"
+  | "embrace"
+  | "kiss"
+  | "receive"
   | "blink"
   | "happy"
   | "sleep"
@@ -100,7 +103,7 @@ export function animal(
     drag = pose === "carry",
     fly = pose === "air",
     impact = pose === "land";
-  const smile = pose === "happy" || wave;
+  const smile = pose === "happy" || wave || pose === "embrace";
   const gait = Math.sin(t),
     bounce = Math.cos(t),
     breath = Math.sin(t - 0.55);
@@ -270,7 +273,8 @@ export function animal(
           () => {
             oval(d * 14, 14, 13, 6.5, "#ff9485a8");
             path("M10 13l2 -3M16 14l2 -3", "", 2.2, "#fff5dca6");
-            if (blink) path("M-10 0Q-2 9 9 1", "", 4.5);
+            if (blink || (pose === "kiss" && d > 0))
+              path("M-10 0Q-2 9 9 1", "", 4.5);
             else if (smile) path("M-10 3Q-1 -13 9 3", "", 4.5);
             else {
               const height = drag || fly ? 13 : pose === "read" ? 7.5 : 11;
@@ -293,7 +297,8 @@ export function animal(
         );
       }
       path("M-6 -26Q0 -30 6 -26Q0 -18 -6 -26", "#49212b", 1.5);
-      if (drag || fly) oval(0, -14, 4.5, 6, "#7d3739", 2.6);
+      if (pose === "kiss") path("M-4 -17Q10 -17 3 -13Q10 -8 -4 -9", "", 3.7);
+      else if (drag || fly) oval(0, -14, 4.5, 6, "#7d3739", 2.6);
       else if (smile || pose === "eat" || pose === "play") {
         oval(0, -15, 8, 6 + 3 * Math.abs(gait), "#81383c", 2.5);
         oval(0, -12, 5, 3, "#ff9c95");
@@ -301,20 +306,34 @@ export function animal(
     });
   });
   for (const d of [-1, 1]) {
+    if (pose === "embrace" || pose === "receive") {
+      const hold = pose === "embrace" ? 1 : Math.min(1, t / 2.6);
+      group(128 + d * (39 - 6 * hold), 183 + 4 * bounce, 0, () => {
+        const lift = (1 - hold) * 22;
+        group(0, 0, d * (hold - 0.5) * 1.32, () => {
+          oval(0, 4, 15, 21, coat, 3.5);
+          oval(-d * 15 * hold, 18 - lift, 15, 13, cream, 3.6);
+        });
+      });
+      continue;
+    }
     const raised = fly || pose === "happy" || (wave && d === 1);
-    const a = raised
-      ? -d * (2.1 + 0.38 * gait)
-      : run
-        ? d * gait * 0.97
-        : drag
-          ? -d * 0.46
-          : stretch
-            ? -d * 1.04
-            : pose === "play"
-              ? -d * (1.05 + 0.54 * gait * d)
-              : pose === "read" || pose === "eat"
-                ? d * 1.22
-                : d * 0.28;
+    const a =
+      pose === "kiss" && d > 0
+        ? 2.45 - 0.24 * gait
+        : raised
+          ? -d * (2.1 + 0.38 * gait)
+          : run
+            ? d * gait * 0.97
+            : drag
+              ? -d * 0.46
+              : stretch
+                ? -d * 1.04
+                : pose === "play"
+                  ? -d * (1.05 + 0.54 * gait * d)
+                  : pose === "read" || pose === "eat"
+                    ? d * 1.22
+                    : d * 0.28;
     group(
       127 + 38 * d,
       179 + drop * 0.48 + (pose === "type" ? gait * 6 * d : 0),

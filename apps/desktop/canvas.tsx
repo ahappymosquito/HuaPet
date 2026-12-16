@@ -5,6 +5,7 @@ import type { Pet } from "../../packages/protocol";
 import type { Snapshot, Scene, Motion } from "./model";
 import type { BodyFrame } from "./physics";
 import { paint } from "./paint";
+import { stepFor } from "./exchange";
 import { timeline } from "./runtime";
 import { chooseIdle, hintFor } from "./behavior";
 export function Portrait({ p }: { p: Pet }) {
@@ -104,8 +105,8 @@ export function Stage({
       current = s;
       started = now;
       next = now + 12500 + Math.random() * 14500;
-      hint = hintFor(s.visit ? "enter" : s.motion);
-      until = now + 1650;
+      hint = s.exchange ? stepFor(s, 0).hint : hintFor(s.motion);
+      until = now + (s.exchange ? 3150 : 1650);
       last = -1000;
     }
     const off = stage
@@ -149,9 +150,8 @@ export function Stage({
       }
       const active = body.phase !== "still";
       const motion = current ? timeline(current, now - started) : "idle";
-      if (current && motion === "idle" && current.visit) {
+      if (current && motion === "idle" && current.exchange) {
         current = undefined;
-        images.clear();
       }
       const slow = prefs.reduced && !active;
       if (now - last < (slow ? 180 : active || motion !== "idle" ? 14 : 30))
@@ -169,7 +169,7 @@ export function Stage({
         !prefs.reduced
       ) {
         priorMotion = chooseIdle(priorMotion);
-        begin({ pet, motion: priorMotion }, now);
+        begin({ motion: priorMotion }, now);
       }
       const pixels = Math.round(width * devicePixelRatio);
       if (canvas.width !== pixels) canvas.width = canvas.height = pixels;
@@ -182,9 +182,7 @@ export function Stage({
       look += (focus - look) * 0.16;
       const ms = now - started;
       let bubble = now < until ? hint : "";
-      if (current?.visit && ms > 2300 && ms < 4400)
-        bubble = hintFor(current.motion);
-      if (current?.visit && ms > 6600 && ms < 7700) bubble = hintFor("leave");
+      if (current?.exchange === "in" && ms < 800) bubble = "";
       if (!current && !body.asleep && now - init < 2200) bubble = "右键找我玩";
       badge.current = paint(ctx, {
         width,

@@ -308,26 +308,27 @@ export function createRelay(dir: string, reserve = 5 * 1024 ** 3) {
       if (old) {
         check(
           old.kind === b.kind &&
-            old.version === b.version &&
+            old.version === (b.version ?? null) &&
             !!old.visit === !!b.automatic &&
             old.pair === b.pair,
           409,
         );
         return old.id;
       }
-      check(
-        s.one(
-          "SELECT 1 FROM versions WHERE id=? AND owner=? AND pair=? AND revoked=0",
-          b.version,
-          u,
-          b.pair,
-        ),
-      );
+      if (b.version)
+        check(
+          s.one(
+            "SELECT 1 FROM versions WHERE id=? AND owner=? AND pair=? AND revoked=0",
+            b.version,
+            u,
+            b.pair,
+          ),
+        );
       const key = randomUUID(),
         now = Date.now();
       if (b.automatic) {
         const d = s.door(u, p.pair, p.peer);
-        check(d.peerHours && d.current === b.version);
+        check(d.peerHours && (!b.version || d.current === b.version));
         check(
           d.lastAuto === null || now - d.lastAuto >= d.peerHours * hour,
           409,
@@ -341,7 +342,7 @@ export function createRelay(dir: string, reserve = 5 * 1024 ** 3) {
         p.peer,
         b.nonce,
         b.kind,
-        b.version,
+        b.version ?? null,
         now,
       );
       if (b.automatic) s.run("INSERT INTO automatic VALUES(?)", key);
@@ -428,7 +429,7 @@ export function createRelay(dir: string, reserve = 5 * 1024 ** 3) {
     if (reset) after = 0;
     const rows = s.db
       .prepare(
-        `SELECT e.seq,e.revoked,v.id,v.pair,v.nonce,v.sender,v.kind,v.created,r.answer,a.id aid,a.sha,a.size,auto.visit automatic
+        `SELECT e.seq,e.revoked,v.id,v.pair,v.nonce,v.sender,v.kind,v.created,r.answer,r.created answeredAt,a.id aid,a.sha,a.size,auto.visit automatic
     FROM events e LEFT JOIN visits v ON v.id=e.visit AND v.created>?
     LEFT JOIN automatic auto ON auto.visit=v.id
     LEFT JOIN receipts r ON r.visit=v.id LEFT JOIN versions a ON a.id=v.version AND a.revoked=0 AND a.pair=v.pair
@@ -439,6 +440,7 @@ export function createRelay(dir: string, reserve = 5 * 1024 ** 3) {
     if (more) rows.pop();
     return page.parse({
       ...p,
+      actionsOnly: true,
       door: s.door(u, p.pair, p.peer),
       reset,
       more,

@@ -8,6 +8,7 @@ import {
 } from "./physics";
 import type { Local } from "./local";
 import type { Motion } from "./model";
+import { exchangeDuration } from "./exchange";
 import { duration } from "./runtime";
 export interface Host {
   primary(): Area;
@@ -98,10 +99,10 @@ export class Desktop {
     this.db.set("sleeping", this.asleep);
     this.publish();
   }
-  action(m: Motion, now: number, visit = false) {
+  action(m: Motion, now: number, exchange = false) {
     if (this.hidden || this.pressed || this.asleep) return false;
     this.pause(now);
-    this.busyUntil = now + (visit ? 8050 : duration(m));
+    this.busyUntil = now + (exchange ? exchangeDuration : duration(m));
     return true;
   }
   hover(on: boolean, now: number) {

@@ -16,7 +16,13 @@ import { pathToFileURL } from "node:url";
 import { mkdirSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import koffi from "koffi";
-import { builtin, maxFile, code, type Pet } from "../../packages/protocol";
+import {
+  builtin,
+  maxFile,
+  code,
+  wishes,
+  type Pet,
+} from "../../packages/protocol";
 import { importFile } from "../../packages/petpack";
 import { command, tricks, type Scene, type Bridge } from "./model";
 import { Desktop } from "./desktop";
@@ -57,22 +63,22 @@ function visibility() {
     desk.visibility(hide, performance.now());
     if (hide) {
       stage.hide();
-      stage.webContents.send("play", { pet: db.pet, motion: "idle" });
+      stage.webContents.send("play", { motion: "idle" });
     } else stage.showInactive();
   }
 }
 function nap() {
   desk.toggleSleep(performance.now());
-  // 结束正在进行的串门或姿势，唤醒时单独播放舒展。
-  if (!desk.asleep) play({ pet: db.pet, motion: "wake" });
+  // 结束正在进行的互动或姿势，唤醒时单独播放舒展。
+  if (!desk.asleep) play({ motion: "wake" });
   refreshTray();
 }
 function doTrick(motion: keyof typeof tricks) {
   if (desk.asleep) return;
   if (motion === "zoom" && !db.prefs.reduced) {
     desk.walk(performance.now());
-    panel.webContents.send("play", { pet: db.pet, motion });
-  } else play({ pet: db.pet, motion });
+    panel.webContents.send("play", { motion });
+  } else play({ motion });
 }
 function options(): MenuItemConstructorOptions[] {
   const prefs = db.prefs;
@@ -83,6 +89,7 @@ function options(): MenuItemConstructorOptions[] {
     visibility();
     notify();
   }
+  const target = client.pair;
   const items: MenuItemConstructorOptions[] = [
     {
       label: db.mail().some((m) => !m.seen) ? "打开未读来信" : "打开花伴",
@@ -142,6 +149,19 @@ function options(): MenuItemConstructorOptions[] {
     { type: "separator" },
     { label: "退出花伴", click: () => app.quit() },
   ];
+  if (target && (client.actionsOnly || client.shared)) {
+    items.splice(1, 0, {
+      label: "寄心意给 TA",
+      enabled: !desk.asleep && !prefs.dnd,
+      submenu: Object.entries(wishes).map(([kind, label]) => ({
+        label,
+        click: () => {
+          if (target === client.pair && (client.actionsOnly || client.shared))
+            client.queue(kind, target);
+        },
+      })),
+    });
+  }
   return items;
 }
 function refreshTray() {
@@ -167,8 +187,7 @@ let lastPair: string | undefined;
 function notify() {
   if (quitting) return;
   const state = client.state();
-  if (lastPair && lastPair !== state.pair)
-    play({ pet: db.pet, motion: "idle" });
+  if (lastPair && lastPair !== state.pair) play({ motion: "idle" });
   lastPair = state.pair;
   refreshTray();
   panel.webContents.send("state", state);
@@ -184,7 +203,7 @@ function notify() {
 }
 function play(scene: Scene) {
   if (quitting) return;
-  if (desk.action(scene.motion, performance.now(), scene.visit))
+  if (desk.action(scene.motion, performance.now(), !!scene.exchange))
     stage.webContents.send("play", scene);
   panel.webContents.send("play", scene);
 }
@@ -285,7 +304,7 @@ async function execute(
     imported = undefined;
     desk.refresh();
     visibility();
-    play({ pet: next, motion: "idle" });
+    play({ motion: "idle" });
   }
   if (c.op === "do") {
     doTrick(c.motion);
@@ -293,11 +312,11 @@ async function execute(
   }
   if (c.op === "pat") {
     if (desk.asleep) nap();
-    else play({ pet: db.pet, motion: "pat" });
+    else play({ motion: "pat" });
     return {};
   }
   if (c.op === "simulate") {
-    const m = db.simulate();
+    const m = db.simulate(c.kind);
     if (client.active) void client.present(m);
   }
   if (c.op === "enter") {
@@ -313,7 +332,7 @@ async function execute(
     };
   if (c.op === "bind")
     await client.request("pair-invites/redeem", { code: c.code });
-  if (c.op === "share") await client.share(c.pair, c.peer);
+  if (c.op === "share") await client.share(c.pair, c.peer, true);
   if (c.op === "door") {
     await client.request("door", { pair: c.pair, hours: c.hours });
     await client.sync();
@@ -326,7 +345,7 @@ async function execute(
       undefined,
       "DELETE",
     );
-    play({ pet: db.pet, motion: "idle" });
+    play({ motion: "idle" });
   }
   if (c.op === "unlink" && client.pair)
     await client.request("pairs/" + client.pair, undefined, "DELETE");
@@ -338,9 +357,10 @@ async function execute(
       db.put({ ...m, seen: true });
       void client.present(m, true);
     } else if (m.incoming && m.seen && !m.answer) {
-      if (m.mock) db.put({ ...m, answer: c.kind });
-      else client.queue(c.kind, m.pair, m.id);
-      play({ pet: db.pet, motion: c.kind });
+      if (m.mock) {
+        db.put({ ...m, answer: c.kind });
+        play({ motion: c.kind, exchange: "out", letterId: m.id });
+      } else client.queue(c.kind, m.pair, m.id);
     }
   }
   if (["enter", "bind", "unlink", "sync", "revoke"].includes(c.op))

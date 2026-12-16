@@ -21,21 +21,28 @@ function sprite(bunny: boolean, pose: Pose, n: number) {
   );
   return canvas.toBuffer("image/png");
 }
-test("36 个自主动作、心意和回礼，16 种姿势各采样两只宠物的 8 个关键帧", async () => {
+test("36 个自主动作、心意和回礼，19 种姿势各采样两只宠物的 8 个关键帧", async () => {
   const motions = Object.keys({
     ...tricks,
     ...wishes,
     ...responses,
   }) as Motion[];
   assert.equal(motions.length, 36);
-  const poses = new Set<Pose>(["rest", "blink", "carry", "land", "air"]);
+  const poses = new Set<Pose>([
+    "rest",
+    "blink",
+    "receive",
+    "carry",
+    "land",
+    "air",
+  ]);
   for (const m of motions)
     for (let i = 0; i < 2600; i += 50) {
       const f = movement(m, i);
       assert.ok([f.x, f.y, f.sx, f.sy, f.angle].every(Number.isFinite));
       poses.add(f.pose);
     }
-  assert.equal(poses.size, 16);
+  assert.equal(poses.size, 19);
   for (const p of poses)
     for (const bunny of [false, true])
       for (let n = 0; n < 8; n++) {
@@ -48,11 +55,17 @@ test("36 个自主动作、心意和回礼，16 种姿势各采样两只宠物�
         assert.ok(data[(128 * 256 + 128) * 4 + 3] > 0);
       }
 });
-test("访客时序和负坐标显示器约束", () => {
-  const scene = { pet: builtin("fox"), motion: "heart" as const, visit: true };
+test("单角色互动分段与负坐标显示器约束", () => {
+  const scene = { motion: "flower", exchange: "in" } as const;
   assert.deepEqual(
-    [0, 1100, 2300, 5300, 7100, 8100].map((t) => timeline(scene, t)),
-    ["enter", "wave", "heart", "wait", "leave", "idle"],
+    [0, 1200, 2900, 4200].map((t) => timeline(scene, t)),
+    ["wave", "nuzzle", "wiggle", "idle"],
+  );
+  assert.deepEqual(
+    [0, 1200, 2900, 4200].map((t) =>
+      timeline({ ...scene, exchange: "out" }, t),
+    ),
+    ["peek", "wave", "bow", "idle"],
   );
   assert.deepEqual(
     clampPosition(

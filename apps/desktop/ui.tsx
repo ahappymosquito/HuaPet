@@ -1,4 +1,4 @@
-// 花伴设置窗与舞台入口，负责本地编辑、配对授权、门牌、串门计划和显式回礼。
+// 花伴设置窗与舞台入口，负责本地编辑、配对授权、门牌、互动计划和显式回礼。
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -17,6 +17,7 @@ import {
   Cloud,
   ChevronRight,
 } from "lucide-react";
+import { routines } from "./exchange";
 import { Stage, Portrait } from "./canvas";
 import {
   builtin,
@@ -28,13 +29,15 @@ import {
 } from "../../packages/protocol";
 import {
   tricks,
+  type Interaction,
   type Command,
   type Scene,
   type Snapshot,
   type Bridge,
 } from "./model";
 const isStage = location.hash === "#stage";
-const tabs = ["小窝", "装扮", "串门", "信箱", "配对", "偏好"];
+const names = { ...wishes, ...responses };
+const tabs = ["小窝", "装扮", "互动", "信箱", "配对", "偏好"];
 const icons = [Home, Paintbrush, Send, Mail, Users, Settings2];
 const entries = <T extends Record<string, string>>(o: T) =>
   Object.entries(o) as [keyof T & string, string][];
@@ -82,7 +85,7 @@ function Editor({
             />
           </label>
           <label className="row">
-            客人从哪边来
+            心意从哪边来
             <select
               value={prefs.side}
               onChange={(e) =>
@@ -102,7 +105,7 @@ function Editor({
                 "轻放会停在手边，快速甩出会沿惯性弹跳。",
               ],
               ["bubbles", "心情气泡", "在动作、睡醒和来访时偶尔说一句。"],
-              ["door", "来信自动入场", "关闭后只留信，不改变对方看到的门牌。"],
+              ["door", "自动播放来信", "关闭后只留信，不改变对方看到的门牌。"],
               ["dnd", "勿扰", "隐藏桌宠，信箱照常收信。"],
               ["reduced", "减少动态效果", "保留静态角色和来信，暂停动作。"],
             ] as const
@@ -266,7 +269,7 @@ function Visits({
     door.peerHours && door.peerHours > selected ? door.peerHours : selected;
   return (
     <>
-      <h2>自动串门</h2>
+      <h2>自动互动</h2>
       <p>
         对方门牌 ·{" "}
         {door.peerHours
@@ -283,21 +286,21 @@ function Visits({
           </span>
           <button
             className="danger"
-            onClick={() => run({ op: "stopSchedule" }, "自动串门已关闭")}
+            onClick={() => run({ op: "stopSchedule" }, "自动互动已关闭")}
           >
-            停止自动串门
+            停止自动互动
           </button>
         </div>
       ) : (
         !!door.peerHours &&
-        (!shared || shared !== door.current ? (
-          <p>请先分享当前形象并同步，再开启自动串门。</p>
+        (!s.actionsOnly && (!shared || shared !== door.current) ? (
+          <p>旧版中转需要先启用信笺并同步，再开启自动互动。</p>
         ) : (
           <div className="row">
             <label className="line">
               {wishes[kind]}
               <select
-                aria-label="自动串门间隔"
+                aria-label="自动互动间隔"
                 value={gap}
                 onChange={(e) =>
                   setHours(Number(e.target.value) as typeof hours)
@@ -319,12 +322,18 @@ function Visits({
                   `让「${s.pet.displayName}」每隔至少 ${gap} 小时自动给 ${s.peer} ${wishes[kind]}？可随时停止。`,
                 ) &&
                 run(
-                  { op: "schedule", pair, version: shared, kind, hours: gap },
-                  "已开启自动串门",
+                  {
+                    op: "schedule",
+                    pair,
+                    version: s.actionsOnly ? undefined : shared,
+                    kind,
+                    hours: gap,
+                  },
+                  "已开启自动互动",
                 )
               }
             >
-              开启自动串门
+              开启自动互动
             </button>
           </div>
         ))
@@ -349,7 +358,7 @@ function Pair({ s, run }: { s: Snapshot; run: Run }) {
       {!s.account ? (
         <>
           <p>
-            本地养宠无需联网。要互相串门，请向中转管理员领取一个 15
+            本地养宠无需联网。要互相互动，请向中转管理员领取一个 15
             分钟内有效的入驻码。
           </p>
           <label>
@@ -389,7 +398,7 @@ function Pair({ s, run }: { s: Snapshot; run: Run }) {
                   run={run}
                 />
               ) : (
-                <p>当前中转未提供门牌，仍可手动串门。</p>
+                <p>当前中转未提供门牌，仍可手动互动。</p>
               )}
               <p>
                 解除后双方会停止投递并清理配对信件和素材缓存。对方已经另存的副本无法收回。
@@ -451,6 +460,10 @@ function App() {
     [tab, go] = useState(0),
     [note, tell] = useState(""),
     [busy, lock] = useState(false);
+  const [demo, preview] = useState<{
+    motion: Interaction;
+    exchange: "in" | "out";
+  }>({ motion: "heart", exchange: "out" });
   const [opened, open] = useState(""),
     [kind, pick] = useState<keyof typeof wishes>("heart");
   useEffect(() => {
@@ -545,9 +558,19 @@ function App() {
               同步
             </button>
           )}
-          <button onClick={() => run({ op: "simulate" }, "模拟访客已来信")}>
+          <button
+            onClick={() =>
+              run(
+                {
+                  op: "simulate",
+                  kind: tab === 2 && demo.motion in wishes ? kind : "heart",
+                },
+                "收到一封模拟来信",
+              )
+            }
+          >
             <PawPrint />
-            模拟访客
+            模拟来信
           </button>
         </div>
         {s.error && <p role="status">{s.error}</p>}
@@ -570,7 +593,7 @@ function App() {
                   </p>
                   <button className="primary" onClick={() => page(2)}>
                     <Send />
-                    去串门
+                    去互动
                     <ArrowRight />
                   </button>
                 </div>
@@ -636,18 +659,44 @@ function App() {
           )}
           {tab === 2 && (
             <>
-              <h2>捎一份心意</h2>
-              <p>
-                {s.pair
-                  ? "收件人　" + s.peer
-                  : "配对后可以带着自己的宠物去串门。先挑一个动作试试吧。"}
+              <section className="meadow exchange">
+                <div className="hill" />
+                <div className="hill near" />
+                <div className="greeting">
+                  <h2>
+                    {names[demo.motion]} ·{" "}
+                    {demo.exchange === "out" ? "送出" : "收到"}
+                  </h2>
+                  <p>
+                    {s.pet.displayName}「
+                    {routines[demo.motion][demo.exchange][3]}」
+                  </p>
+                  <div className="line">
+                    {(["out", "in"] as const).map((exchange) => (
+                      <button
+                        key={exchange}
+                        aria-pressed={demo.exchange === exchange}
+                        onClick={() => preview({ ...demo, exchange })}
+                      >
+                        {exchange === "out" ? "预览送出" : "预览接收"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <Stage state={s} scene={demo} />
+              </section>
+              <p className="preview-note">
+                每端只显示自己的角色。点选动作可在本机预览，点击「寄出去」才会发信。
               </p>
               <div className="grid">
                 {entries(wishes).map(([k, v], i) => (
                   <button
                     key={k}
-                    aria-pressed={kind === k}
-                    onClick={() => pick(k)}
+                    aria-pressed={demo.motion === k}
+                    onClick={() => {
+                      pick(k);
+                      preview({ ...demo, motion: k });
+                    }}
                   >
                     <span>
                       {
@@ -671,64 +720,88 @@ function App() {
                   </button>
                 ))}
               </div>
-              <div className="line share">
-                <Portrait p={s.pet} />
-                <div>
-                  <strong>
-                    {s.pet.displayName} · {wishes[kind]}
-                  </strong>
-                  <small>
-                    {s.shared
-                      ? "对方离线时会收到一封信"
-                      : "只分享处理后的形象与昵称"}
-                  </small>
-                </div>
-                {!s.pair ? (
-                  <button className="primary" onClick={() => page(4)}>
-                    去配对
-                  </button>
-                ) : !s.shared ? (
+              <div className="line reply-preview">
+                <small>试试回礼</small>
+                {entries(responses).map(([k, label]) => (
                   <button
-                    className="primary"
-                    onClick={() =>
-                      confirm(
-                        "把「" +
-                          s.pet.displayName +
-                          "」的当前版本分享给 " +
-                          s.peer +
-                          "？对方可以另存副本。",
-                      ) &&
-                      run(
-                        { op: "share", peer: s.peer!, pair: s.pair! },
-                        "当前版本已分享",
-                      )
-                    }
+                    key={k}
+                    aria-pressed={demo.motion === k}
+                    onClick={() => preview({ ...demo, motion: k })}
                   >
-                    分享形象
+                    {label}
                   </button>
-                ) : (
-                  <button
-                    className="primary"
-                    onClick={() =>
-                      run({ op: "send", pair: s.pair!, kind }, "已加入发件箱")
-                    }
-                  >
-                    <Send />
-                    寄出去
-                  </button>
-                )}
+                ))}
               </div>
-              <Visits key={s.pair} s={s} run={run} kind={kind} />
-              {!!shares.size && <h2>已分享的形象</h2>}
+              {demo.motion in responses ? (
+                <p>回礼只能在信箱中打开来信后主动送出。</p>
+              ) : (
+                <>
+                  <div className="line share">
+                    <div>
+                      <strong>
+                        {s.pet.displayName} · {wishes[kind]}
+                      </strong>
+                      <small>
+                        {!s.pair
+                          ? "配对后才能寄心意"
+                          : s.actionsOnly
+                            ? "只寄动作，不上传形象。对方离线时会留信。"
+                            : "旧中转需要一张信笺。两端仍各自展示自己的角色。"}
+                      </small>
+                    </div>
+                    {!s.pair ? (
+                      <button className="primary" onClick={() => page(4)}>
+                        去配对
+                      </button>
+                    ) : !s.actionsOnly && !s.shared ? (
+                      <button
+                        className="primary"
+                        onClick={() => {
+                          if (
+                            confirm(
+                              "当前是旧版中转。是否给已配对的 " +
+                                s.peer +
+                                " 启用一张内置狐狸信笺？不会上传你的自定义形象或昵称。",
+                            )
+                          )
+                            void run(
+                              { op: "share", pair: s.pair!, peer: s.peer! },
+                              "已启用信笺",
+                            );
+                        }}
+                      >
+                        启用信笺
+                      </button>
+                    ) : (
+                      <button
+                        className="primary"
+                        onClick={() =>
+                          run(
+                            { op: "send", pair: s.pair!, kind },
+                            "已加入发件箱",
+                          )
+                        }
+                      >
+                        <Send />
+                        寄出去
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
+              {(!(demo.motion in responses) || s.schedule) && (
+                <Visits key={s.pair} s={s} run={run} kind={kind} />
+              )}
+              {!!shares.size && <h2>旧版信笺与共享记录</h2>}
               {[...shares].map((id) => (
                 <div key={id} className="row">
                   <small>
-                    {id === s.shared ? "当前形象" : "历史形象"} ·{" "}
+                    {id === s.shared ? "当前记录" : "历史记录"} ·{" "}
                     {id.slice(0, 8)}
                   </small>
                   <button
                     onClick={() =>
-                      confirm("撤回这个版本？关联信件将改用默认访客。") &&
+                      confirm("撤回这份共享？原信件仍可用本机角色回放。") &&
                       run({ op: "revoke", id }, "已撤回共享")
                     }
                   >
@@ -742,23 +815,31 @@ function App() {
             <>
               <h2>爪印信箱</h2>
               <p>来信保留 7 天。点开信件才能回礼。</p>
-              {visibleMail?.incoming && scene?.visit && (
-                <section className="meadow mailbox">
-                  <div className="hill" />
-                  <div className="hill near" />
-                  <div className="greeting">
-                    <h2>{scene.pet.displayName} 来啦</h2>
-                    <p>{wishes[visibleMail.kind]}</p>
-                  </div>
-                  <Stage state={{ ...s, pet: scene.pet }} scene={scene} />
-                </section>
-              )}
+              {visibleMail &&
+                scene?.exchange &&
+                scene.letterId === visibleMail.id && (
+                  <section className="meadow mailbox">
+                    <div className="hill" />
+                    <div className="hill near" />
+                    <div className="greeting">
+                      <h2>
+                        {scene.exchange === "in" ? "收到" : "送出"} ·{" "}
+                        {names[scene.motion]}
+                      </h2>
+                      <p>
+                        {s.pet.displayName}「
+                        {routines[scene.motion][scene.exchange][3]}」
+                      </p>
+                    </div>
+                    <Stage state={s} scene={scene} />
+                  </section>
+                )}
               {!s.mail.length && (
                 <div className="empty">
                   <Mail size={42} />
                   <h3>还没有来信</h3>
                   <button onClick={() => run({ op: "simulate" })}>
-                    请一位模拟访客来玩
+                    接收一封模拟来信
                   </button>
                 </div>
               )}

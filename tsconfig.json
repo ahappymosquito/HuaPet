@@ -10,5 +10,5 @@
     "noEmit": true,
     "types": ["node", "react", "react-dom"]
   },
-  "include": ["apps", "packages", "tests"]
+  "include": ["apps", "packages", "tests", "scripts/preview.ts"]
 }

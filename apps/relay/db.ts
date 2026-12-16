@@ -112,7 +112,7 @@ export class Store {
       );
       this.run(
         `DELETE FROM versions WHERE revoked=1 OR (created<?
-          AND id NOT IN (SELECT version FROM visits)
+          AND id NOT IN (SELECT version FROM visits WHERE version IS NOT NULL)
           AND id NOT IN (SELECT current FROM doors WHERE current IS NOT NULL))`,
         now - 86400000,
       );

@@ -35,8 +35,6 @@ const lines: Partial<Record<Motion, string>> = {
   magic: "看我的！",
   kite: "有风啦",
   sneeze: "阿嚏！",
-  enter: "我来串门啦",
-  leave: "下次见！",
   heart: "给你一颗心",
   rain: "一起躲雨吧",
   star: "星星送给你",

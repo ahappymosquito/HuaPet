@@ -105,7 +105,7 @@ test("两个 profile 离线收信、事务恢复、授权下载与撤回", async
   b.db.set("prefs", { ...b.db.prefs, dnd: true });
   await b.pull();
   await b.pull();
-  assert.deepEqual(play, []);
+  assert.deepEqual(play, ["heart"]);
   const [m] = b.db.mail();
   assert.equal(m.id, first.id);
   assert.equal(m.seen, false);
@@ -122,7 +122,7 @@ test("两个 profile 离线收信、事务恢复、授权下载与撤回", async
   await a.pull();
   await a.pull();
   assert.equal(a.db.mail()[0].answer, "pat");
-  assert.deepEqual(play, ["pat"]);
+  assert.deepEqual(play, ["heart", "pat"]);
   const reopened = make("b");
   await reopened.pull();
   assert.equal(reopened.db.mail().length, 1);

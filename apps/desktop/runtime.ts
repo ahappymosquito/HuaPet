@@ -1,5 +1,6 @@
-// 以单调时钟编排入场、心意、停留和离场，独立计算身体运动与粒子轨迹。
+// 以单调时钟编排单角色互动的准备、传递和回应，独立计算身体运动与粒子轨迹。
 import type { Motion, Scene } from "./model";
+import { exchangeDuration, stepFor } from "./exchange";
 import type { Pose } from "../../packages/animals";
 export function duration(m: Motion) {
   return [
@@ -19,15 +20,11 @@ export function duration(m: Motion) {
       : 2600;
 }
 export function timeline(scene: Scene, ms: number): Motion {
-  if (!scene.visit) return ms < duration(scene.motion) ? scene.motion : "idle";
-  if (ms < 1050) return "enter";
-  if (ms < 2250) return "wave";
-  if (ms < 5250) return scene.motion;
-  if (ms < 6950) return "wait";
-  if (ms < 8000) return "leave";
-  return "idle";
+  if (scene.exchange)
+    return ms < exchangeDuration ? stepFor(scene, ms).motion : "idle";
+  return ms < duration(scene.motion) ? scene.motion : "idle";
 }
-export function movement(m: Motion, ms: number, side = 1) {
+export function movement(m: Motion, ms: number) {
   const t = ms / 1000,
     a = t * Math.PI * 2,
     s = Math.sin(a),
@@ -89,24 +86,29 @@ export function movement(m: Motion, ms: number, side = 1) {
       angle = 0.09 * s;
       effect = "♫";
       break;
-    case "enter":
-    case "leave": {
-      const entering = m === "enter";
-      const f = Math.min(1, Math.max(0, (t - (entering ? 0 : 6.95)) / 1.05));
-      x = -side * 1.8 * (entering ? (1 - f) ** 2 : f * f);
-      mirror = entering ? side : -side;
-      pose = "run";
-      y = -0.045 * Math.abs(Math.sin(3 * a));
+    case "catch":
+      pose = "receive";
+      sy = 1 - 0.095 * Math.exp(-t * 4) * Math.abs(Math.sin(10 * t));
+      angle = 0.05 * s;
       break;
-    }
+    case "nuzzle":
+      pose = "sniff";
+      angle = 0.14 * Math.sin(a * 0.57);
+      sy = 1 - 0.055 * hop;
+      effect = "♡";
+      break;
     case "zoom":
       x = 0.28 * s;
       mirror = c < 0 ? -1 : 1;
       y = -hop * 0.09;
       pose = "run";
       break;
-    case "heart":
     case "kiss":
+      pose = "kiss";
+      angle = 0.08 * s;
+      effect = "♥";
+      break;
+    case "heart":
     case "pat":
       pose = "happy";
       effect = "♥";
@@ -146,7 +148,7 @@ export function movement(m: Motion, ms: number, side = 1) {
       break;
     case "hug":
     case "cuddle":
-      pose = "happy";
+      pose = "embrace";
       sx = 1 + 0.1 * hop;
       angle = 0.13 * s;
       effect = "♡";
@@ -213,10 +215,6 @@ export function movement(m: Motion, ms: number, side = 1) {
       pose = "wave";
       angle = 0.08 * Math.sin(a * 2);
       sx = 1 + 0.045 * s;
-      break;
-    case "wait":
-      pose = "blink";
-      angle = 0.07 * Math.sin(a * 0.4);
       break;
     default:
       sy = 1 + 0.017 * Math.sin(a * 0.52);

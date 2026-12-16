@@ -1,7 +1,8 @@
-// 打包两个 Electron 进程、受限桥接和中转入口，生成睡衣主题图标与小窝背景。
+// 构建桌面程序和素材。完整构建还打包中转入口并签发本地更新包。
 import { readFileSync } from "node:fs";
 import { publicKey, signUpdate } from "./signing.mjs";
 const version = JSON.parse(readFileSync("package.json")).version;
+const desktopOnly = process.argv.includes("--desktop");
 import { build } from "esbuild";
 import { mkdir, writeFile, copyFile, cp } from "node:fs/promises";
 import { createCanvas, Path2D } from "@napi-rs/canvas";
@@ -40,20 +41,22 @@ await Promise.all([
     jsx: "automatic",
     define: { "process.env.NODE_ENV": '"production"' },
   }),
-  build({
-    ...common,
-    entryPoints: [
-      "apps/relay/start.ts",
-      "apps/relay/enroll.ts",
-      "apps/relay/backup.ts",
-      "apps/relay/setup.ts",
-    ],
-    outdir: "dist/relay",
-    platform: "node",
-    packages: "external",
-    outExtension: { ".js": ".cjs" },
-  }),
-  cp("apps/relay/public", "dist/relay/public", { recursive: true }),
+  !desktopOnly &&
+    build({
+      ...common,
+      entryPoints: [
+        "apps/relay/start.ts",
+        "apps/relay/enroll.ts",
+        "apps/relay/backup.ts",
+        "apps/relay/setup.ts",
+      ],
+      outdir: "dist/relay",
+      platform: "node",
+      packages: "external",
+      outExtension: { ".js": ".cjs" },
+    }),
+  !desktopOnly &&
+    cp("apps/relay/public", "dist/relay/public", { recursive: true }),
   copyFile("apps/desktop/index.html", "dist/index.html"),
   copyFile("apps/desktop/style.css", "dist/style.css"),
 ]);
@@ -68,4 +71,4 @@ room(home.getContext("2d"), 1440, 520, true);
 await writeFile("dist/room.png", home.toBuffer("image/png"));
 await writeFile("dist/icon.png", icon.toBuffer("image/png"));
 await writeFile("dist/icon.ico", await pngToIco("dist/icon.png"));
-await signUpdate(version);
+if (!desktopOnly) await signUpdate(version);

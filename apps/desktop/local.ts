@@ -1,4 +1,4 @@
-// 以 SQLite 事务保存偏好、信件、串门截止点、发送队列、素材和同步游标。
+// 用本机 SQLite 保存装扮、偏好、信件、串门截止点、发送队列、素材和同步游标。
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import {
@@ -12,6 +12,7 @@ import {
 } from "../../packages/protocol";
 import type { z } from "zod";
 import type { Mail, Schedule, Snapshot } from "./model";
+import type { Art, Outfit } from "./artwork";
 type Plan = Schedule & { start: number; nonce: string };
 export type Job = {
   path: string;
@@ -49,6 +50,10 @@ export class Local {
   }
   get pet() {
     return this.get<Pet>("pet", builtin("citrus"));
+  }
+  setOutfit(outfit: Outfit) {
+    if (this.pet.skin !== "citrus") throw Error("请先在装扮中选用噜噜");
+    this.set("artwork", { ...this.get<Art>("artwork", {}), outfit });
   }
   get door() {
     return this.get<Door | null>("door", null);

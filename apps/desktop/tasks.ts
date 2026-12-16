@@ -1,4 +1,4 @@
-// 按本机会话和轮次合并 Codex 事件，渲染进程只接收临时编号和显示状态。
+// 合并本机 Codex 任务，并为真实提醒和配对页演示提供同一套动作映射。
 import { z } from "zod";
 export const hookEvents = [
   "UserPromptSubmit",
@@ -27,6 +27,26 @@ export const statusNames = {
   stopped: "已停止",
   interrupted: "已中断",
 };
+export const hookScenes = [
+  {
+    event: "UserPromptSubmit",
+    status: "working",
+    scene: { motion: "code", slot: "running" },
+    detail: "提交任务，噜噜敲键盘。",
+  },
+  {
+    event: "PermissionRequest",
+    status: "waiting",
+    scene: { motion: "wave", slot: "waiting" },
+    detail: "需要审批，噜噜挥爪。",
+  },
+  {
+    event: "Stop",
+    status: "reply",
+    scene: { motion: "read", slot: "review" },
+    detail: "任务结束且有回复，噜噜读绘本。",
+  },
+] as const;
 export type Task = {
   key: number;
   status: keyof typeof statusNames;

@@ -1,4 +1,4 @@
-// 无界面验证点击边界、并发任务、配置保留和本机 Hook 转发。
+// 无界面验证点击边界、并发任务、配置保留、Hook 转发和配对页演示的一致性。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
@@ -10,6 +10,7 @@ import { once } from "node:events";
 import { PetGesture } from "../apps/desktop/gesture";
 import {
   TaskBoard,
+  hookScenes,
   clickTarget,
   resolveClick,
   signal,
@@ -18,6 +19,7 @@ import {
 import { CodexBridge } from "../apps/desktop/codex";
 import { CodexController } from "../apps/desktop/codex-controller";
 import { Local } from "../apps/desktop/local";
+import type { Scene } from "../apps/desktop/model";
 test("仅主指针点击一次，抬起补判，拖回、换指针、失去捕获都不误开", () => {
   const g = new PetGesture();
   const p = {
@@ -140,6 +142,73 @@ test("安装、重复安装、自检、移除仅操作花伴自己的规则，�
   writeFileSync(file, "invalid");
   assert.throws(() => bridge.edit(file, true));
   assert.equal(readFileSync(file, "utf8"), "invalid");
+});
+test("项目 Hook 自检不创建任务，转发的三种模拟事件与演示动作一致，移除后停止监听", async (t) => {
+  if (process.platform !== "win32") return t.skip("Windows 命名管道");
+  const dir = mkdtempSync(join(tmpdir(), "pet-demo-"));
+  const db = new Local(":memory:");
+  const scenes: Scene[] = [];
+  const file = join(dir, ".codex", "hooks.json");
+  let confirmed = false;
+  const controller = new CodexController(db, dir, {
+    notify() {},
+    hint(scene) {
+      scenes.push(scene);
+    },
+    async open() {
+      assert.fail("演示不应打开外部协议");
+    },
+    async chooseProject() {
+      return dir;
+    },
+    async confirm(path) {
+      assert.equal(path, file);
+      return confirmed;
+    },
+  });
+  t.after(() => {
+    controller.stop();
+    db.db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  await controller.run({ op: "codex", task: "project" });
+  assert.equal(controller.state.installed, undefined);
+  confirmed = true;
+  await controller.run({ op: "codex", task: "project" });
+  await controller.run({ op: "codex", task: "probe" });
+  assert.equal(controller.state.last, undefined);
+  assert.equal(controller.state.tasks.length, 0);
+  assert.equal(scenes.length, 0);
+  const config = JSON.parse(readFileSync(file, "utf8"));
+  for (const { event, status } of hookScenes) {
+    assert.ok(config.hooks[event].length);
+    const child = spawn(process.execPath, [join(dir, "huapet-codex-v1.cjs")], {
+      windowsHide: true,
+    });
+    child.stdin.end(
+      JSON.stringify({
+        hook_event_name: event,
+        session_id: "thr_example",
+        turn_id: "first",
+        last_assistant_message: event === "Stop" ? "收到" : undefined,
+      }),
+    );
+    await once(child, "close");
+    assert.equal(controller.state.tasks[0]?.status, status);
+  }
+  assert.ok(controller.state.last);
+  assert.deepEqual(scenes, [
+    { motion: "code", slot: "running" },
+    { motion: "wave", slot: "waiting" },
+    { motion: "read", slot: "review" },
+  ]);
+  assert.deepEqual(
+    scenes,
+    hookScenes.map((item) => item.scene),
+  );
+  await controller.run({ op: "codex", task: "remove" });
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).hooks, {});
+  assert.equal(controller.state.listening, false);
 });
 test("只在启用后接收，项目安装经确认，可停用和移除", async (t) => {
   if (process.platform !== "win32") return t.skip("Windows 命名管道");

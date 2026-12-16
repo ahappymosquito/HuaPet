@@ -1,4 +1,4 @@
-// 从离屏舞台的像素验证高刷节奏、装扮、动作连续性、低动态、信件及自定义轨道。
+// 从离屏舞台验证 Hook 试穿、刷新节奏、动作连续性、低动态、信件及自定义轨道。
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
 import { createCanvas, Path2D, loadImage } from "@napi-rs/canvas";
@@ -9,6 +9,7 @@ import { builtin, wishes, responses } from "../packages/protocol";
 import { tricks, type Motion } from "../apps/desktop/model";
 import { outfits, currentOutfit } from "../apps/desktop/artwork";
 import { command } from "../apps/desktop/model";
+import { hookScenes } from "../apps/desktop/tasks";
 import {
   poseFrame,
   dress,
@@ -148,6 +149,23 @@ test("挥爪的换格幅度分摊到多个刷新周期，躯干保持不透明",
     }
     assert.ok(peak < total * 0.65, `${hz} Hz 单次变化占比 ${peak / total}`);
   }
+});
+test("三款内裤在配对页的三种 Hook 动作下都能区分，演示与真实提醒的原画一致", () => {
+  const { view, frame } = render();
+  const looks = new Set<string>();
+  for (const outfit of outfits) {
+    view.pet = { ...builtin("citrus"), outfit };
+    for (const { scene } of hookScenes) {
+      view.scene = undefined;
+      view.preview = scene.slot;
+      const preview = Buffer.from(frame(950));
+      looks.add(createHash("sha256").update(preview).digest("hex"));
+      view.preview = undefined;
+      view.scene = scene;
+      assert.deepEqual(Buffer.from(frame(950)), preview);
+    }
+  }
+  assert.equal(looks.size, 9);
 });
 test("试装页左右走按时间换帧，独立横条优先于内置原画", async () => {
   const { view, frame } = render();

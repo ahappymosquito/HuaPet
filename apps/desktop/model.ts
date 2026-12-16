@@ -1,4 +1,4 @@
-// 桌面窗口共享的状态、找回桌宠、动作导入和有限命令集合，不含中转凭据。
+// 桌面窗口共享的状态、换装、动作导入和有限命令集合，不含中转凭据。
 import { slotNames, outfits, type LocalPet, type Slot } from "./artwork";
 import type { BodyFrame } from "./physics";
 import { z } from "zod";
@@ -180,6 +180,7 @@ const schedule = z.object({
 });
 export type Schedule = z.infer<typeof schedule>;
 export const command = z.discriminatedUnion("op", [
+  z.object({ op: z.literal("outfit"), outfit: z.enum(outfits) }),
   z.object({
     op: z.literal("ambient"),
     motion: z.enum(Object.keys(tricks) as (keyof typeof tricks)[]),

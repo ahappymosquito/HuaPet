@@ -1,4 +1,4 @@
-// 花伴小窝与舞台入口，管理桌宠找回、装扮、Codex 任务与双人互动。
+// 花伴小窝与舞台入口，管理装扮、Codex 联动演示、好友配对与互动。
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -18,9 +18,9 @@ import {
 import { dress, prepareTransition } from "./companion";
 import { routines } from "./exchange";
 import { Stage, Portrait } from "./canvas";
-import { wardrobe, outfits } from "./artwork";
+import { wardrobe } from "./artwork";
+import { CodexSettings, HookDemo, OutfitPicker } from "./pairing";
 import { journey, modes } from "./journey";
-import { statusNames, type CodexState } from "./tasks";
 import {
   slots,
   slotNames,
@@ -121,70 +121,6 @@ function UpdateSettings({ run }: { run: Run }) {
           重启并启用 {status.pending}
         </button>
       )}
-    </section>
-  );
-}
-function CodexSettings({ state, run }: { state: CodexState; run: Run }) {
-  const act = (task: Extract<Command, { op: "codex" }>["task"], key?: number) =>
-    run({ op: "codex", task, key });
-  return (
-    <section className="updating">
-      <h2>Codex · {state.listening ? "正在接收" : "已关闭"}</h2>
-      <p>仅在本机跟随对话。单击打开任务，多条时先选择。拖动不会打开 Codex。</p>
-      <label className="row">
-        <span>
-          跟随 Codex
-          <small>
-            {state.last
-              ? "最近收到事件 " + new Date(state.last).toLocaleString()
-              : "尚未收到事件"}
-          </small>
-        </span>
-        <input
-          type="checkbox"
-          checked={state.enabled}
-          onChange={() => act(state.enabled ? "disable" : "enable")}
-        />
-      </label>
-      {state.installed ? (
-        <>
-          <p>{state.installed}</p>
-          <div className="line">
-            <button disabled={!state.listening} onClick={() => act("probe")}>
-              本机自检
-            </button>
-            <button
-              onClick={() =>
-                confirm("移除花伴注册的 Hook 并关闭接收？") && act("remove")
-              }
-            >
-              移除花伴 Hook
-            </button>
-          </div>
-        </>
-      ) : (
-        <>
-          <p>
-            安装需要 Node.js 24。选择一个范围，在 Codex 设置的 Hooks
-            中审核后生效。
-          </p>
-          <div className="line">
-            <button onClick={() => act("project")}>为项目安装</button>
-            <button onClick={() => act("user")}>为当前用户安装</button>
-          </div>
-        </>
-      )}
-      {state.note && <p role="status">{state.note}</p>}
-      {state.tasks.map((t) => (
-        <div className="line" key={t.key}>
-          <button onClick={() => act("open", t.key)}>
-            任务 {t.key} · {statusNames[t.status]} ·{" "}
-            {new Date(t.at).toLocaleTimeString()}
-          </button>
-          <button onClick={() => act("ignore", t.key)}>忽略本轮</button>
-        </div>
-      ))}
-      <button onClick={() => act("open")}>新建 Codex 对话</button>
     </section>
   );
 }
@@ -341,24 +277,14 @@ function Editor({
           </div>
           {p.skin === "citrus" && (
             <section className="art-tools">
-              <h3>噜噜的内裤 · 选择性格</h3>
-              <div className="line">
-                {outfits.map((id) => (
-                  <button
-                    key={id}
-                    aria-pressed={(p.outfit ?? "berry") === id}
-                    onClick={() => {
-                      set({ ...p, outfit: id });
-                      pickSlot("idle");
-                    }}
-                  >
-                    {wardrobe[id].title} · {wardrobe[id].trait}
-                  </button>
-                ))}
-              </div>
+              <h3>噜噜的内裤 · 点击试穿</h3>
+              <OutfitPicker
+                value={p.outfit ?? "berry"}
+                choose={(id) => set({ ...p, outfit: id })}
+              />
               <small>
                 {wardrobe[p.outfit ?? "berry"].detail}
-                。下方先播放待机小表情，已绑定的横条优先。
+                。切换款式会保留当前预览动作，已绑定的横条优先。
               </small>
             </section>
           )}
@@ -699,7 +625,9 @@ function OutingControls({ s, run }: { s: Snapshot; run: Run }) {
               </button>
             ))}
           </div>
-          <small>在「配对」设置接待方式。桌宠离家时可右键托盘召回。</small>
+          <small>
+            在「配对 → 好友配对」设置接待方式。桌宠离家时可右键托盘召回。
+          </small>
         </>
       )}
     </section>
@@ -864,6 +792,7 @@ function App() {
   const [s, set] = useState<Snapshot>(),
     [scene, play] = useState<Scene>(),
     [tab, go] = useState(0),
+    [friends, showFriends] = useState(false),
     [groupIndex, pickGroup] = useState(0),
     [note, tell] = useState(""),
     [busy, lock] = useState(false);
@@ -908,7 +837,8 @@ function App() {
     }
   };
   const unread = s.mail.filter((m) => !m.seen).length;
-  const page = (i: number) => {
+  const page = (i: number, friendLink = false) => {
+    showFriends(friendLink);
     go(i);
     open("");
     tell("");
@@ -945,7 +875,7 @@ function App() {
           })}
         </nav>
         <footer>
-          <button onClick={() => page(4)}>
+          <button onClick={() => page(4, true)}>
             <span className={s.online ? "dot online" : "dot"} />
             {!s.account
               ? "仅本机"
@@ -1158,7 +1088,7 @@ function App() {
                       </small>
                     </div>
                     {!s.pair ? (
-                      <button className="primary" onClick={() => page(4)}>
+                      <button className="primary" onClick={() => page(4, true)}>
                         去配对
                       </button>
                     ) : !s.actionsOnly && !s.shared ? (
@@ -1303,7 +1233,40 @@ function App() {
               ))}
             </>
           )}
-          {tab === 4 && <Pair s={s} run={run} />}
+          {tab === 4 && (
+            <>
+              {s.codex && (
+                <div
+                  className="line pair-switch"
+                  role="group"
+                  aria-label="配对方式"
+                >
+                  <button
+                    aria-pressed={!friends}
+                    onClick={() => showFriends(false)}
+                  >
+                    Codex 联动
+                  </button>
+                  <button
+                    aria-pressed={friends}
+                    onClick={() => showFriends(true)}
+                  >
+                    <Users />
+                    好友配对
+                  </button>
+                </div>
+              )}
+              {s.codex && !friends && (
+                <>
+                  <HookDemo s={s} run={run} />
+                  <CodexSettings state={s.codex} run={run} />
+                </>
+              )}
+              <div hidden={!!s.codex && !friends}>
+                <Pair s={s} run={run} />
+              </div>
+            </>
+          )}
         </fieldset>
       </main>
       {note && <output>{note}</output>}

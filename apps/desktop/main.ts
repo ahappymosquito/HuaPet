@@ -1,4 +1,4 @@
-// 管理透明舞台的显示与找回、托盘、手势、Codex 本机任务与双端互动权限。
+// 管理透明舞台、托盘、手势、本机换装、Codex 提醒与双端互动权限。
 import {
   app,
   BrowserWindow,
@@ -498,6 +498,11 @@ async function execute(
     await codex.run(c);
     return {};
   }
+  if (c.op === "outfit") {
+    db.setOutfit(c.outfit);
+    notify();
+    return {};
+  }
   if (c.op === "outing") {
     await client.travel(c.body);
     return {};
@@ -752,7 +757,7 @@ async function start() {
       panel.webContents.send("tasks", tasks);
       stage.webContents.send("tasks", { ...tasks, installed: undefined });
     },
-    hint: (motion) => {
+    hint: (scene) => {
       if (
         !locked &&
         !hidden &&
@@ -760,15 +765,7 @@ async function start() {
         !journey(currentTrip()).visitor &&
         desk.canHint(performance.now())
       )
-        play({
-          motion,
-          slot:
-            motion === "wave"
-              ? "waiting"
-              : motion === "read"
-                ? "review"
-                : "running",
-        });
+        play(scene);
     },
     open: (link) => shell.openExternal(link),
     chooseProject: async () =>

@@ -1,4 +1,4 @@
-/* 睡衣小窝、角色动作编辑、任务设置与信箱布局，桌面舞台保持透明。 */
+/* 睡衣小窝、装扮试穿、Hook 演示、好友配对与信箱布局，桌面舞台保持透明。 */
 :root {
   --sky: #db9161;
   --primary: #974124;
@@ -500,4 +500,148 @@ output {
 }
 .art-tools button {
   color: var(--primary);
+}
+.pair-switch {
+  gap: 4px;
+  margin-bottom: 16px;
+}
+.pair-switch button[aria-pressed="true"] {
+  background: var(--primary);
+  color: white;
+}
+.hook-demo {
+  display: grid;
+  grid-template-columns: 30% minmax(0, 1fr);
+  gap: 16px;
+  padding: 16px;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+.hook-stage {
+  position: relative;
+  overflow: hidden;
+  min-height: 208px;
+  border-radius: 12px;
+  background: #ffead1 url("./room.png") 76% center / auto 100% no-repeat;
+}
+.hook-stage .stage {
+  position: absolute;
+  width: 242px;
+  height: 242px;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: -14px;
+  cursor: default;
+}
+.hook-stage span {
+  position: absolute;
+  inset: 13px auto auto 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  border-radius: 12px;
+  padding: 4px 12px;
+  background: var(--paper);
+  font-weight: 600;
+}
+.hook-wardrobe .line {
+  justify-content: space-between;
+}
+.hook-wardrobe h2 {
+  font-size: 17px;
+}
+.apply-outfit {
+  color: var(--primary);
+  font-weight: 600;
+  padding: 5px 9px;
+  background: var(--tint);
+}
+.outfit-picker {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+}
+.outfit-picker button {
+  --accent: #c05b35;
+  --fabric: #fff0d9;
+  position: relative;
+  flex-direction: column;
+  gap: 3px;
+  background: var(--fabric);
+  color: var(--ink);
+  font-weight: 600;
+  padding: 7px 2px;
+  border-radius: 12px;
+}
+.outfit-picker [data-outfit="berry"] {
+  --accent: #bb4156;
+  --fabric: #ffecef;
+}
+.outfit-picker [data-outfit="melon"] {
+  --accent: #357557;
+  --fabric: #e3f4e7;
+}
+.outfit-picker button:hover,
+.outfit-picker button[aria-pressed="true"] {
+  border-color: var(--accent);
+}
+.outfit-picker button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.outfit-picker button svg {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  background: var(--accent);
+  border-radius: 50%;
+  padding: 2px;
+  stroke-width: 3;
+  color: white;
+}
+.outfit-picker .portrait {
+  width: 72px;
+  height: 72px;
+}
+.outfit-picker small {
+  font-weight: 400;
+}
+.hook-playback {
+  grid-column: 1 / -1;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.hook-playback .line,
+.hook-settings .line {
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+.hook-playback .line {
+  margin-top: 0;
+}
+.hook-playback button:not(.primary),
+.hook-settings button:not(.primary) {
+  border-color: var(--line);
+}
+.hook-playback button[aria-pressed="true"] {
+  color: var(--primary);
+  border-color: var(--primary);
+}
+.hook-settings ol {
+  padding-left: 24px;
+}
+.hook-settings li {
+  padding-left: 6px;
+  margin-bottom: 18px;
+}
+.hook-settings li::marker {
+  color: var(--primary);
+  font-weight: 700;
+}
+.hook-settings code {
+  color: var(--primary);
+  background: var(--tint);
+  padding: 2px 4px;
+  border-radius: 4px;
 }

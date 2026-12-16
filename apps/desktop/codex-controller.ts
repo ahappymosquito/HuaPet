@@ -1,15 +1,21 @@
-// 管理当前花伴资料的 Hook 开关、安装范围、任务点击与主进程协议跳转。
+// 管理花伴 Hook 的安装与监听，将真实任务状态映射到桌宠动作和对话跳转。
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import type { Local } from "./local";
-import type { Command, Motion } from "./model";
+import type { Command, Scene } from "./model";
 import { CodexBridge } from "./codex";
-import { TaskBoard, type CodexState, clickTarget, resolveClick } from "./tasks";
+import {
+  TaskBoard,
+  type CodexState,
+  clickTarget,
+  hookScenes,
+  resolveClick,
+} from "./tasks";
 
 type Host = {
   notify(): void;
-  hint(m: Motion): void;
+  hint(scene: Scene): void;
   open(url: string): Promise<void>;
   chooseProject(): Promise<string | undefined>;
   confirm(path: string, command: string): Promise<boolean>;
@@ -43,12 +49,12 @@ export class CodexController {
           return;
         }
         this.last = Date.now();
+        this.note = undefined;
         const status = this.board.receive(e);
         const top = this.board.list()[0];
         if (status && top?.at === e.at && top.status === status) {
-          if (status === "working") host.hint("code");
-          if (status === "waiting") host.hint("wave");
-          if (status === "reply") host.hint("read");
+          const example = hookScenes.find((item) => item.status === status);
+          if (example) host.hint(example.scene);
         }
         this.display = JSON.stringify(this.board.list());
         host.notify();

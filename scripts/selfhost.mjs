@@ -99,6 +99,7 @@ for (const os of ["linux", "win32"]) {
     "huapet-backup.service",
     "huapet-backup.timer",
     "setup.sh",
+    "verify-relay.cjs",
     "enroll.sh",
     "huapet.conf",
   ])

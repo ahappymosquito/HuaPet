@@ -97,6 +97,8 @@ npm run webm -- ./orange.petpack 橘子 ./idle.webm - ./wave.webm
 
 ## 自建中转
 
+[从安装到第一封回信](docs/self-host.md) 包含双机网络、首次登录、密钥、备份、换机和故障排查。已安装的站点直接从[部署后操作](docs/self-host.md#部署后操作)开始。
+
 新装 Linux x64 主机使用以下命令。默认只监听本机，域名和 HTTPS 选项见 [一键部署与后台管理](docs/self-host.md)。
 
 ```bash

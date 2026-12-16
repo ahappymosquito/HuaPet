@@ -1,4 +1,4 @@
-// 校验便携分发包结构、原生模块、入口版本和归档完整性，复制到原项目 release。
+// 校验便携分发包、独立 Hook、原生模块、版本和归档完整性，复制到原项目 release。
 import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -13,6 +13,14 @@ assert.equal(lock.packages[""].version, version);
 const name = "HuaPet-win32-x64-" + version + ".zip";
 const path = join("out/make/zip/win32/x64", name);
 const root = "out/HuaPet-win32-x64/resources/app";
+const helper = readFileSync(join(root, "dist", "HuaPetHook.exe"));
+assert.equal(helper.toString("ascii", 0, 2), "MZ");
+assert.ok(helper.equals(readFileSync("dist/HuaPetHook.exe")));
+assert.ok(
+  readFileSync(join(root, "dist", "program.cjs"), "utf8").includes(
+    helper.toString("base64"),
+  ),
+);
 const req = createRequire(
   new URL("../" + root + "/package.json", import.meta.url),
 );
@@ -55,6 +63,7 @@ for (const f of [
   "HuaPet.exe",
   ...[
     "main.cjs",
+    "HuaPetHook.exe",
     "program.cjs",
     "preload.cjs",
     "ui.js",

@@ -1,6 +1,6 @@
-// 本机 Hook 配置合并、会话事件传输与自检。仅在用户显式操作时写 Codex 配置。
+// 检测本机 Node.js，管理脚本或随包 EXE 的登记、管道接收和自检。
 import { createServer, type Server } from "node:net";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   existsSync,
   readFileSync,
@@ -10,9 +10,32 @@ import {
   mkdirSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
 import { hookEvents, signal, type Signal } from "./tasks";
+
+declare const HOOK_EXE: string;
+export type Runtime = "node" | "exe";
+export function detectRuntime(): Promise<Runtime> {
+  return new Promise((resolve) => {
+    execFile(
+      "node",
+      ["--version"],
+      { windowsHide: true, timeout: 2000, maxBuffer: 512 },
+      (err, stdout) => {
+        const major = /^v(\d+)\.\d+\.\d+$/.exec(stdout.trim())?.[1];
+        resolve(!err && Number(major) >= 24 ? "node" : "exe");
+      },
+    );
+  });
+}
+function binary() {
+  return typeof HOOK_EXE === "string"
+    ? Buffer.from(HOOK_EXE, "base64")
+    : readFileSync(join("dist", "HuaPetHook.exe"));
+}
+const digest = (data: Buffer) =>
+  createHash("sha256").update(data).digest("hex");
 
 export function hookSource(pipe: string) {
   return [
@@ -46,11 +69,19 @@ function read(file: string) {
   return existsSync(file) ? readFileSync(file, "utf8") : undefined;
 }
 function write(file: string, old: string | undefined, content: string) {
+  replace(
+    file,
+    old === undefined ? undefined : Buffer.from(old),
+    Buffer.from(content),
+  );
+}
+function replace(file: string, old: Buffer | undefined, content: Buffer) {
   mkdirSync(dirname(file), { recursive: true });
   const temp = file + "." + randomUUID() + ".tmp";
   writeFileSync(temp, content, { flag: "wx", mode: 0o600 });
   try {
-    if (read(file) !== old) throw Error("配置已变化，请重新检查");
+    if (existsSync(file) ? !old?.equals(readFileSync(file)) : old !== undefined)
+      throw Error("配置已变化，请重新检查");
     renameSync(temp, file);
   } finally {
     if (existsSync(temp)) unlinkSync(temp);
@@ -58,18 +89,30 @@ function write(file: string, old: string | undefined, content: string) {
 }
 export class CodexBridge {
   private server?: Server;
-  private readonly helper: string;
   private readonly source: string;
-  readonly command: string;
+  runtime: Runtime = "node";
+  private get helper() {
+    return join(
+      this.dir,
+      this.runtime === "node" ? "huapet-codex-v1.cjs" : "HuaPetHook.exe",
+    );
+  }
+  private get channel() {
+    const channel = this.pipe.split("huapet-").at(-1)!;
+    if (!/^[a-f0-9-]{36}$/i.test(channel)) throw Error("花伴通道无效");
+    return channel;
+  }
+  get command() {
+    return this.runtime === "node"
+      ? 'node "' + this.helper + '"'
+      : 'cmd.exe /d /c call "' + this.helper + '" ' + this.channel;
+  }
   constructor(
     private pipe: string,
-    dir: string,
+    private dir: string,
     private onEvent: (e: Signal) => void,
   ) {
-    this.helper = join(dir, "huapet-codex-v1.cjs");
-
     this.source = hookSource(pipe);
-    this.command = 'node "' + this.helper + '"';
   }
   get listening() {
     return this.server?.listening === true;
@@ -110,8 +153,46 @@ export class CodexBridge {
     this.server?.close();
     this.server = undefined;
   }
-  edit(file: string, install: boolean) {
-    if (/["%$\r\n]/.test(this.helper)) throw Error("配置路径包含不支持的字符");
+  private get match() {
+    return { hooks: [{ type: "command", command: this.command, timeout: 2 }] };
+  }
+  registered(file: string) {
+    try {
+      const rules = JSON.parse(
+        read(file)?.replace(/^\uFEFF/, "") || "{}",
+      ).hooks;
+      return hookEvents.every(
+        (event) =>
+          Array.isArray(rules?.[event]) &&
+          rules[event].some((item: unknown) =>
+            isDeepStrictEqual(item, this.match),
+          ),
+      );
+    } catch {
+      return false;
+    }
+  }
+  // 只更新上次由花伴写入且内容未被外部修改的副本，保持已审核命令的路径稳定。
+  prepare(previous?: string) {
+    const next = this.runtime === "node" ? Buffer.from(this.source) : binary();
+    const saved = existsSync(this.helper)
+      ? readFileSync(this.helper)
+      : undefined;
+    if (!saved?.equals(next)) {
+      if (saved && digest(saved) !== previous)
+        throw Error("本机 Hook 文件已修改，未覆盖");
+      replace(this.helper, saved, next);
+    }
+    return digest(next);
+  }
+  edit(
+    file: string,
+    install: boolean,
+    previous?: string,
+    previousCommand?: string,
+  ) {
+    if (/["%$!`\r\n]/.test(this.helper))
+      throw Error("配置路径包含不支持的字符");
     const old = read(file);
     if (!install && old === undefined) return;
     let doc: HookDoc;
@@ -125,16 +206,28 @@ export class CodexBridge {
     const rules = (doc.hooks ??= {});
     let changed = false;
     for (const event of hookEvents) {
-      const entries = rules[event] ?? [];
+      let entries = rules[event] ?? [];
       if (!Array.isArray(entries)) throw Error("原有 Hook 列表无法合并");
+      if (previousCommand && install) {
+        const oldRule = {
+          hooks: [{ type: "command", command: previousCommand, timeout: 2 }],
+        };
+        const kept = entries.filter(
+          (item) => !isDeepStrictEqual(item, oldRule),
+        );
+        if (kept.length !== entries.length) {
+          rules[event] = entries = kept;
+          changed = true;
+        }
+      }
       // 极短的 CLI 轮次会在后台 Hook 完成前退出。同步转发只写本机管道，不等待界面。
-      const match = {
-        hooks: [{ type: "command", command: this.command, timeout: 2 }],
-      };
+      const match = this.match;
       const ours = (v: unknown) => isDeepStrictEqual(v, match);
       if (
         entries.some(
-          (x) => !ours(x) && JSON.stringify(x).includes("huapet-codex-v1.cjs"),
+          (x) =>
+            !ours(x) &&
+            /huapet-codex-v1\.cjs|HuaPetHook\.exe/i.test(JSON.stringify(x)),
         )
       )
         throw Error("发现其他或已修改的花伴 Hook，请先检查配置");
@@ -148,27 +241,42 @@ export class CodexBridge {
         changed = true;
       }
     }
-    const saved = read(this.helper);
-    if (install && saved !== undefined && saved !== this.source)
-      throw Error("本机 Hook 脚本已修改，未覆盖");
-    if (install && !saved) write(this.helper, undefined, this.source);
+    const hash = install ? this.prepare(previous) : undefined;
     if (changed) write(file, old, JSON.stringify(doc, null, 2) + "\n");
-    if (!install && saved === this.source) unlinkSync(this.helper);
+    if (!install && existsSync(this.helper)) {
+      const saved = readFileSync(this.helper);
+      if (
+        digest(saved) === previous ||
+        saved.equals(
+          this.runtime === "node" ? Buffer.from(this.source) : binary(),
+        )
+      )
+        unlinkSync(this.helper);
+    }
+    return hash;
   }
   async probe() {
-    if (!this.listening || read(this.helper) !== this.source)
+    if (
+      !this.listening ||
+      !existsSync(this.helper) ||
+      !readFileSync(this.helper).equals(
+        this.runtime === "node" ? Buffer.from(this.source) : binary(),
+      )
+    )
       throw Error("请先安装并启用花伴 Hook");
     await new Promise<void>((resolve, reject) => {
-      const p = spawn("node", [this.helper], {
-        windowsHide: true,
-        timeout: 3000,
-        stdio: ["pipe", "ignore", "ignore"],
-      });
-      p.on("error", () =>
-        reject(Error("未找到 Node.js，请安装 Node.js 24 并重新启动花伴")),
+      const p = spawn(
+        this.runtime === "node" ? "node" : this.helper,
+        this.runtime === "node" ? [this.helper] : [this.channel],
+        {
+          windowsHide: true,
+          timeout: 3000,
+          stdio: ["pipe", "ignore", "ignore"],
+        },
       );
+      p.on("error", () => reject(Error("转发器不可用，请重新接入 Codex")));
       p.on("close", (code) =>
-        code === 0 ? resolve() : reject(Error("本机脚本执行失败")),
+        code === 0 ? resolve() : reject(Error("本机转发器执行失败")),
       );
       p.stdin.on("error", () => {});
       p.stdin.end(

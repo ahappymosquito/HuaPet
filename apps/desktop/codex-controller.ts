@@ -1,10 +1,10 @@
-// 管理花伴 Hook 的安装与监听，将真实任务状态映射到桌宠动作和对话跳转。
+// 按本机运行环境接入或复用 Codex Hook，管理自检、监听、任务提醒与跳转。
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import type { Local } from "./local";
 import type { Command, Scene } from "./model";
-import { CodexBridge } from "./codex";
+import { CodexBridge, detectRuntime } from "./codex";
 import {
   TaskBoard,
   type CodexState,
@@ -60,12 +60,15 @@ export class CodexController {
         host.notify();
       },
     );
+    if (db.get<string>("codexRuntime", "node") === "exe")
+      this.bridge.runtime = "exe";
   }
   get state(): CodexState {
     return {
       enabled: this.enabled,
       listening: this.bridge.listening,
       installed: this.installed,
+      runtime: this.installed ? this.bridge.runtime : undefined,
       last: this.last,
       tasks: this.board.list(),
       note: this.note,
@@ -74,10 +77,21 @@ export class CodexController {
   async restore() {
     if (this.db.get("codexEnabled", false)) {
       try {
+        if (this.installed) {
+          if (!this.bridge.registered(this.installed))
+            throw Error("原有登记不完整，请点击重新接入");
+          this.db.set(
+            "codexHelperHash",
+            this.bridge.prepare(this.db.get("codexHelperHash", "")),
+          );
+        }
         await this.bridge.start();
         this.enabled = true;
-      } catch {
-        this.note = "启动接收失败，请重新启用";
+      } catch (err) {
+        this.note =
+          err instanceof Error && /^[\u4e00-\u9fff]/.test(err.message)
+            ? err.message
+            : "启动接收失败，请重新接入";
       }
     }
   }
@@ -113,6 +127,12 @@ export class CodexController {
       throw Error("无法打开 Codex，请检查桌面应用及协议关联");
     }
   }
+  private async probe() {
+    this.checked = false;
+    await this.bridge.probe();
+    if (!this.checked) throw Error("未收到自检消息，请检查本机接收状态");
+    this.note = "本机通道正常。实际任务需在 Codex 中审核 Hook。";
+  }
   async run(c: Extract<Command, { op: "codex" }>) {
     if (this.changing) throw Error("请等待上次设置完成");
     if (c.task === "open") return this.open(c.key);
@@ -123,38 +143,68 @@ export class CodexController {
     }
     this.changing = true;
     try {
-      if (c.task === "user" || c.task === "project") {
-        const root =
-          c.task === "user"
-            ? process.env.CODEX_HOME || join(homedir(), ".codex")
-            : await this.host.chooseProject();
-        if (!root) return;
-        const path =
-          c.task === "user"
-            ? join(root, "hooks.json")
-            : join(root, ".codex", "hooks.json");
+      const connect =
+        c.task === "connect" || c.task === "user" || c.task === "project";
+      if (connect) {
+        let path = this.installed;
+        if (c.task === "project") {
+          const root = await this.host.chooseProject();
+          if (!root) return;
+          path = join(root, ".codex", "hooks.json");
+        } else if (c.task === "user" || !path) {
+          path = join(
+            process.env.CODEX_HOME || join(homedir(), ".codex"),
+            "hooks.json",
+          );
+        }
         if (this.installed && path !== this.installed)
           throw Error("请先移除原有花伴 Hook，再更换范围");
-        if (!(await this.host.confirm(path, this.bridge.command))) return;
-        this.bridge.edit(path, true);
+        const available = await detectRuntime();
+        const before = this.bridge.runtime;
+        // 已审核的独立转发器保持原命令。原 Node.js 不再可用时，确认后仅替换花伴的规则。
+        const switchToExe =
+          this.installed && before === "node" && available === "exe";
+        const previousCommand = switchToExe ? this.bridge.command : undefined;
+        if (!this.installed || switchToExe) this.bridge.runtime = available;
+        let hash: string | undefined;
+        try {
+          if (
+            !this.bridge.registered(path) &&
+            !(await this.host.confirm(path, this.bridge.command))
+          )
+            return;
+          hash = this.bridge.edit(
+            path,
+            true,
+            switchToExe ? undefined : this.db.get("codexHelperHash", ""),
+            previousCommand,
+          );
+        } finally {
+          if (!hash) this.bridge.runtime = before;
+        }
         this.installed = path;
         this.db.set("codexHooks", path);
+        this.db.set("codexRuntime", this.bridge.runtime);
+        this.db.set("codexHelperHash", hash);
       }
       if (c.task === "remove" || c.task === "disable") {
         if (c.task === "remove" && this.installed) {
-          this.bridge.edit(this.installed, false);
+          this.bridge.edit(
+            this.installed,
+            false,
+            this.db.get("codexHelperHash", ""),
+          );
           this.installed = undefined;
           this.db.set("codexHooks", "");
+          this.db.set("codexHelperHash", "");
         }
         this.db.set("codexEnabled", false);
         this.stop();
         this.note = undefined;
       } else if (c.task === "probe") {
-        this.checked = false;
-        await this.bridge.probe();
-        if (!this.checked)
-          throw Error("未收到自检消息，请检查 Node.js 和本机接收状态");
-        this.note = "本机通道正常。实际任务需在 Codex 中审核 Hook。";
+        if (!this.installed || !this.bridge.registered(this.installed))
+          throw Error("花伴 Hook 登记不完整，请重新接入");
+        await this.probe();
       } else {
         await this.bridge.start();
         this.enabled = true;
@@ -162,6 +212,7 @@ export class CodexController {
         this.note = this.installed
           ? "请在 Codex 审核花伴 Hook，然后提交一条新任务。"
           : "接收已开启，请安装 Hook。";
+        if (connect) await this.probe();
       }
     } finally {
       this.changing = false;

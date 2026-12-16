@@ -1,7 +1,14 @@
-// 无界面验证点击边界、并发任务、配置保留、Hook 转发和配对页演示的一致性。
+// 无界面验证本机 Node.js 检测、独立 EXE、自检、重复接入、点击边界与任务转发。
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
@@ -16,10 +23,101 @@ import {
   signal,
   type Signal,
 } from "../apps/desktop/tasks";
-import { CodexBridge } from "../apps/desktop/codex";
+import { CodexBridge, detectRuntime } from "../apps/desktop/codex";
 import { CodexController } from "../apps/desktop/codex-controller";
 import { Local } from "../apps/desktop/local";
 import type { Scene } from "../apps/desktop/model";
+test("一键接入优先复用 Node，缺失时实际运行独立 EXE，重复接入不重写配置", async (t) => {
+  if (process.platform !== "win32") return t.skip("Windows 独立转发器");
+  const dir = mkdtempSync(join(tmpdir(), "花伴 Hook "));
+  const originalHome = process.env.CODEX_HOME,
+    originalPath = process.env.PATH;
+  const db = new Local(":memory:");
+  const file = join(dir, "hooks.json");
+  let confirms = 0;
+  const host = {
+    notify() {},
+    hint() {},
+    async open() {},
+    async chooseProject() {
+      return undefined;
+    },
+    async confirm(path: string) {
+      assert.equal(path, file);
+      confirms++;
+      return true;
+    },
+  };
+  let controller = new CodexController(db, dir, host);
+  t.after(() => {
+    if (originalHome === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = originalHome;
+    process.env.PATH = originalPath;
+    controller.stop();
+    db.db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  process.env.CODEX_HOME = dir;
+  const connect = () => controller.run({ op: "codex", task: "connect" });
+  const remove = () => controller.run({ op: "codex", task: "remove" });
+  assert.equal(await detectRuntime(), "node");
+  await connect();
+  assert.equal(controller.state.runtime, "node");
+  assert.match(controller.state.note!, /通道正常/);
+  assert.ok(!existsSync(join(dir, "HuaPetHook.exe")));
+  const registered = statSync(file).mtimeMs;
+  await connect();
+  assert.equal(statSync(file).mtimeMs, registered);
+  assert.equal(confirms, 1);
+  process.env.PATH = join(process.env.SystemRoot!, "System32");
+  assert.equal(await detectRuntime(), "exe");
+  await connect();
+  assert.equal(controller.state.runtime, "exe");
+  assert.match(controller.state.note!, /通道正常/);
+  assert.equal(controller.state.last, undefined);
+  assert.equal(confirms, 2);
+  const helper = join(dir, "HuaPetHook.exe");
+  assert.deepEqual(readFileSync(helper), readFileSync("dist/HuaPetHook.exe"));
+  const config = JSON.parse(readFileSync(file, "utf8")).hooks;
+  assert.equal(config.UserPromptSubmit.length, 1);
+  assert.ok(!JSON.stringify(config).includes("huapet-codex-v1.cjs"));
+  const line = config.UserPromptSubmit[0].hooks[0].command;
+  assert.match(line, /HuaPetHook\.exe/);
+  const send = async (event: object) => {
+    const p = spawn(line, { shell: true, windowsHide: true, timeout: 3000 });
+    p.stdin.end(JSON.stringify(event));
+    assert.equal((await once(p, "close"))[0], 0);
+  };
+  const event = {
+    hook_event_name: "UserPromptSubmit",
+    session_id: "thr_standalone",
+    turn_id: "1",
+    prompt: "private",
+  };
+  await send({ ...event, agent_type: "child" });
+  await send({ ...event, session_id: "invalid/id" });
+  assert.equal(controller.state.last, undefined);
+  await send(event);
+  assert.equal(controller.state.tasks[0]?.status, "working");
+  await send({
+    ...event,
+    hook_event_name: "Stop",
+    last_assistant_message: "private",
+  });
+  assert.equal(controller.state.tasks[0]?.status, "reply");
+  assert.ok(!JSON.stringify(controller.state).includes("private"));
+  controller.stop();
+  controller = new CodexController(db, dir, host);
+  await controller.restore();
+  await connect();
+  assert.equal(confirms, 2);
+  assert.equal(controller.state.runtime, "exe");
+  writeFileSync(helper, "externally changed");
+  await assert.rejects(connect(), /未覆盖/);
+  await remove();
+  assert.equal(readFileSync(helper, "utf8"), "externally changed");
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).hooks, {});
+});
 test("仅主指针点击一次，抬起补判，拖回、换指针、失去捕获都不误开", () => {
   const g = new PetGesture();
   const p = {

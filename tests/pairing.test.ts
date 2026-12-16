@@ -1,4 +1,4 @@
-// 通过 React 静态渲染和内存数据库验证试穿、保存边界、接入指引与自检入口。
+// 用 React 静态渲染和内存数据库验证试穿、接入范围、运行方式和自检入口。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
@@ -69,13 +69,14 @@ test("配对页只更新本机内裤，保留昵称、横条、偏好和配对�
 });
 test("未安装时提示两个范围和审核步骤，监听后可自检，显示真实事件时间", () => {
   const run = async () => assert.fail("查看指引不应修改 Hook");
-  const render = (installed?: string) =>
+  const render = (installed?: string, runtime: "node" | "exe" = "node") =>
     renderToStaticMarkup(
       createElement(CodexSettings, {
         state: {
           enabled: !!installed,
           listening: !!installed,
           installed,
+          runtime,
           tasks: [],
           last: installed ? 1 : undefined,
         },
@@ -84,8 +85,8 @@ test("未安装时提示两个范围和审核步骤，监听后可自检，显�
     );
   const initial = render();
   for (const label of [
-    "为项目安装",
-    "为当前用户安装",
+    "仅接入指定项目",
+    "一键接入 Codex",
     "/hooks",
     "尚未收到真实事件",
   ])
@@ -94,5 +95,10 @@ test("未安装时提示两个范围和审核步骤，监听后可自检，显�
   const live = render("project/.codex/hooks.json");
   assert.match(live, /<button>本机自检/);
   assert.ok(live.includes("最近收到事件") && live.includes("移除花伴 Hook"));
-  assert.ok(!live.includes("为当前用户安装"));
+  assert.ok(
+    live.includes("复用本机 Node.js") && live.includes("重新接入并自检"),
+  );
+  assert.ok(!live.includes("仅接入指定项目"));
+  const fallback = render("project/.codex/hooks.json", "exe");
+  assert.ok(fallback.includes("HuaPetHook.exe") && !fallback.includes(".cjs"));
 });

@@ -1,7 +1,7 @@
 {
   "name": "huapet",
   "productName": "HuaPet",
-  "version": "0.3.14",
+  "version": "0.3.15",
   "private": true,
   "description": "花伴 · 双人桌宠与来访信箱",
   "author": "HuaPet",
@@ -10,6 +10,7 @@
   "type": "module",
   "scripts": {
     "check": "tsc --noEmit",
+    "pretest": "node scripts/build-hook.mjs",
     "test": "tsx --test tests/*.test.ts",
     "test:loopback": "node scripts/loopback.mjs",
     "example:pet": "tsx scripts/pet-example.ts",

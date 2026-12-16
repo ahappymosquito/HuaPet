@@ -1,4 +1,4 @@
-// 管理透明舞台、托盘、手势、本机换装、Codex 提醒与双端互动权限。
+// 管理透明舞台、托盘、手势、本机换装、Codex 接入确认与双端互动权限。
 import {
   app,
   BrowserWindow,
@@ -779,13 +779,16 @@ async function start() {
       (
         await dialog.showMessageBox(panel, {
           type: "question",
-          message: "合并安装花伴 Codex Hooks？",
+          message: "将花伴接入 Codex 并自检？",
           detail: [
             path,
             command,
-            "提交、审批、停止、中断和退出事件仅在本机处理。需要 Node.js。安装后请在 Codex 审核。",
+            command.startsWith("node ")
+              ? "使用已检测到的 Node.js。"
+              : "使用随花伴提供的独立转发器，无需安装 Node.js。",
+            "提交、审批、停止、中断和退出事件仅在本机处理。接入后请在 Codex 审核。",
           ].join("\n\n"),
-          buttons: ["取消", "安装并启用"],
+          buttons: ["取消", "确认接入"],
           cancelId: 0,
           defaultId: 0,
         })

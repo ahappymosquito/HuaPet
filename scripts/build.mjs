@@ -1,4 +1,5 @@
-// 构建桌面程序和素材。完整构建还打包中转入口并签发本地更新包。
+// 构建桌面程序、独立 Hook 与素材，完整构建同时打包中转并签发应用更新。
+import "./build-hook.mjs";
 import { readFileSync } from "node:fs";
 import { publicKey, signUpdate } from "./signing.mjs";
 const version = JSON.parse(readFileSync("package.json")).version;
@@ -27,6 +28,12 @@ await Promise.all([
     define: {
       UPDATE_KEY: JSON.stringify(publicKey),
       DESKTOP_VERSION: JSON.stringify(version),
+      // 嵌入已签名清单中的 program.cjs，兼容旧启动器的固定文件表。
+      HOOK_EXE: JSON.stringify(
+        process.platform === "win32"
+          ? readFileSync("dist/HuaPetHook.exe").toString("base64")
+          : "",
+      ),
     },
     outdir: "dist",
     platform: "node",

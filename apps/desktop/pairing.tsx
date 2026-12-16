@@ -1,4 +1,4 @@
-// 配对页的本机试穿、Hook 事件演示和实际接入步骤。演示仅驱动页内画布。
+// 配对页的本机试穿、Hook 演示、一键接入与运行方式展示。演示仅驱动页内画布。
 import React, { useEffect, useState } from "react";
 import { Check, Play, Square } from "lucide-react";
 import { builtin } from "../../packages/protocol";
@@ -134,24 +134,32 @@ export function CodexSettings({ state, run }: { state: CodexState; run: Run }) {
     run({ op: "codex", task, key });
   return (
     <section className="updating hook-settings">
-      <h2>接入 Codex Hook</h2>
+      <div className="line">
+        <h2>Codex Hook</h2>
+        <button className="primary" onClick={() => act("connect")}>
+          {state.installed ? "重新接入并自检" : "一键接入 Codex"}
+        </button>
+      </div>
       <p>只在本机接收任务状态，无需好友配对。聊天内容不会转发给花伴。</p>
       <ol>
         <li>
-          <h3>选择安装范围</h3>
+          <h3>{state.installed ? "本机接入方式" : "接入当前用户"}</h3>
           {state.installed ? (
-            <small>已登记到 {state.installed}</small>
+            <small>
+              {state.runtime === "exe"
+                ? "随包 EXE · 无需 Node.js"
+                : "复用本机 Node.js"}
+              <br />
+              已登记到 {state.installed}
+            </small>
           ) : (
             <>
               <small>
-                需 Node.js 24
-                或更高版本。选受信任的项目根目录，或让当前用户的所有项目生效。确认前请核对路径和命令。
+                一键接入适用于当前用户的所有项目。优先复用 Node.js 24
+                及以上版本，否则使用随包 EXE。确认后自动自检，不安装 Node.js。
               </small>
               <div className="line">
-                <button className="primary" onClick={() => act("project")}>
-                  为项目安装
-                </button>
-                <button onClick={() => act("user")}>为当前用户安装</button>
+                <button onClick={() => act("project")}>仅接入指定项目</button>
               </div>
             </>
           )}
@@ -170,8 +178,15 @@ export function CodexSettings({ state, run }: { state: CodexState; run: Run }) {
           <h3>在 Codex 中审核</h3>
           <small>
             打开 Codex「设置 → Hooks」，或在目标项目的 Codex CLI 输入{" "}
-            <code>/hooks</code>。核对并信任指向 <code>huapet-codex-v1.cjs</code>{" "}
-            的花伴命令。配置改变后需重新审核。
+            <code>/hooks</code>。核对并信任花伴的{" "}
+            <code>
+              {state.runtime === "exe"
+                ? "HuaPetHook.exe"
+                : state.installed
+                  ? "huapet-codex-v1.cjs"
+                  : "huapet-codex-v1.cjs 或 HuaPetHook.exe"}
+            </code>{" "}
+            命令。配置改变后需重新审核。
           </small>
         </li>
         <li>

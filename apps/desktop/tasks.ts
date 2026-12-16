@@ -1,4 +1,4 @@
-// 合并本机 Codex 任务，并为真实提醒和配对页演示提供同一套动作映射。
+// 汇总本机 Hook 运行方式与任务状态，为真实提醒和配对演示提供统一动作映射。
 import { z } from "zod";
 export const hookEvents = [
   "UserPromptSubmit",
@@ -53,6 +53,7 @@ export type Task = {
   at: number;
 };
 export type CodexState = {
+  runtime?: "node" | "exe";
   enabled: boolean;
   listening: boolean;
   installed?: string;

@@ -99,6 +99,9 @@ export class Desktop {
     this.db.set("sleeping", this.asleep);
     this.publish();
   }
+  reserve(m: Motion, now: number) {
+    this.busyUntil = Math.max(this.busyUntil, now + duration(m));
+  }
   action(m: Motion, now: number, exchange = false) {
     if (this.hidden || this.pressed || this.asleep) return false;
     this.pause(now);

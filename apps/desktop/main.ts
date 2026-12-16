@@ -24,11 +24,11 @@ import {
   type Pet,
 } from "../../packages/protocol";
 import { importFile } from "../../packages/petpack";
-import { command, tricks, type Scene, type Bridge } from "./model";
+import { command, tricks, groups, type Scene, type Bridge } from "./model";
 import { Desktop } from "./desktop";
 import { Local } from "./local";
 import { Sync } from "./sync";
-const profile = process.env.HUAPET_PROFILE;
+const profile = process.env.HUAPET_PROFILE || "Pajamas";
 if (profile && /^[a-zA-Z0-9_-]{1,32}$/.test(profile)) {
   const dir = join(app.getPath("appData"), "HuaPet-" + profile);
   mkdirSync(dir, { recursive: true });
@@ -99,9 +99,12 @@ function options(): MenuItemConstructorOptions[] {
     {
       label: "陪它玩",
       enabled: active,
-      submenu: Object.entries(tricks).map(([motion, label]) => ({
-        label,
-        click: () => doTrick(motion as keyof typeof tricks),
+      submenu: groups.map((g) => ({
+        label: g.title,
+        submenu: g.items.map((motion) => ({
+          label: tricks[motion],
+          click: () => doTrick(motion),
+        })),
       })),
     },
     {
@@ -210,7 +213,7 @@ function play(scene: Scene) {
 function createWindow(petStage: boolean) {
   const win = new BrowserWindow({
     show: false,
-    title: "花伴 · HuaPet",
+    title: "花伴 · 睡衣小窝",
     autoHideMenuBar: true,
     icon: join(__dirname, "icon.png"),
     ...(petStage
@@ -249,9 +252,22 @@ async function execute(
   const c = command.parse(raw);
   if (
     isStage &&
-    !["state", "show", "pat", "press", "menu", "drag", "drop"].includes(c.op)
+    ![
+      "ambient",
+      "state",
+      "show",
+      "pat",
+      "press",
+      "menu",
+      "drag",
+      "drop",
+    ].includes(c.op)
   )
     return { error: "不可用" };
+  if (c.op === "ambient") {
+    if (isStage) desk.reserve(c.motion, performance.now());
+    return {};
+  }
   if (c.op === "state") return { state: client.state() };
   if (
     c.op === "press" ||

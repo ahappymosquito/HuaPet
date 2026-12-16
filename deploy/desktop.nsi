@@ -1,20 +1,19 @@
 ; 为当前 Windows 用户无提权安装花伴，卸载仅移除分发文件并保留用户数据。
 Unicode true
 RequestExecutionLevel user
-Name "花伴 HuaPet"
+Name "花伴 · 睡衣小窝"
 OutFile "..\release\HuaPet-Setup-x64-${VERSION}.exe"
-InstallDir "$LOCALAPPDATA\Programs\HuaPet"
+InstallDir "$LOCALAPPDATA\Programs\HuaPet-Pajamas"
 Icon "..\dist\icon.ico"
 UninstallIcon "..\dist\icon.ico"
 VIProductVersion "${VERSION}.0"
-VIAddVersionKey "ProductName" "花伴 HuaPet"
+VIAddVersionKey "ProductName" "花伴 · 睡衣小窝"
 VIAddVersionKey "CompanyName" "HuaPet"
-VIAddVersionKey "FileDescription" "花伴 HuaPet 安装程序"
+VIAddVersionKey "FileDescription" "花伴 · 睡衣小窝 安装程序"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" "HuaPet"
-SetCompressor /SOLID lzma
-SetCompressorDictSize 32
+SetCompressor /SOLID zlib
 CRCCheck force
 ShowInstDetails nevershow
 AutoCloseWindow true
@@ -22,10 +21,10 @@ Page instfiles
 UninstPage uninstConfirm
 UninstPage instfiles
 LoadLanguageFile "${NSISDIR}\Contrib\Language files\SimpChinese.nlf"
-!define REG "Software\Microsoft\Windows\CurrentVersion\Uninstall\HuaPet"
+!define REG "Software\Microsoft\Windows\CurrentVersion\Uninstall\HuaPet-Pajamas"
 !macro ensureClosed
  SetShellVarContext current
- StrCpy $INSTDIR "$LOCALAPPDATA\Programs\HuaPet"
+ StrCpy $INSTDIR "$LOCALAPPDATA\Programs\HuaPet-Pajamas"
  IfFileExists "$INSTDIR\HuaPet.exe" 0 ready
  ClearErrors
  FileOpen $0 "$INSTDIR\HuaPet.exe" a
@@ -47,9 +46,9 @@ Section
  SetOutPath "$INSTDIR"
  File /r "..\out\HuaPet-win32-x64\*"
  WriteUninstaller "$INSTDIR\Uninstall.exe"
- CreateShortCut "$SMPROGRAMS\花伴.lnk" "$INSTDIR\HuaPet.exe"
- CreateShortCut "$DESKTOP\花伴.lnk" "$INSTDIR\HuaPet.exe"
- WriteRegStr HKCU "${REG}" "DisplayName" "花伴 HuaPet"
+ CreateShortCut "$SMPROGRAMS\花伴 · 睡衣小窝.lnk" "$INSTDIR\HuaPet.exe"
+ CreateShortCut "$DESKTOP\花伴 · 睡衣小窝.lnk" "$INSTDIR\HuaPet.exe"
+ WriteRegStr HKCU "${REG}" "DisplayName" "花伴 · 睡衣小窝"
  WriteRegStr HKCU "${REG}" "DisplayVersion" "${VERSION}"
  WriteRegStr HKCU "${REG}" "Publisher" "HuaPet"
  WriteRegStr HKCU "${REG}" "DisplayIcon" "$INSTDIR\HuaPet.exe"
@@ -61,8 +60,8 @@ Section
  done:
 SectionEnd
 Section "Uninstall"
- Delete "$DESKTOP\花伴.lnk"
- Delete "$SMPROGRAMS\花伴.lnk"
+ Delete "$DESKTOP\花伴 · 睡衣小窝.lnk"
+ Delete "$SMPROGRAMS\花伴 · 睡衣小窝.lnk"
  DeleteRegKey HKCU "${REG}"
  !include "..\out\desktop-files.nsh"
  Delete "$INSTDIR\Uninstall.exe"

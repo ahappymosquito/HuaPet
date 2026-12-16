@@ -60,6 +60,7 @@ for (const f of [
     "index.html",
     "style.css",
     "icon.png",
+    "room.png",
   ].map((f) => "resources/app/dist/" + f),
 ])
   assert.ok(items.has(f), f);

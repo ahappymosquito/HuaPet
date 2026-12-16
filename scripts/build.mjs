@@ -1,9 +1,14 @@
-// 打包两个 Electron 进程、受限桥接和中转入口，生成同源托盘图标。
+// 打包两个 Electron 进程、受限桥接和中转入口，生成睡衣主题图标与小窝背景。
 import { build } from "esbuild";
 import { mkdir, writeFile, copyFile, cp } from "node:fs/promises";
 import { createCanvas, Path2D } from "@napi-rs/canvas";
 import pngToIco from "png-to-ico";
-import { animal } from "../packages/animals.ts";
+import { tsImport } from "tsx/esm/api";
+const { drawCompanion } = await tsImport(
+  "../apps/desktop/companion.ts",
+  import.meta.url,
+);
+const { room } = await tsImport("../apps/desktop/room.ts", import.meta.url);
 await mkdir("dist", { recursive: true });
 const common = { bundle: true, minify: true, legalComments: "eof" };
 await Promise.all([
@@ -42,6 +47,9 @@ await Promise.all([
 ]);
 Object.assign(globalThis, { Path2D });
 const icon = createCanvas(256, 256);
-animal(icon.getContext("2d"), false, "wave", 1);
+drawCompanion(icon.getContext("2d"), "citrus", "wave", 0.32);
+const home = createCanvas(1440, 520);
+room(home.getContext("2d"), 1440, 520, true);
+await writeFile("dist/room.png", home.toBuffer("image/png"));
 await writeFile("dist/icon.png", icon.toBuffer("image/png"));
 await writeFile("dist/icon.ico", await pngToIco("dist/icon.png"));

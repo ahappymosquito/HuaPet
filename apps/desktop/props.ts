@@ -1,5 +1,6 @@
 // 角色局部坐标中的手持物、抛物线和彩色粒子，跟随动作时钟和左右朝向。
 import { pen, type Ink } from "../../packages/animals";
+import { activity } from "./activity";
 import type { Motion } from "./model";
 export function props(c: Ink, m: Motion, t: number, fx: string) {
   const { path, oval, group, fade } = pen(c, "#57363c");
@@ -21,6 +22,7 @@ export function props(c: Ink, m: Motion, t: number, fx: string) {
       r,
       r,
     );
+  activity(c, m, t);
   switch (m) {
     case "juggle":
       for (let i = 0; i < 3; i++) {
@@ -46,7 +48,7 @@ export function props(c: Ink, m: Motion, t: number, fx: string) {
         );
         path("M0 -5L0 40", "", 3, "#18625c");
         star(34, 9, 1.2);
-        const k = Math.cos(Math.min(1, (t % 2.4) * 2) * Math.PI);
+        const k = Math.cos(2 * Math.PI * Math.min(1, (t % 2.4) / 1.15));
         group(
           0,
           -9,

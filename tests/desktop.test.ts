@@ -156,3 +156,13 @@ test("不同大小、负原点和四角的窗口均保留实际脚底坐标", ()
         }
     }
 });
+test("日常表演期间不被自动散步打断，结束即可出发", () => {
+  const { desk, db } = fixture();
+  desk.reserve("drum", 8100);
+  desk.reserve("wave", 8200);
+  desk.tick(13699);
+  assert.equal(desk.body.phase, "still");
+  desk.tick(13701);
+  assert.equal(desk.body.phase, "walk");
+  db.db.close();
+});

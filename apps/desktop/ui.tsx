@@ -7,14 +7,12 @@ import {
   Paintbrush,
   Send,
   Users,
-  Flower2,
   PawPrint,
   Upload,
   ArrowRight,
   RefreshCw,
   Heart,
   Settings2,
-  Cloud,
   ChevronRight,
 } from "lucide-react";
 import { routines } from "./exchange";
@@ -29,6 +27,8 @@ import {
 } from "../../packages/protocol";
 import {
   tricks,
+  groups,
+  trickIcons,
   type Interaction,
   type Command,
   type Scene,
@@ -126,20 +126,26 @@ function Editor({
       ) : (
         <>
           <h2>换个模样</h2>
-          <p>选择小伙伴，或导入自己的 PNG、WebP 和 .petpack 文件。</p>
+          <p>
+            选择噜噜或噜妹，分别在自己的电脑上保存。也可以导入图片和宠物包。
+          </p>
           <div className="line choices">
-            {[builtin("fox"), builtin("bun"), ...(custom ? [custom] : [])].map(
-              (item) => (
-                <button
-                  key={item.skin}
-                  aria-pressed={item.skin === p.skin}
-                  onClick={() => set(item)}
-                >
-                  <Portrait p={item} />
-                  {item.displayName}
-                </button>
-              ),
-            )}
+            {[
+              builtin("citrus"),
+              builtin("plum"),
+              builtin("fox"),
+              builtin("bun"),
+              ...(custom ? [custom] : []),
+            ].map((item) => (
+              <button
+                key={item.skin}
+                aria-pressed={item.skin === p.skin}
+                onClick={() => set(item)}
+              >
+                <Portrait p={item} />
+                {item.displayName}
+              </button>
+            ))}
             <button
               onClick={async () => {
                 const { imported } = await run({ op: "import" });
@@ -478,6 +484,7 @@ function App() {
   const [s, set] = useState<Snapshot>(),
     [scene, play] = useState<Scene>(),
     [tab, go] = useState(0),
+    [groupIndex, pickGroup] = useState(0),
     [note, tell] = useState(""),
     [busy, lock] = useState(false);
   const [demo, preview] = useState<{
@@ -535,7 +542,7 @@ function App() {
     <div className="shell">
       <aside>
         <header>
-          <Flower2 size={28} />
+          <img src="./icon.png" width="36" alt="" />
           花伴
         </header>
         <nav>
@@ -598,10 +605,6 @@ function App() {
           {tab === 0 && (
             <>
               <section className="meadow">
-                <Cloud className="cloud a" />
-                <Cloud className="cloud b" />
-                <div className="hill" />
-                <div className="hill near" />
                 <div className="greeting">
                   <h1>{s.pet.displayName}</h1>
                   <p>
@@ -618,7 +621,6 @@ function App() {
                   </button>
                 </div>
                 <Stage state={s} scene={scene} />
-                <span className="daisy">✿　✧　 ✿</span>
               </section>
               <div className="row title">
                 <h2>陪它玩一会儿</h2>
@@ -627,40 +629,31 @@ function App() {
                   <ChevronRight />
                 </button>
               </div>
+              <div
+                className="line play-groups"
+                role="group"
+                aria-label="动作分类"
+              >
+                {groups.map((g, i) => (
+                  <button
+                    key={g.title}
+                    aria-pressed={groupIndex === i}
+                    onClick={() => pickGroup(i)}
+                  >
+                    {g.title}
+                  </button>
+                ))}
+                <small>共 {Object.keys(tricks).length} 个动作</small>
+              </div>
               <div className="grid">
-                {entries(tricks).map(([motion, label], i) => (
+                {groups[groupIndex].items.map((motion) => (
                   <button
                     key={motion}
                     disabled={s.prefs.reduced}
                     onClick={() => run({ op: "do", motion })}
                   >
-                    <span>
-                      {
-                        [
-                          "👋",
-                          "🎈",
-                          "🎶",
-                          "🌀",
-                          "🌼",
-                          "🌱",
-                          "🌙",
-                          "🐾",
-                          "🍃",
-                          "☀️",
-                          "🪁",
-                          "🧡",
-                          "🤹",
-                          "📖",
-                          "⌨️",
-                          "🫧",
-                          "🪁",
-                          "🍪",
-                          "🎧",
-                          "🪄",
-                        ][i]
-                      }
-                    </span>
-                    {label}
+                    <span aria-hidden="true">{trickIcons[motion]}</span>
+                    {tricks[motion]}
                   </button>
                 ))}
               </div>
@@ -680,8 +673,6 @@ function App() {
           {tab === 2 && (
             <>
               <section className="meadow exchange">
-                <div className="hill" />
-                <div className="hill near" />
                 <div className="greeting">
                   <h2>
                     {names[demo.motion]} ·{" "}
@@ -839,8 +830,6 @@ function App() {
                 scene?.exchange &&
                 scene.letterId === visibleMail.id && (
                   <section className="meadow mailbox">
-                    <div className="hill" />
-                    <div className="hill near" />
                     <div className="greeting">
                       <h2>
                         {scene.exchange === "in" ? "收到" : "送出"} ·{" "}

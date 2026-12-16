@@ -1,13 +1,13 @@
 // 桌面舞台及预览共用连续绘制循环，拖动时保持捕获，其余时间只接收实心像素点击。
 import React, { useEffect, useRef } from "react";
-import { animal } from "../../packages/animals";
+import { drawCompanion } from "./companion";
 import type { Pet } from "../../packages/protocol";
-import type { Snapshot, Scene, Motion } from "./model";
+import type { Snapshot, Scene } from "./model";
 import type { BodyFrame } from "./physics";
 import { paint } from "./paint";
 import { stepFor } from "./exchange";
-import { timeline } from "./runtime";
-import { chooseIdle, hintFor } from "./behavior";
+import { timeline, duration } from "./runtime";
+import { idleDeck, hintFor } from "./behavior";
 export function Portrait({ p }: { p: Pet }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const track = p.tracks?.idle;
@@ -16,7 +16,7 @@ export function Portrait({ p }: { p: Pet }) {
       ctx = canvas.getContext("2d")!;
     if (!track) {
       canvas.width = canvas.height = 256;
-      animal(ctx, p.skin === "bun", "rest", 0);
+      drawCompanion(ctx, p.skin, "rest", 0);
       return;
     }
     const img = new Image();
@@ -66,10 +66,10 @@ export function Stage({
     };
     let current: Scene | undefined,
       previous: Scene | undefined,
-      priorMotion: Motion = "idle";
+      chooseIdle = idleDeck();
     const init = performance.now();
     let started = init,
-      next = init + 12000,
+      next = init + 2700,
       last = -1000,
       raf = 0,
       look = 0,
@@ -104,7 +104,11 @@ export function Stage({
     function begin(s: Scene, now: number) {
       current = s;
       started = now;
-      next = now + 12500 + Math.random() * 14500;
+      next =
+        now +
+        (s.exchange ? 4200 : duration(s.motion)) +
+        4200 +
+        Math.random() * 5400;
       hint = s.exchange ? stepFor(s, 0).hint : hintFor(s.motion);
       until = now + (s.exchange ? 3150 : 1650);
       last = -1000;
@@ -128,7 +132,7 @@ export function Stage({
           }
           if (frame.phase !== "still" || frame.asleep) {
             current = undefined;
-            next = performance.now() + 12000;
+            next = performance.now() + 2900;
           }
           if (frame.phase !== body.phase) last = -1000;
           body = frame;
@@ -154,8 +158,8 @@ export function Stage({
         current = undefined;
       }
       const slow = prefs.reduced && !active;
-      if (now - last < (slow ? 180 : active || motion !== "idle" ? 14 : 30))
-        return;
+      const delta = now - last;
+      if (slow && delta < 180) return;
       last = now;
       const width = canvas.clientWidth;
       if (!width || document.hidden) return;
@@ -168,8 +172,9 @@ export function Stage({
         now >= next &&
         !prefs.reduced
       ) {
-        priorMotion = chooseIdle(priorMotion);
-        begin({ motion: priorMotion }, now);
+        const motion = chooseIdle();
+        begin({ motion }, now);
+        if (stage) void window.pet.run({ op: "ambient", motion });
       }
       const pixels = Math.round(width * devicePixelRatio);
       if (canvas.width !== pixels) canvas.width = canvas.height = pixels;
@@ -179,7 +184,7 @@ export function Stage({
       const x = pointer.current.x;
       const focus =
         x < 0 ? 0 : Math.min(1, Math.max(-1, ((x - body.foot.x) / size) * 2.5));
-      look += (focus - look) * 0.16;
+      look += (focus - look) * (1 - Math.exp(-Math.min(delta, 64) / 92));
       const ms = now - started;
       let bubble = now < until ? hint : "";
       if (current?.exchange === "in" && ms < 800) bubble = "";

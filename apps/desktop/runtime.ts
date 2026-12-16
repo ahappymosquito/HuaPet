@@ -4,6 +4,22 @@ import { exchangeDuration, stepFor } from "./exchange";
 import type { Pose } from "../../packages/animals";
 export function duration(m: Motion) {
   return [
+    "drum",
+    "guitar",
+    "camera",
+    "paint",
+    "windmill",
+    "butterfly",
+    "fishing",
+    "basket",
+    "rope",
+    "skate",
+    "bath",
+    "quilt",
+    "noodle",
+    "melon",
+    "milk",
+    "corn",
     "read",
     "code",
     "juggle",
@@ -55,6 +71,90 @@ export function movement(m: Motion, ms: number) {
       pose = "stretch";
       sy = 1 - 0.17 * Math.max(0, 1 - t);
       effect = "✦";
+      break;
+
+    case "drum":
+      pose = "type";
+      angle = 0.05 * Math.sin(a * 2);
+      sy = 1 - 0.045 * hop;
+      effect = "♫";
+      break;
+    case "guitar":
+      pose = "play";
+      angle = 0.105 * Math.sin(a * 0.75);
+      x = 0.025 * s;
+      effect = "♫";
+      break;
+    case "camera":
+      pose = "read";
+      angle = 0.04 * Math.sin(a * 0.38);
+      break;
+    case "paint":
+      pose = "wave";
+      angle = -0.085 * Math.cos(a * 0.25);
+      break;
+    case "windmill":
+      pose = "listen";
+      angle = 0.03 * s;
+      break;
+    case "butterfly":
+      pose = "wave";
+      x = 0.14 * Math.sin(a / 2.8);
+      angle = 0.08 * Math.sin(a / 2.8);
+      y = -0.13 * Math.pow(Math.max(0, Math.sin(a / 2.8 - 2.8)), 3);
+      break;
+    case "fishing": {
+      const u = t % 2.8;
+      pose = "read";
+      angle =
+        0.035 * s -
+        0.115 * Math.sin(Math.PI * Math.max(0, (u - 1.5) / 1.3)) ** 2;
+      break;
+    }
+    case "basket":
+      pose = "play";
+      sy = 1 - 0.07 * (1 - c) * 0.5;
+      angle = 0.045 * s;
+      break;
+    case "rope": {
+      const k = (t * 1.42) % 1;
+      y = -0.215 * Math.max(0, 1 - ((k - 0.5) / 0.39) ** 2);
+      sy = 1 - 0.12 * Math.max(0, 1 + y * 22);
+      pose = "stretch";
+      break;
+    }
+    case "skate":
+      pose = "stretch";
+      x = 0.26 * Math.sin(a * 0.39);
+      y = -0.058 - 0.055 * Math.pow(hop, 5);
+      angle = -0.056 * Math.cos(a * 0.39);
+      break;
+    case "bath":
+      pose = "blink";
+      sy = 0.96 + 0.025 * Math.cos(a * 0.4);
+      angle = 0.034 * Math.sin(a * 0.4);
+      break;
+    case "quilt":
+      pose = "sleep";
+      sy = 0.89 + 0.022 * Math.cos(a * 0.46);
+      effect = "z";
+      break;
+    case "noodle":
+      pose = "eat";
+      sy = 1 - 0.046 * Math.sin(a * 0.65);
+      break;
+    case "melon":
+      pose = "eat";
+      sy = 1 - 0.04 * hop;
+      angle = 0.045 * Math.sin(a * 0.5);
+      break;
+    case "milk":
+      pose = "eat";
+      angle = 0.046 * Math.sin(a / 2.4);
+      break;
+    case "corn":
+      pose = "read";
+      sy = 1 - 0.04 * Math.sin(a / 1.4);
       break;
     case "juggle":
       pose = "play";
@@ -123,7 +223,7 @@ export function movement(m: Motion, ms: number) {
       effect = "✦";
       break;
     case "spin":
-      sx = Math.sign(Math.cos(a) || 1) * (0.32 + 0.68 * Math.abs(Math.cos(a)));
+      sx = 0.54 + 0.46 * c * c;
       pose = "happy";
       y = -0.1 * hop;
       effect = "✧";
@@ -187,7 +287,7 @@ export function movement(m: Motion, ms: number) {
       x = 0.2 * s;
       angle = 0.25 * s;
       sy = 0.85 + 0.15 * c;
-      pose = s > 0 ? "wave" : "blink";
+      pose = "wave";
       break;
     case "nap":
     case "sleep":

@@ -1,13 +1,13 @@
-/* 设置窗的窗边草地、表单与信箱布局；桌面舞台保留透明背景。 */
+/* 睡衣小窝的暖色卧室、表单与信箱布局；桌面舞台保留透明背景。 */
 :root {
-  --sky: oklch(65% 0.1 230);
-  --primary: oklch(46% 0.105 230);
-  --ink: oklch(25% 0.035 232);
-  --muted: oklch(46% 0.035 232);
-  --line: oklch(90% 0.02 230);
-  --tint: oklch(94% 0.03 230);
-  --paper: oklch(100% 0 0);
-  --red: oklch(50% 0.17 14);
+  --sky: #db9161;
+  --primary: #974124;
+  --ink: #482913;
+  --muted: #785238;
+  --line: #efdfd0;
+  --tint: #fff0e0;
+  --paper: #fffdfa;
+  --red: #b42f47;
   font:
     14px/1.6 "Segoe UI",
     "Microsoft YaHei UI",
@@ -78,7 +78,7 @@ button.primary {
   padding: 10px 20px;
 }
 button.primary:hover {
-  background: oklch(39% 0.1 230);
+  background: #773318;
 }
 button.danger,
 .new {
@@ -132,7 +132,7 @@ aside {
   display: flex;
   flex-direction: column;
   padding: 24px 15px 18px;
-  background: oklch(98% 0.009 230);
+  background: #fff9ef;
   border-right: 1px solid var(--line);
 }
 header {
@@ -243,7 +243,7 @@ small {
   isolation: isolate;
   border-radius: 22px;
   overflow: hidden;
-  background: oklch(93% 0.046 222);
+  background: #ffead1 url("./room.png") center / 100% 100% no-repeat;
   height: 246px;
 }
 .greeting {
@@ -261,47 +261,6 @@ small {
 .greeting p {
   margin: 10px 0 22px;
 }
-.hill {
-  background: oklch(84% 0.084 155);
-  position: absolute;
-  bottom: -35%;
-  right: -25%;
-  width: 120%;
-  height: 65%;
-  border-radius: 50% 50% 0 0;
-  transform: rotate(-7deg);
-}
-.near {
-  background: oklch(89% 0.09 133);
-  transform: rotate(7deg);
-  bottom: -43%;
-  right: 1%;
-}
-.cloud {
-  width: 88px;
-  height: 88px;
-  fill: white;
-  stroke: none;
-  position: absolute;
-  opacity: 0.8;
-}
-.cloud.a {
-  right: 2%;
-  top: 12%;
-}
-.cloud.b {
-  right: 34%;
-  top: 2%;
-  width: 55px;
-}
-.daisy {
-  position: absolute;
-  bottom: 5%;
-  right: 5%;
-  color: white;
-  font-size: 21px;
-  pointer-events: none;
-}
 .stage {
   display: block;
   width: 100vw;
@@ -314,8 +273,27 @@ small {
   width: 280px;
   height: 280px;
   right: 2%;
-  bottom: 0;
+  bottom: -25px;
   cursor: pointer;
+}
+.choices {
+  flex-wrap: wrap;
+}
+.play-groups {
+  margin-bottom: 12px;
+  gap: 6px;
+}
+.play-groups button {
+  padding: 6px 16px;
+  background: var(--paper);
+  color: var(--muted);
+}
+.play-groups button[aria-pressed="true"] {
+  background: var(--primary);
+  color: white;
+}
+.play-groups small {
+  margin-left: auto;
 }
 .grid {
   display: grid;

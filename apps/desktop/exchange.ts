@@ -78,7 +78,12 @@ export function stepFor(
 ) {
   const beats = routines[scene.motion][scene.exchange];
   const i = ms < 850 ? 0 : ms < 2640 ? 1 : 2;
-  return { motion: beats[i], time: ms - [0, 850, 2640][i], hint: beats[3] };
+  return {
+    motion: beats[i],
+    time: ms - [0, 850, 2640][i],
+    length: [850, 1790, exchangeDuration - 2640][i],
+    hint: beats[3],
+  };
 }
 const bounded = (n: number) => Math.max(0, Math.min(1, n));
 const ease = (n: number) => bounded(n) ** 2 * (3 - 2 * bounded(n));

@@ -57,21 +57,28 @@ export const tracks = z
     wave: track.optional(),
   })
   .strict();
+export const companions = {
+  fox: "橘子",
+  bun: "雪团",
+  citrus: "噜噜",
+  plum: "噜妹",
+} as const;
+export const skin = z.enum(["fox", "bun", "citrus", "plum", "custom"]);
 export const pet = z
   .object({
     schemaVersion: z.literal(1),
     displayName: petName,
     anchor,
-    skin: z.enum(["fox", "bun", "custom"]),
+    skin,
     tracks: tracks.optional(),
   })
   .strict()
   .refine((p) => (p.skin === "custom" ? !!p.tracks : !p.tracks));
 export type Pet = z.infer<typeof pet>;
-export const builtin = (skin: "fox" | "bun"): Pet => ({
+export const builtin = (skin: keyof typeof companions): Pet => ({
   schemaVersion: 1,
   skin,
-  displayName: skin === "fox" ? "橘子" : "雪团",
+  displayName: companions[skin],
   anchor: { x: 0.5, y: 0.92 },
 });
 // 门牌仅公开收件人选择的最短间隔。0 只允许手动来信。

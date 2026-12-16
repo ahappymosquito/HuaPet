@@ -48,7 +48,7 @@ export class Local {
     }
   }
   get pet() {
-    return this.get<Pet>("pet", builtin("fox"));
+    return this.get<Pet>("pet", builtin("citrus"));
   }
   get door() {
     return this.get<Door | null>("door", null);

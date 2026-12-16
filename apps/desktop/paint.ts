@@ -1,10 +1,12 @@
 // 桌面和离屏验收使用同一条绘制路径。角色、锚点、信物和气泡均使用逻辑像素。
-import { animal, pen, type Ink } from "../../packages/animals";
+import { drawCompanion } from "./companion";
+import { pen, type Ink } from "../../packages/animals";
 import type { Pet } from "../../packages/protocol";
 import { movement, timeline, duration } from "./runtime";
 import type { Motion, Scene } from "./model";
 import type { BodyFrame, Point } from "./physics";
 import { drawParcel, stepFor } from "./exchange";
+import { rope } from "./activity";
 import { props } from "./props";
 const unit = (v: number) => Math.min(1, Math.max(0, v));
 const smooth = (v: number) => unit(v) ** 2 * (3 - 2 * unit(v));
@@ -33,19 +35,21 @@ export function drawActor(
   size: number,
   world: View,
   dir: number,
-  exchanging = false,
+  beatLength = 0,
 ) {
   const { body, load, reduced } = world;
   const m = reduced ? "idle" : action;
   const ms = reduced ? 0 : time;
   const f = movement(m, ms);
+  const exchanging = beatLength > 0;
+  const local = p.skin === "citrus" || p.skin === "plum";
   const walking = m === "walk";
   const physical = !exchanging && ["air", "held", "walk", "land"].includes(m);
   const resting = m === "idle" || (m === "sleep" && body.asleep);
   const weight =
-    physical || resting || exchanging
+    physical || resting
       ? 1
-      : smooth(ms / 145) * smooth((duration(m) - ms) / 195);
+      : smooth(ms / 190) * smooth(((beatLength || duration(m)) - ms) / 230);
   const phase = walking
     ? body.stride * 9.7
     : ms *
@@ -56,12 +60,13 @@ export function drawActor(
           ? 16
           : m === "zoom"
             ? 12
-            : 6.28);
-  const pose = reduced
-    ? "rest"
-    : weight < 0.06 && !exchanging
+            : Math.PI * 2);
+  const pose =
+    reduced || (local && m === "idle")
       ? "rest"
-      : f.pose;
+      : weight < 0.06 && !local
+        ? "rest"
+        : f.pose;
   const x = at.x + size * f.x * weight;
   const y =
     at.y +
@@ -81,10 +86,20 @@ export function drawActor(
   c.scale(
     h *
       dir *
-      (m === "zoom" ? f.mirror : 1) *
+      (m === "zoom" && !local ? f.mirror : 1) *
       (1 + (f.sx - 1) * weight + squash * 0.76),
-    h * (1 + (f.sy - 1) * weight - squash),
+    h *
+      (1 +
+        (local && resting && m === "idle" ? 0 : (f.sy - 1) * weight) -
+        squash),
   );
+  if (m === "rope") {
+    c.save();
+    c.translate(-128, -236);
+    c.globalAlpha *= weight;
+    rope(c, ms / 1000, true);
+    c.restore();
+  }
   const key =
     pose === "run"
       ? "walk"
@@ -128,20 +143,24 @@ export function drawActor(
   } else if (p.skin !== "custom") {
     c.save();
     c.translate(-128, -236);
-    animal(
+    drawCompanion(
       c,
-      p.skin === "bun",
+      p.skin,
       pose,
       phase,
       reduced ? 0 : world.look * dir,
       weight,
+      m,
+      reduced ? 0 : world.clock * 0.001,
+      ms * 0.001,
     );
     c.restore();
   }
   c.translate(-128, -236);
   c.globalAlpha *= weight;
-  if (!exchanging || !["tea", "munch", "bell", "rain"].includes(m) || ms > 1130)
-    props(c, m, ms / 1000, f.effect);
+  if (exchanging && ["tea", "munch", "bell", "rain"].includes(m))
+    c.globalAlpha *= smooth((ms - 1010) / 240);
+  props(c, m, ms / 1000, f.effect);
   c.restore();
 }
 export function paint(c: Ink, v: View) {
@@ -171,7 +190,7 @@ export function paint(c: Ink, v: View) {
     // 本机选择来信方向，送出朝另一侧；不接收对方的坐标或贴图。
     const dir = out ? v.side : -v.side;
     const beat = stepFor(scene, ms);
-    drawActor(c, pet, beat.motion, beat.time, foot, size, v, dir, true);
+    drawActor(c, pet, beat.motion, beat.time, foot, size, v, dir, beat.length);
     drawParcel(c, scene.motion, out, ms, foot, size, dir, width);
   } else {
     drawActor(

@@ -21,6 +21,7 @@ export type Pose =
   | "listen";
 export type Ink = CanvasRenderingContext2D;
 type Paint = string | CanvasGradient;
+const outlines = new Map<string, Path2D>();
 export function pen(c: Ink, outline = "#633731") {
   function paint(fill: Paint, weight: number, line: string) {
     if (fill) {
@@ -34,7 +35,12 @@ export function pen(c: Ink, outline = "#633731") {
     }
   }
   const path = (d: string, fill: Paint, w = 4, line = outline) => {
-    const p = new Path2D(d);
+    let p = outlines.get(d);
+    if (!p) {
+      p = new Path2D(d);
+      if (outlines.size >= 256) outlines.delete(outlines.keys().next().value!);
+      outlines.set(d, p);
+    }
     if (fill) {
       c.fillStyle = fill;
       c.fill(p);

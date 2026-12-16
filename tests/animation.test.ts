@@ -7,7 +7,8 @@ import { ZipFile } from "yazl";
 import { animal, type Pose } from "../packages/animals";
 import { builtin, wishes, responses, maxFile } from "../packages/protocol";
 import { importFile } from "../packages/petpack";
-import { tricks, type Motion } from "../apps/desktop/model";
+import { idleDeck } from "../apps/desktop/behavior";
+import { groups, trickIcons, tricks, type Motion } from "../apps/desktop/model";
 import { movement, timeline, clampPosition } from "../apps/desktop/runtime";
 
 Object.assign(globalThis, { Path2D });
@@ -21,13 +22,13 @@ function sprite(bunny: boolean, pose: Pose, n: number) {
   );
   return canvas.toBuffer("image/png");
 }
-test("36 个自主动作、心意和回礼，19 种姿势各采样两只宠物的 8 个关键帧", async () => {
+test("52 个自主动作、心意和回礼，19 种姿势各采样两只宠物的 8 个关键帧", async () => {
   const motions = Object.keys({
     ...tricks,
     ...wishes,
     ...responses,
   }) as Motion[];
-  assert.equal(motions.length, 36);
+  assert.equal(motions.length, 52);
   const poses = new Set<Pose>([
     "rest",
     "blink",
@@ -120,4 +121,18 @@ test("宠物包规范、单图重编码、拒绝越界和无效格式", async ()
   );
   await assert.rejects(() => importFile(Buffer.from("<svg/>"), false));
   await assert.rejects(() => importFile(Buffer.alloc(maxFile + 1), true));
+});
+test("动作列表与图标齐全，35 个待机动作不重复且跨轮不连放", () => {
+  const items = groups.flatMap((g) => [...g.items]).sort();
+  assert.deepEqual(items, Object.keys(tricks).sort());
+  assert.deepEqual(items, Object.keys(trickIcons).sort());
+  const choose = idleDeck(() => 0.38);
+  let last: string | undefined;
+  for (let k = 0; k < 5; k++) {
+    const deck = Array.from({ length: 35 }, choose);
+    assert.equal(new Set(deck).size, 35);
+    assert.ok(!deck.includes("zoom"));
+    assert.notEqual(deck[0], last);
+    last = deck.at(-1);
+  }
 });

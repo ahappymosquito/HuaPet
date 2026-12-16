@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { strict as assert } from "node:assert";
 import { createCanvas, Path2D, loadImage } from "@napi-rs/canvas";
 import { createHash } from "node:crypto";
+import { duration } from "../apps/desktop/runtime";
 import { paint } from "../apps/desktop/paint";
 import { builtin, wishes, responses } from "../packages/protocol";
 import { tricks, type Motion } from "../apps/desktop/model";
@@ -41,17 +42,18 @@ function render(scale = 1) {
   };
   return { view, frame };
 }
-test("36 个动作分别在 30fps 时间线上输出动态画面，无空白帧或四边裁切", () => {
+test("52 个动作分别在 60fps 时间线上输出动态画面，无空白帧或四边裁切", () => {
   const { view, frame } = render();
   for (const motion of Object.keys({
     ...tricks,
     ...wishes,
     ...responses,
   }) as Motion[]) {
+    view.pet = builtin("citrus");
     view.scene = { motion };
     const samples = new Set();
-    for (let f = 0; f < 30; f++) {
-      const pixels = frame(250 + (1000 * f) / 30);
+    for (let f = 0; f < 60; f++) {
+      const pixels = frame(250 + (1000 * f) / 60);
       samples.add(createHash("sha1").update(pixels).digest("hex"));
       let count = 0;
       for (let i = 3; i < pixels.length; i += 4) if (pixels[i] > 100) count++;
@@ -60,12 +62,13 @@ test("36 个动作分别在 30fps 时间线上输出动态画面，无空白帧�
         for (const p of [i, i + 319 * 320, i * 320, i * 320 + 319])
           assert.ok(pixels[4 * p + 3] < 50, motion + " 超出边界");
     }
-    assert.ok(samples.size >= 24, motion + " 动态帧过少");
+    assert.ok(samples.size >= 48, motion + " 动态帧过少");
   }
 });
 test("每端始终只绘制本机角色，16 组双向互动均有独立画面且低动态静止", () => {
   for (const d of [1, 1.25, 1.5]) {
     const { view, frame } = render(d);
+    view.pet = builtin("plum");
     const interactions = { ...wishes, ...responses };
     for (const motion of Object.keys(
       interactions,
@@ -135,4 +138,44 @@ test("自定义双帧横向轨道根据帧率换帧，保持原始透明区", as
   assert.equal(frame(100)[i], 255);
   assert.equal(frame(600)[i + 2], 255);
   assert.equal(frame(100)[3], 0);
+});
+test("睡衣搭档的 16 组双向互动，准备、传递、回应、待机在分段处无跳变", () => {
+  const { view, frame } = render();
+  const motions = { ...wishes, ...responses };
+  for (const skin of ["citrus", "plum"] as const) {
+    view.pet = builtin(skin);
+    for (const motion of Object.keys(motions) as (keyof typeof motions)[]) {
+      for (const exchange of ["out", "in"] as const) {
+        view.side = exchange === "in" ? -1 : 1;
+        view.scene = { motion, exchange };
+        for (const ms of [850, 2640, 4200]) {
+          const before = Buffer.from(frame(ms - 1)),
+            after = frame(ms);
+          let delta = 0;
+          for (let i = 0; i < before.length; i++)
+            delta += Math.abs(before[i] - after[i]);
+          assert.ok(
+            delta < 80000,
+            [skin, motion, exchange, ms, delta].join(" "),
+          );
+        }
+      }
+    }
+  }
+});
+test("两只角色的 36 个日常动作都平滑退回待机", () => {
+  const { view, frame } = render();
+  for (const skin of ["citrus", "plum"] as const) {
+    view.pet = builtin(skin);
+    for (const motion of Object.keys(tricks) as (keyof typeof tricks)[]) {
+      view.scene = { motion };
+      const ms = duration(motion),
+        before = Buffer.from(frame(ms - 1)),
+        after = frame(ms);
+      let delta = 0;
+      for (let i = 0; i < before.length; i++)
+        delta += Math.abs(before[i] - after[i]);
+      assert.ok(delta < 80000, [skin, motion, ms, delta].join(" "));
+    }
+  }
 });

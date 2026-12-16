@@ -1,8 +1,8 @@
-; 为当前 Windows 用户无提权安装花伴，卸载仅移除分发文件并保留用户数据。
+; 按版本生成当前用户安装包，卸载仅移除分发文件并保留用户数据。
 Unicode true
 RequestExecutionLevel user
 Name "花伴 · 睡衣小窝"
-OutFile "..\release\HuaPet-Setup-x64-${VERSION}.exe"
+OutFile "..\release\版本存档\${VERSION}\HuaPet-Setup-x64-${VERSION}.exe"
 InstallDir "$LOCALAPPDATA\Programs\HuaPet-Pajamas"
 Icon "..\dist\icon.ico"
 UninstallIcon "..\dist\icon.ico"

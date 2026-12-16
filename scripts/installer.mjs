@@ -1,4 +1,4 @@
-// 从便携包同一目录编译 NSIS，生成精确卸载清单并校验 PE 和归档内容。
+// 编译 NSIS 安装程序，生成精确卸载清单，校验内容并按版本归档。
 import { execFileSync } from "node:child_process";
 import { join, relative, resolve } from "node:path";
 import {
@@ -42,7 +42,8 @@ function list(folder) {
   }
 }
 list(dir);
-mkdirSync("release", { recursive: true });
+const archive = join("release", "版本存档", version);
+mkdirSync(archive, { recursive: true });
 writeFileSync("out/desktop-files.nsh", "\uFEFF" + lines.join("\r\n"));
 execFileSync(
   nsis,
@@ -56,7 +57,7 @@ execFileSync(
   { stdio: "inherit" },
 );
 const name = "HuaPet-Setup-x64-" + version + ".exe",
-  file = join("release", name);
+  file = join(archive, name);
 const hash = (path) =>
   createHash("sha256").update(readFileSync(path)).digest("hex");
 assert.equal(readFileSync(file).toString("ascii", 0, 2), "MZ");

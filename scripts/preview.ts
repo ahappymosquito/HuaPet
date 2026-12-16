@@ -1,4 +1,4 @@
-// 本地定制预览。两块独立画布分别展示噜噜和噜妹的日常动作、寄信与回礼。
+// 用两块独立画布生成噜噜和噜妹的动作、寄信与回礼预览，存入预览目录。
 import { createCanvas, Path2D } from "@napi-rs/canvas";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -14,8 +14,8 @@ import { costume } from "../scripts/costume";
 Object.assign(globalThis, { Path2D });
 dress((await costume()) as unknown as CanvasImageSource);
 const version = JSON.parse(readFileSync("package.json", "utf8")).version;
-mkdirSync("release", { recursive: true });
-const name = "release/HuaPet-" + version + "-motion";
+mkdirSync("release/资料/预览", { recursive: true });
+const name = "release/资料/预览/HuaPet-" + version + "-motion";
 const W = 1080,
   H = 620,
   rate = 60;

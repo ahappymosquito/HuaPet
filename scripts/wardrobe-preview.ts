@@ -1,4 +1,4 @@
-// 在柔光背景中逐帧调用桌面绘制器输出性格试装、Codex 动作与两只宠物的同屏预览。
+// 调用桌面绘制器，将试装、Codex 动作与两只宠物的同屏短片写入预览目录。
 import { createCanvas, Path2D } from "@napi-rs/canvas";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -175,8 +175,9 @@ function frame(i: number) {
   label(a, 357, 667, 25, true);
   label(b, 923, 667, 25, true);
 }
-mkdirSync("release", { recursive: true });
-const target = "release/HuaPet-" + version + (all ? "-actions" : "-wardrobe");
+mkdirSync("release/资料/预览", { recursive: true });
+const target =
+  "release/资料/预览/HuaPet-" + version + (all ? "-actions" : "-wardrobe");
 const name =
   existsSync(target + ".mp4") || existsSync(target + ".png")
     ? target + "-" + Date.now()

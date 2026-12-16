@@ -1,6 +1,15 @@
-// 校验便携分发包、独立 Hook、原生模块、版本和归档完整性，复制到原项目 release。
+// 校验便携包和独立 Hook，按版本存档并在首次打包时准备本地启动目录。
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { tsImport } from "tsx/esm/api";
+import { publicKey } from "./signing.mjs";
 import { join } from "node:path";
 import { createRequire } from "node:module";
 import { strict as assert } from "node:assert";
@@ -84,8 +93,18 @@ assert.ok(
   ),
 );
 assert.equal(JSON.parse(readFileSync(root + "/package.json")).version, version);
-mkdirSync("release", { recursive: true });
+const archive = join("release", "版本存档", version);
+mkdirSync(archive, { recursive: true });
 const hash = createHash("sha256").update(readFileSync(path)).digest("hex");
-copyFileSync(path, join("release", name));
-writeFileSync(join("release", name + ".sha256"), hash + "  " + name + "\n");
+copyFileSync(path, join(archive, name));
+writeFileSync(join(archive, name + ".sha256"), hash + "  " + name + "\n");
+if (!existsSync("release/app")) {
+  cpSync("out/HuaPet-win32-x64", "release/app", {
+    recursive: true,
+    force: false,
+    errorOnExist: true,
+  });
+  const { refreshPortable } = await tsImport("./portable.ts", import.meta.url);
+  refreshPortable("release", publicKey);
+}
 console.log(items.size, "entries verified", name, hash);

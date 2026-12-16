@@ -1,11 +1,11 @@
-# 从宿主机经两条已授权 PowerShell 会话部署离线测试包、启动同步验收并取回两端结果。
+﻿# 经已授权 PowerShell 会话部署离线测试包并将验收结果保存到双机测试目录。
 [CmdletBinding()]
 param(
  [Parameter(Mandatory)][System.Management.Automation.Runspaces.PSSession]$SessionA,
  [Parameter(Mandatory)][System.Management.Automation.Runspaces.PSSession]$SessionB
 )
 $ErrorActionPreference = 'Stop'
-$release = Join-Path (Split-Path -Parent $PSScriptRoot) 'release'
+$release = Join-Path (Split-Path -Parent $PSScriptRoot) 'release\资料\双机测试'
 $zip = Join-Path $release 'HuaPet-VM-Check.zip'
 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash
 if ($hash -ne ((Get-Content -LiteralPath "$zip.sha256") -split ' ')[0]) { throw 'VM package checksum mismatch' }

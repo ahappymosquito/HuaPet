@@ -1,6 +1,6 @@
-// 复用真实物理积分、动作衔接和角色绘制，以固定鼠标轨迹输出可回放的 60 fps 验收片。
+// 复用真实物理积分和角色绘制，以固定鼠标轨迹输出 60 fps 桌面预览。
 import { createCanvas, Path2D } from "@napi-rs/canvas";
-import { writeFileSync, readFileSync } from "node:fs";
+import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { costume } from "./costume";
@@ -13,7 +13,8 @@ import type { Scene } from "../apps/desktop/model";
 Object.assign(globalThis, { Path2D });
 dress((await costume()) as unknown as CanvasImageSource);
 const version = JSON.parse(readFileSync("package.json", "utf8")).version;
-const file = "release/HuaPet-" + version + "-desktop";
+mkdirSync("release/资料/预览", { recursive: true });
+const file = "release/资料/预览/HuaPet-" + version + "-desktop";
 const width = 1080,
   height = 600,
   size = 268,

@@ -23,7 +23,7 @@ npm test
 npm run make
 npm run verify
 npm run preview
-ffprobe -v error -show_entries stream=nb_frames,width,height,duration,avg_frame_rate -of compact release/HuaPet-0.2.1-motion.mp4
+ffprobe -v error -show_entries stream=nb_frames,width,height,duration,avg_frame_rate -of compact release/资料/预览/HuaPet-0.2.1-motion.mp4
 ```
 
 本次 TypeScript 检查通过，15 项自动化测试通过。预览为 960 × 540、30 fps、24 秒、720 帧，已通过全片解码。开头演示自由行走与甩出回弹，随后是吹泡泡、读绘本和抛彩球，最后 8 秒演示双宠串门。测试输入由脚本提供，场景按时间切换，背景只用于预览。

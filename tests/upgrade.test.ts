@@ -1,10 +1,16 @@
-// 离线验证更新包、启动前重验以及动作中断时的舞台位移衔接。
+// 离线验证固定便携入口、更新包、启动前重验以及动作中断时的舞台位移衔接。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { join, dirname } from "node:path";
-import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  writeFileSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import {
   channel,
@@ -17,6 +23,7 @@ import {
   fetchPackage,
 } from "../apps/desktop/upgrade";
 import { Continuity } from "../apps/desktop/continuity";
+import { refreshPortable } from "../scripts/portable";
 const pair = generateKeyPairSync("ed25519");
 const key = pair.publicKey.export({ format: "pem", type: "spki" }).toString();
 const sample = (version: string, target = channel) => {
@@ -29,6 +36,47 @@ const sample = (version: string, target = channel) => {
   const data = gzipSync(JSON.stringify({ version, channel: target, files }));
   return Buffer.concat([sign(null, data, pair.privateKey), data]);
 };
+test("固定入口跟随新版，保留已展开的同版缓存，不改写自定义入口", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "花伴 便携版 "));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  assert.equal(refreshPortable(dir, key), undefined);
+  const app = join(dir, "app", "resources", "app");
+  const updates = join(app, "updates");
+  const source = join(dir, "updates", packageName);
+  const launcher = join(dir, "启动花伴.cmd");
+  mkdirSync(join(app, "dist"), { recursive: true });
+  mkdirSync(dirname(source));
+  writeFileSync(join(dir, "app", "HuaPet.exe"), "mock");
+  writeFileSync(
+    join(app, "package.json"),
+    JSON.stringify({ name: "huapet", version: "0.3.15" }),
+  );
+  writeFileSync(join(app, "dist", "main.cjs"), key);
+  writeFileSync(source, sample("0.3.16"));
+  assert.throws(() => refreshPortable(dir, "different"), /密钥/);
+  assert.equal(refreshPortable(dir, key), "0.3.16");
+  assert.match(readFileSync(launcher, "utf8"), /start "" "\.\\HuaPet\.exe"/);
+  const program = bootPath(updates, key, "0.3.15")!;
+  assert.equal(readFileSync(program, "utf8"), "program.cjs0.3.16");
+  const changed = unpack(sample("0.3.16"), key);
+  changed.files["ui.js"] = Buffer.from("changed").toString("base64");
+  const bytes = gzipSync(JSON.stringify(changed));
+  writeFileSync(
+    source,
+    Buffer.concat([sign(null, bytes, pair.privateKey), bytes]),
+  );
+  assert.equal(refreshPortable(dir, key), "0.3.16");
+  assert.equal(bootPath(updates, key, "0.3.15"), program);
+  writeFileSync(source, sample("0.3.17"));
+  assert.equal(refreshPortable(dir, key), "0.3.17");
+  assert.equal(
+    readFileSync(bootPath(updates, key, "0.3.15")!, "utf8"),
+    "program.cjs0.3.17",
+  );
+  writeFileSync(launcher, "custom");
+  assert.throws(() => refreshPortable(dir, key), /启动文件已修改/);
+  assert.equal(readFileSync(launcher, "utf8"), "custom");
+});
 test("本地更新源在重启前只暂存，启动再验签与比对应用内容", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pet-updates-")),
     root = join(dir, "app");

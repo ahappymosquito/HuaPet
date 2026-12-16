@@ -1,4 +1,4 @@
-// 为 GitHub Releases 制作两套带 Node 的独立中转包，锁定运行时、依赖和一键脚本的归档摘要。
+// 制作带 Node 的独立中转包，将脚本与校验清单归入同版本的桌面分发目录。
 import { execFileSync } from "node:child_process";
 import {
   cpSync,
@@ -24,16 +24,17 @@ const npm = (...args) =>
   execFileSync(process.execPath, [process.env.npm_execpath, ...args], {
     stdio: "inherit",
   });
-mkdirSync("release", { recursive: true });
+const outputDir = join("release", "版本存档", version);
+mkdirSync(outputDir, { recursive: true });
 mkdirSync(".tmp", { recursive: true });
 const output = [];
 const record = (name) => {
   const sum = createHash("sha256")
-    .update(readFileSync(join("release", name)))
+    .update(readFileSync(join(outputDir, name)))
     .digest("hex");
   const line = sum + "  " + name + "\n";
   output.push(line);
-  writeFileSync(join("release", name + ".sha256"), line);
+  writeFileSync(join(outputDir, name + ".sha256"), line);
   return sum;
 };
 for (const os of ["linux", "win32"]) {
@@ -113,7 +114,7 @@ for (const os of ["linux", "win32"]) {
     "HuaPet-Relay-" + os + "-x64-" + version + (win ? ".zip" : ".tar.gz");
   tar(
     win ? "-acf" : "-czf",
-    resolve("release", name),
+    resolve(outputDir, name),
     "--exclude=.bin",
     "-C",
     root,
@@ -133,7 +134,7 @@ for (const os of ["linux", "win32"]) {
     .replaceAll("@VERSION@", version)
     .replaceAll("@SHA256@", digest);
   assert(text.includes(digest));
-  writeFileSync("release/" + script, text);
+  writeFileSync(join(outputDir, script), text);
   record(script);
   console.log("Packaged", name, digest);
 }
@@ -141,6 +142,6 @@ for (const f of [
   "HuaPet-Setup-x64-" + version + ".exe",
   "HuaPet-win32-x64-" + version + ".zip",
 ]) {
-  if (existsSync("release/" + f + ".sha256")) record(f);
+  if (existsSync(join(outputDir, f + ".sha256"))) record(f);
 }
-writeFileSync("release/SHA256SUMS", output.join(""));
+writeFileSync(join(outputDir, "SHA256SUMS"), output.join(""));

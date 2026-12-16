@@ -1,4 +1,4 @@
-// 用模拟投递时刻、真实角色关节和信物绘制双端串门短片，不读取个人配置或发信。
+// 将模拟投递的双端串门短片写入预览目录，不读取个人配置或发信。
 import { createCanvas, Path2D } from "@napi-rs/canvas";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -38,11 +38,11 @@ room(
 );
 const fps = 30;
 const version = JSON.parse(readFileSync("package.json", "utf8")).version;
-const name = "release/HuaPet-" + version + "-visit";
+const name = "release/资料/预览/HuaPet-" + version + "-visit";
 const output = existsSync(name + ".mp4")
   ? name + "-" + Date.now() + ".mp4"
   : name + ".mp4";
-mkdirSync("release", { recursive: true });
+mkdirSync("release/资料/预览", { recursive: true });
 const encoder = spawn(
   "ffmpeg",
   [

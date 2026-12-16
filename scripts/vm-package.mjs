@@ -1,10 +1,11 @@
-// 生成双机测试专用离线包。使用新生成的临时证书，应用凭据均在 A 启动时生成。
+// 在双机测试目录生成离线包。使用临时证书，应用凭据在 A 启动时生成。
 import { build } from "esbuild";
 import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
   cpSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   writeFileSync,
   readFileSync,
@@ -14,7 +15,8 @@ import { randomBytes, createHash } from "node:crypto";
 import assert from "node:assert/strict";
 const runtime = resolve(process.argv[2]);
 const root = resolve(mkdtempSync(".tmp/vm-offline-"));
-const zip = resolve("release/HuaPet-VM-Check.zip");
+mkdirSync("release/资料/双机测试", { recursive: true });
+const zip = resolve("release/资料/双机测试/HuaPet-VM-Check.zip");
 const openssl =
   process.env.OPENSSL || "C:/Program Files/Git/usr/bin/openssl.exe";
 assert(existsSync(join(runtime, "node.exe")));

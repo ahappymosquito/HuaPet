@@ -1,4 +1,4 @@
-// 构建桌面程序、独立 Hook 与素材，完整构建同时打包中转并签发应用更新。
+// 构建桌面程序、独立 Hook 与素材，完整构建同时打包中转并更新本机便携版。
 import "./build-hook.mjs";
 import { readFileSync } from "node:fs";
 import { publicKey, signUpdate } from "./signing.mjs";
@@ -78,4 +78,10 @@ room(home.getContext("2d"), 1440, 520, true);
 await writeFile("dist/room.png", home.toBuffer("image/png"));
 await writeFile("dist/icon.png", icon.toBuffer("image/png"));
 await writeFile("dist/icon.ico", await pngToIco("dist/icon.png"));
-if (!desktopOnly) await signUpdate(version);
+if (!desktopOnly) {
+  await signUpdate(version);
+  const { refreshPortable } = await tsImport("./portable.ts", import.meta.url);
+  const ready = refreshPortable("release", publicKey);
+  if (ready)
+    console.log("本地便携版 " + ready + " 已就绪，双击 release/启动花伴.cmd");
+}

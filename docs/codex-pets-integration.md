@@ -6,6 +6,8 @@
 
 ## 桌宠怎样工作
 
+后续的[本机安装包检查与多端实测](codex-pets-network.md)补充了右键菜单的实际定义、v2/v3 版本差异和双端投递行为。下文的动画行表适用于 v1 与 v2 的公共部分，v3 的帧数另有定义。
+
 - **桌面端**。官方现将该功能列在 [ChatGPT 桌面端 Pets 指南](https://learn.chatgpt.com/docs/pets)中。[Codex app 更新日志](https://learn.chatgpt.com/docs/changelog)也记录了管理策略。Windows 和 macOS 可通过 `Settings → Pets` 选择宠物，用 `/pet` 切换悬浮显示。可拖动宠物，通过下方控件快速聊天、查看活动和打开会话。组织可禁用桌宠或限制创建。
 - **状态选择**。多会话同时活动时，桌面端优先显示待用户处理（Needs input），其次是出错（Blocked）、完成未读（Ready）、执行中（Running）。活动列表与系统通知相互独立。启用系统的减少动态效果设置后改用静帧。[官方状态说明](https://learn.chatgpt.com/docs/pets#understand-pet-status)
 - **公开实现的边界**。桌面规范明确 WebView 通过 CSS 背景位置切换图集中的格子。可查阅的 [Codex CLI 加载器](https://github.com/openai/codex/blob/main/codex-rs/tui/src/pets/model.rs)和[播放逻辑及测试](https://github.com/openai/codex/blob/main/codex-rs/tui/src/pets/ambient.rs)演示了另一种实现。终端按当前会话状态选动画，按已用时间和每帧时长取帧，重复收到同一状态时保持播放进度。CLI 的额外清单字段和播放策略不能直接视为桌面端承诺。

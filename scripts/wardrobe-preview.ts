@@ -7,15 +7,17 @@ import { builtin } from "../packages/protocol";
 import { outfits, wardrobe, type LocalPet } from "../apps/desktop/artwork";
 import { dress } from "../apps/desktop/companion";
 import { paint } from "../apps/desktop/paint";
-import type { Motion } from "../apps/desktop/model";
+import { duration } from "../apps/desktop/runtime";
+import { groups, tricks, type Motion } from "../apps/desktop/model";
 import { costume } from "./costume";
 Object.assign(globalThis, { Path2D });
 dress((await costume()) as unknown as CanvasImageSource);
 const version = JSON.parse(readFileSync("package.json", "utf8")).version;
+const all = process.argv.includes("--all");
 const w = 1280,
-  h = 720,
+  h = all ? 1020 : 720,
   fps = 60,
-  seconds = 18;
+  seconds = all ? 6 * groups.length : 26.6;
 const stage = createCanvas(w, h),
   c = stage.getContext("2d") as unknown as CanvasRenderingContext2D;
 const background = createCanvas(w, h),
@@ -98,63 +100,88 @@ function actor(
   });
 }
 const pets = outfits.map((outfit) => ({ ...builtin("citrus"), outfit }));
+const cast = [...pets, builtin("plum")];
+function showcase(now: number) {
+  const page = Math.floor(now / 6);
+  const elapsed = Math.round((now - page * 6) * 1000);
+  for (const [index, motion] of groups[page].items.entries()) {
+    const col = index % 4,
+      row = Math.floor(index / 4);
+    const x = 160 + col * 320,
+      y = row * 340 + 282;
+    const ms = elapsed % duration(motion);
+    const size = [
+      "float",
+      "jump",
+      "rope",
+      "kite",
+      "juggle",
+      "butterfly",
+      "spin",
+      "magic",
+      "zoom",
+    ].includes(motion)
+      ? 199
+      : 242;
+    actor(
+      cast[(page + row + col) % 4],
+      x,
+      y,
+      size,
+      now,
+      motion,
+      ms / 1000,
+      col < 2 ? 1 : -1,
+    );
+    label(tricks[motion], x, y + 39, 21, true);
+  }
+}
 function frame(i: number) {
   const now = i / fps;
   c.drawImage(background as unknown as CanvasImageSource, 0, 0);
-  if (now < 6) {
+  if (all) return showcase(now);
+  if (now < 4.6) {
     for (const [j, item] of pets.entries()) {
       const x = 227 + 413 * j;
-      const offset = now - j * 0.14;
-      const jumping = offset >= 3,
-        act = jumping ? offset - 3 : offset - 0.2;
-      actor(
-        item,
-        x,
-        551,
-        414,
-        now,
-        act < 0 ? "idle" : jumping ? "jump" : "wave",
-        Math.max(0, act),
-        -1,
-      );
+      actor(item, x, 551, 440, now, "idle", now, 1);
       const style = wardrobe[item.outfit];
       label(style.title, x, 622, 26, true);
       label(style.trait, x, 661, 19);
     }
-  } else {
-    const task = now < 12;
-    const t = now - (task ? 6 : 12);
-    actor(
-      pets[task ? 1 : 2],
-      361,
-      603,
-      task ? 554 : 500,
-      now,
-      task ? "code" : t < 2.6 ? "wave" : "jump",
-      task ? t : t < 2.6 ? t : t - 2.6,
-      -1,
-    );
-    actor(
-      builtin("plum"),
-      915,
-      603,
-      task ? 549 : 498,
-      now,
-      task ? "read" : t < 1 ? "idle" : t < 3.6 ? "wave" : "jump",
-      task ? t : t < 1 ? t : t < 3.6 ? t - 1 : t - 3.6,
-      1,
-    );
-    label(task ? "专注工作" : "噜噜", 361, 673, 25, true);
-    label(task ? "查看回复" : "噜妹", 915, 673, 25, true);
+    return;
   }
+  const beats: [number, number, Motion, Motion, string, string][] = [
+    [4.6, 2, "wave", "peek", "眨眼比耶", "躲猫猫"],
+    [7.2, 1, "spin", "jump", "转个圈", "蹦一下"],
+    [9.8, 2, "code", "read", "专注工作", "查看回复"],
+    [15.4, 2, "melon", "noodle", "西瓜噜吃西瓜", "噜妹嗦面"],
+    [21, 0, "guitar", "drum", "橘子吉他手", "小鼓手"],
+  ];
+  const [start, index, left, right, a, b] = beats.findLast(
+    ([at]) => now >= at,
+  )!;
+  const t = now - start;
+  actor(pets[index], 357, 594, 517, now, left, t, 1);
+  actor(
+    builtin("plum"),
+    923,
+    594,
+    right === "jump" ? 452 : 477,
+    now,
+    right,
+    t,
+    -1,
+  );
+  label(a, 357, 667, 25, true);
+  label(b, 923, 667, 25, true);
 }
 mkdirSync("release", { recursive: true });
-const target = "release/HuaPet-" + version + "-wardrobe";
+const target = "release/HuaPet-" + version + (all ? "-actions" : "-wardrobe");
 const name =
   existsSync(target + ".mp4") || existsSync(target + ".png")
     ? target + "-" + Date.now()
     : target;
-frame(0);
+frame(Math.round(2.38 * fps));
 writeFileSync(name + ".png", stage.toBuffer("image/png"), { flag: "wx" });
 const proc = spawn(
   "ffmpeg",

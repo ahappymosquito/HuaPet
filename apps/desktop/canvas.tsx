@@ -20,20 +20,7 @@ export function Portrait({ p }: { p: LocalPet }) {
       ctx = canvas.getContext("2d")!;
     if (!track) {
       canvas.width = canvas.height = 256;
-      drawCompanion(
-        ctx,
-        p.skin,
-        "rest",
-        0,
-        0,
-        1,
-        "idle",
-        0,
-        0,
-        undefined,
-        p.outfit,
-        true,
-      );
+      drawCompanion(ctx, p.skin, "rest", 0, 0, 1, 0, p.outfit);
       return;
     }
     const img = new Image();

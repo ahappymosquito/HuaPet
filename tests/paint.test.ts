@@ -7,13 +7,66 @@ import { duration } from "../apps/desktop/runtime";
 import { paint } from "../apps/desktop/paint";
 import { builtin, wishes, responses } from "../packages/protocol";
 import { tricks, type Motion } from "../apps/desktop/model";
-import { outfits } from "../apps/desktop/artwork";
+import { outfits, currentOutfit } from "../apps/desktop/artwork";
 import { command } from "../apps/desktop/model";
-import { leap } from "../apps/desktop/plush";
-import { dress } from "../apps/desktop/companion";
+import {
+  poseFrame,
+  dress,
+  frameCount,
+  frameSize as cell,
+} from "../apps/desktop/companion";
 import { costume } from "../scripts/costume";
 Object.assign(globalThis, { Path2D });
-dress((await costume()) as unknown as CanvasImageSource);
+const atlas = await costume();
+dress(atlas as unknown as CanvasImageSource);
+test("图集每格都包含完整角色，透明边距不会采到相邻格", () => {
+  const ctx = atlas.getContext("2d");
+  for (let y = 0; y < atlas.height; y += cell) {
+    for (let x = 0; x < atlas.width; x += cell) {
+      const { data } = ctx.getImageData(x, y, cell, cell);
+      let solid = 0;
+      for (let i = 0; i < cell * cell; i++) {
+        const a = data[i * 4 + 3];
+        if (a > 100) solid++;
+        if (
+          i < cell ||
+          i >= cell * (cell - 1) ||
+          i % cell === 0 ||
+          i % cell === cell - 1
+        )
+          assert.equal(a, 0, `${x},${y}`);
+      }
+      assert.ok(solid > 4600, `${x},${y}`);
+    }
+  }
+});
+test("四套服饰的每项表演都有多格原画，时间轴覆盖整张图集", () => {
+  for (const style of [...outfits, "plum"] as const) {
+    const used = new Set();
+    for (const motion of [
+      ...Object.keys({ ...tricks, ...wishes, ...responses }),
+      "idle",
+      "walk",
+      "wake",
+      "catch",
+      "nuzzle",
+      "land",
+      "air",
+      "held",
+    ] as Motion[]) {
+      const frames = new Set();
+      const len = motion === "idle" ? 4600 : duration(motion);
+      for (let ms = 0; ms < len; ms += 16) {
+        const f = poseFrame(motion, ms, len, ms, style, ms / 2000, false);
+        assert.ok(Number.isInteger(f) && f >= 0 && f < frameCount, motion);
+        frames.add(f);
+        used.add(f);
+      }
+      assert.ok(frames.size >= 2, motion);
+    }
+    assert.equal(used.size, frameCount, style);
+  }
+});
 function render(scale = 1) {
   const canvas = createCanvas(320 * scale, 320 * scale);
   const c = canvas.getContext("2d") as unknown as CanvasRenderingContext2D;
@@ -48,7 +101,29 @@ function render(scale = 1) {
   };
   return { view, frame };
 }
-test("52 个动作分别在 60fps 时间线上输出动态画面，无空白帧或四边裁切", () => {
+test("试装页左右走按时间换帧，独立横条优先于内置原画", async () => {
+  const { view, frame } = render();
+  view.pet = builtin("citrus");
+  view.preview = "left";
+  const start = Buffer.from(frame(0));
+  assert.notDeepEqual(Buffer.from(frame(260)), start);
+  view.preview = "right";
+  assert.notDeepEqual(Buffer.from(frame(0)), start);
+  const strip = createCanvas(48, 48);
+  const ink = strip.getContext("2d");
+  ink.fillStyle = "#1177cc";
+  ink.fillRect(0, 0, 48, 48);
+  const img = await loadImage(strip.toBuffer("image/png"));
+  view.pet.bindings = { right: { image: "override", fps: 1, frames: 1 } };
+  view.load = (key) =>
+    key === "override" ? (img as unknown as HTMLImageElement) : undefined;
+  const pixel = (160 + 240 * 320) * 4;
+  assert.deepEqual(
+    [...frame(120).subarray(pixel, pixel + 4)],
+    [17, 119, 204, 255],
+  );
+});
+test("52 个动作在各自的整段时间线上换帧，无空白帧或四边裁切", () => {
   const { view, frame } = render();
   for (const motion of Object.keys({
     ...tricks,
@@ -59,7 +134,7 @@ test("52 个动作分别在 60fps 时间线上输出动态画面，无空白帧�
     view.scene = { motion };
     const samples = new Set();
     for (let f = 0; f < 60; f++) {
-      const pixels = frame(250 + (1000 * f) / 60);
+      const pixels = frame((duration(motion) * f) / 60);
       samples.add(createHash("sha1").update(pixels).digest("hex"));
       let count = 0;
       for (let i = 3; i < pixels.length; i += 4) if (pixels[i] > 100) count++;
@@ -68,7 +143,7 @@ test("52 个动作分别在 60fps 时间线上输出动态画面，无空白帧�
         for (const p of [i, i + 319 * 320, i * 320, i * 320 + 319])
           assert.ok(pixels[4 * p + 3] < 50, motion + " 超出边界");
     }
-    assert.ok(samples.size >= 48, motion + " 动态帧过少");
+    assert.ok(samples.size >= 4, motion + " 动态帧过少");
   }
 });
 test("每端始终只绘制本机角色，16 组双向互动均有独立画面且低动态静止", () => {
@@ -185,38 +260,26 @@ test("两只角色的 36 个日常动作都平滑退回待机", () => {
     }
   }
 });
-test("三种内裤只改变噜噜的布料，挥手速度和蹦跳轨迹跟随性格", () => {
+test("装扮切换到独立原画，保留旧版设置，噜妹不受噜噜衣着影响", () => {
   const { view, frame } = render();
-  const shirt = new Set(),
-    pants = new Set(),
-    plum = new Set(),
-    gestures = new Set();
-  const hash = (pixels: Buffer) =>
-    createHash("sha256").update(pixels).digest("hex");
+  const looks = new Set(),
+    sister = new Set();
   for (const outfit of outfits) {
     view.pet = { ...builtin("citrus"), outfit };
-    view.scene = undefined;
-    // 静态模式排除三种性格各自的呼吸、转头节奏，单独检查印花边界。
     view.reduced = true;
-    const still = frame(900);
+    const still = Buffer.from(frame(100));
+    assert.deepEqual(Buffer.from(frame(3000)), still);
+    looks.add(createHash("sha256").update(still).digest("hex"));
     view.reduced = false;
-    shirt.add(hash(still.subarray(0, 320 * 239 * 4)));
-    pants.add(hash(still.subarray(320 * 250 * 4)));
-    view.scene = { motion: "wave" };
-    gestures.add(hash(frame(1230).subarray(0, 320 * 244 * 4)));
+    assert.notDeepEqual(Buffer.from(frame(2100)), still);
     view.pet = { ...builtin("plum"), outfit };
-    plum.add(hash(frame(1230)));
+    sister.add(createHash("sha256").update(frame(2100)).digest("hex"));
   }
-  assert.equal(shirt.size, 1);
-  assert.equal(pants.size, 3);
-  assert.equal(gestures.size, 3);
-  assert.equal(plum.size, 1);
-  assert.ok(leap(0.8, "sun").height > leap(0.8, "berry").height);
-  assert.ok(leap(0.8, "berry").height > leap(0.8, "sea").height);
-  for (const id of outfits) {
-    assert.equal(leap(1.66, id).height > 0, id === "sun");
-    assert.equal(leap(2.6, id).height, 0);
-  }
+  assert.equal(looks.size, 3);
+  assert.equal(sister.size, 1);
+  assert.equal(currentOutfit("sea"), "orange");
+  assert.equal(currentOutfit("sun"), "melon");
+  assert.equal(currentOutfit(undefined), "berry");
 });
 test("装扮保存支持旧版未传性格的设置，拒绝任意服装名", () => {
   const base = {

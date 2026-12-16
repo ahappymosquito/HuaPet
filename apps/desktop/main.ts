@@ -30,6 +30,7 @@ import {
 import { importFile } from "../../packages/petpack";
 import { command, tricks, groups, type Scene, type Bridge } from "./model";
 import { Desktop } from "./desktop";
+import { currentOutfit } from "./artwork";
 import { Local } from "./local";
 import { fetchPackage, stagePackage, newer } from "./upgrade";
 import type { UpdateInfo } from "./model";
@@ -60,7 +61,9 @@ function draftPet(pet: LocalPet) {
   return { imported: pet, draft: imported.draft };
 }
 function localPet() {
-  return { ...db.pet, ...db.get<Art>("artwork", {}) };
+  const pet = { ...db.pet, ...db.get<Art>("artwork", {}) };
+  if (pet.skin === "citrus") pet.outfit = currentOutfit(pet.outfit);
+  return pet;
 }
 function editing(skin: Pet["skin"], draft?: string): LocalPet {
   if (draft && draft !== imported?.draft) throw Error("试装已更新，请重新导入");

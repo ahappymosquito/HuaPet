@@ -60,9 +60,9 @@ await Promise.all([
 Object.assign(globalThis, { Path2D });
 const texture = await costume();
 dress(texture);
-await writeFile("dist/costume.png", texture.toBuffer("image/png"));
+await copyFile("apps/desktop/art/frames.png", "dist/costume.png");
 const icon = createCanvas(256, 256);
-drawCompanion(icon.getContext("2d"), "citrus", "wave", 0.32);
+drawCompanion(icon.getContext("2d"), "citrus", "wave", 0, 0, 1, 9);
 const home = createCanvas(1440, 520);
 room(home.getContext("2d"), 1440, 520, true);
 await writeFile("dist/room.png", home.toBuffer("image/png"));

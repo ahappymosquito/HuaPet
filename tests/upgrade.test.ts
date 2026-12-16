@@ -1,4 +1,4 @@
-// 在隔离目录验证私有更新源、签名、版本顺序和启动前重验，不启动桌面程序。
+// 离线验证更新包、启动前重验以及动作中断时的舞台位移衔接。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
@@ -58,7 +58,7 @@ test("拒绝跨渠道、签名损坏、降级、明文 HTTP 和带密钥的地�
     /HTTPS/,
   );
 });
-test("突然拖拽、反向与松手，从上一帧实际关节位置接续并在 165ms 内收敛", () => {
+test("突然拖拽、反向与松手，从上一帧实际位置接续并在 165ms 内收敛", () => {
   const track = new Continuity();
   assert.equal(track.begin("walk", 100, 1), 1);
   assert.equal(track.value("foot", 21), 21);

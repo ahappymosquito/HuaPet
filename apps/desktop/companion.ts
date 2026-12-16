@@ -1,21 +1,151 @@
-// 用原图曲面驱动睡衣搭档，关节与道具共享动作时间，切换时保留惯性。
+// 用脚底对齐的整帧原画播放噜噜和噜妹，保留狐狸与兔子的矢量绘制。
 import { animal, type Ink, type Pose } from "../../packages/animals";
 import type { Pet } from "../../packages/protocol";
+import { outfits, type Outfit } from "./artwork";
 import type { Motion } from "./model";
-import type { Continuity } from "./continuity";
-import { Plush, type Limb } from "./plush";
-import type { Outfit } from "./artwork";
-let rig: Plush;
+export const frameSize = 176,
+  frameCount = 180,
+  columns = 6;
+let sheet: CanvasImageSource;
 export function dress(texture: CanvasImageSource) {
-  rig = new Plush(texture);
+  sheet = texture;
 }
-const ramp = (v: number) => {
-  const x = Math.max(0, Math.min(1, v));
-  return x * x * (3 - 2 * x);
+
+// 每组 6 幅。数字是从 0 开始的列号，重复的数字让表情多停一拍。
+function row(index: number, order = "012345") {
+  return [...order].map((n) => index * columns + Number(n));
+}
+const wave = row(1, "0121212333444215"),
+  bow = row(7, "011233324455"),
+  dance = row(11, "0122134431");
+const clips: Record<Motion, number[]> = {
+  idle: row(0),
+  walk: row(3),
+  zoom: row(3, "123450"),
+  wave,
+  jump: row(2),
+  cheer: row(2),
+  held: row(2, "3443"),
+  air: row(2, "2343"),
+  land: row(2, "45501"),
+  code: row(4, "001212323232212344555410"),
+  read: row(5, "00011121233344455541"),
+  spin: row(6, "00123455"),
+  twist: dance,
+  wiggle: row(6, "1233321"),
+  bow,
+  peek: row(8, "01112211333344555"),
+  sleep: row(9, "00111223344455555554444555543210"),
+  wake: row(9, "543210").concat(row(11, "55430")),
+  sneeze: row(7, "0011041233345"),
+  stretch: row(11, "001234555554310"),
+  float: row(2, "234432"),
+  juggle: dance,
+  bubbles: row(23, "012233445554321"),
+  kite: row(1, "122342"),
+  munch: row(15, "00122334344555"),
+  listen: row(18, "01234321012345"),
+  magic: row(24, "0112344554321"),
+  drum: row(17, "01234321234345"),
+  guitar: row(16, "012343212345"),
+  camera: row(19, "001122333445555"),
+  paint: row(26, "0011223344555"),
+  windmill: row(25, "00122343455"),
+  butterfly: row(1, "51123442"),
+  fishing: row(27, "000111223344555"),
+  basket: row(29, "0123454321"),
+  rope: row(2),
+  skate: row(28, "012343215"),
+  bath: row(22, "0011223334455"),
+  quilt: row(21, "00112233344455554432"),
+  noodle: row(13, "0112233344555"),
+  melon: row(12, "00112233344455"),
+  milk: row(14, "001223334455"),
+  corn: row(20, "001223344555"),
+  heart: row(10, "01233445"),
+  hug: row(10, "001122333355"),
+  flower: wave,
+  snack: row(15),
+  rain: row(0, "012210"),
+  star: row(2, "1234432"),
+  dance,
+  bell: row(1, "12123442"),
+  tea: row(10, "12234435"),
+  nap: row(9, "01234455"),
+  music: row(11, "122143445"),
+  pat: row(1, "123424"),
+  kiss: row(10, "122344445"),
+  thanks: bow,
+  cuddle: row(10, "01123335"),
+  catch: row(10, "00112233"),
+  nuzzle: row(10, "23355532"),
 };
-export function cameraLift(t: number) {
-  const u = t % 2.6;
-  return ramp((u - 0.35) / 0.65) * (1 - ramp((u - 1.4) / 0.55));
+const idle = {
+  orange: row(0, "0000000000001122233333444555555000000"),
+  berry: row(0, "00000000011122333344455544000000000"),
+  melon: row(0, "00000001122233333444555100000000000"),
+  plum: row(0, "00000000112222333444555421000000000"),
+};
+const cycles: Partial<Record<Motion, number>> = {
+  wave: 1,
+  spin: 3,
+  twist: 2,
+  wiggle: 3,
+  zoom: 5,
+  drum: 4,
+  guitar: 3,
+  code: 2,
+  read: 2,
+  listen: 5,
+  juggle: 4,
+  bubbles: 3,
+  kite: 5,
+  munch: 3,
+  magic: 4,
+  camera: 2,
+  paint: 2,
+  windmill: 5,
+  butterfly: 4,
+  fishing: 2,
+  basket: 5,
+  skate: 4,
+  bath: 3,
+  quilt: 2,
+  noodle: 3,
+  melon: 3,
+  milk: 3,
+  corn: 4,
+  dance: 2,
+  music: 2,
+  bell: 2,
+};
+function sample(frames: number[], phase: number) {
+  return frames[Math.floor((phase % 1) * frames.length)];
+}
+export function poseFrame(
+  m: Motion,
+  ms: number,
+  length: number,
+  clock: number,
+  style: Outfit | "plum",
+  stride: number,
+  asleep: boolean,
+) {
+  const rest = sample(idle[style], clock / 4600);
+  if (m === "idle") return rest;
+  if (m === "walk") return sample(clips.walk, (stride * 256) / 84);
+  if (m === "held" || m === "air" || m === "land")
+    return sample(clips[m], ms / 480);
+  if (m === "sleep" && asleep) return sample([58, 59, 59, 58], clock / 3000);
+  // 每段以同一时刻的待机帧衔接，切换到互动或退回桌面时对齐。
+  const t = ms / length;
+  if (t < 0.025 || t >= 0.975) return rest;
+  if (m === "jump" || m === "cheer" || m === "rope") {
+    const phase =
+      m === "rope" ? (ms * 0.00142) % 1 : (t * (style === "melon" ? 3 : 2)) % 1;
+    return sample(clips.jump, phase);
+  }
+  return sample(clips[m], ((t - 0.025) / 0.95) * (cycles[m] ?? 1));
 }
 export function drawCompanion(
   c: Ink,
@@ -24,258 +154,24 @@ export function drawCompanion(
   t: number,
   look = 0,
   effort = 1,
-  motion: Motion = "idle",
-  clock = t / 2.5,
-  seconds = t / (2 * Math.PI),
-  flow?: Continuity,
+  frame = 0,
   outfit: Outfit = "berry",
-  still = false,
 ) {
   if (skin !== "citrus" && skin !== "plum") {
     animal(c, skin === "bun", pose, t, look, effort);
     return;
   }
-  c.lineCap = c.lineJoin = "round";
-  const sister = skin === "plum";
-  const legs: Limb[] = [];
-  const joint = (name: string, v: number) => flow?.value(name, v) ?? v;
-  const { sin, cos } = Math;
-  const breath = sin(clock * (sister ? 2.41 : 2.13)),
-    sway = sin(clock * 1.64 - 0.4);
-  const s = sin(t),
-    b = cos(t),
-    run = pose === "run",
-    up = pose === "air" || pose === "carry";
-  const sleep = pose === "sleep" ? effort : 0;
-  const peek = motion === "peek" ? ramp((0.2 - s) / 0.65) : 0;
-  const joy = ["happy", "embrace", "play", "wave"].includes(pose)
-    ? effort * (1 - peek)
-    : 0;
-  const bounce =
-    1.9 * breath +
-    16 * sleep +
-    effort *
-      (up
-        ? -6
-        : run
-          ? -6 * Math.abs(s)
-          : pose === "land"
-            ? 10
-            : pose === "stretch"
-              ? 5
-              : joy
-                ? 2 * s
-                : 0);
-  const lean =
-    0.033 * sway +
-    0.052 * look -
-    0.14 * sleep +
-    effort *
-      (pose === "listen"
-        ? -0.16
-        : pose === "sniff"
-          ? 0.1
-          : run
-            ? 0.08
-            : joy
-              ? 0.069 * sin(t - 0.4)
-              : 0);
-  const gaze =
-    look * 0.78 +
-    effort *
-      (motion === "zoom"
-        ? cos(seconds * 2 * Math.PI)
-        : motion === "spin"
-          ? sin(t)
-          : motion === "butterfly"
-            ? cos(t / 2.8)
-            : motion === "basket"
-              ? 0.59
-              : 0);
-  const sides = [-1, 1];
-  const lift = joint(
-    "hip",
-    run ? effort * (-5.2 * s * s + 1.5) : bounce * 0.33,
+  const group = skin === "plum" ? outfits.length : outfits.indexOf(outfit);
+  const cell = frameSize;
+  c.drawImage(
+    sheet,
+    (group * columns + (frame % columns)) * cell,
+    Math.floor(frame / columns) * cell,
+    cell,
+    cell,
+    8,
+    0,
+    240,
+    240,
   );
-  const hip = joint("roll", run ? effort * 0.049 * sin(t - 0.4) : lean * 0.15);
-  const hang = pose === "carry" || pose === "air";
-  for (const d of sides) {
-    // 支撑脚与地面相对静止，摆动脚沿回弧前送，中段抬离桌面。
-    const f = (((t / (2 * Math.PI) + (d > 0 ? 0.5 : 0)) % 1) + 1) % 1;
-    const u = Math.max(0, 2 * f - 1);
-    const advance =
-      f < 0.5 ? 0.5 - 2 * f : -0.5 - u + 6 * u * u - 4 * u * u * u;
-    const arc = Math.sin(Math.PI * u) ** 2;
-    const dx = joint(
-      "footX" + d,
-      run
-        ? (advance * 42 - 7 * d) * effort
-        : hang
-          ? effort * (d * 5 + 7 * s)
-          : 0,
-    );
-    const dy = joint(
-      "footY" + d,
-      run ? -12 * arc * effort : hang ? effort * (-6 + 4 * d * b) : 0,
-    );
-    const footAngle = joint(
-      "heel" + d,
-      run
-        ? effort * (-0.28 * Math.sin(u * 2 * Math.PI))
-        : hang
-          ? -0.28 * d * effort
-          : 0,
-    );
-    legs.push({ dx, dy, angle: footAngle, handX: 0, handY: 0 });
-  }
-  // 双臂用肩与握点连线定位，收势时退回呼吸姿态。
-  function arm(d: number) {
-    const x = 128 + d * 33,
-      y = 147 + lift;
-    const ax = d * (60 + 2.3 * sway),
-      ay = 178 + breath * 2;
-    let dx = ax,
-      dy = ay;
-    if (pose === "happy" || pose === "air" || (pose === "wave" && d > 0)) {
-      dx = d * (85 + 10 * s);
-      dy = 125 + 13 * b;
-    } else if (pose === "play") {
-      dx = d * (67 + 7 * b);
-      dy = 164 + 14 * d * s;
-    } else if (pose === "read" || pose === "eat") {
-      dx = d * 28;
-      dy = 173 + 5 * s;
-    } else if (pose === "type") {
-      dx = d * 36;
-      dy = 174 + 9 * d * s;
-    } else if (pose === "stretch") {
-      dx = d * 79;
-      dy = 156;
-    } else if (pose === "embrace" || pose === "receive") {
-      dx = d * (69 - 49 * (pose === "embrace" ? 1 : ramp(t / 3)));
-      dy = 165 + 5 * b;
-    } else if (pose === "kiss" && d > 0) {
-      dx = 12;
-      dy = 142 + 6 * s;
-    } else if (run) {
-      dx = d * 56 + 19 * sin(t - 0.32);
-      dy = 176 + 7 * d * cos(t - 0.32);
-    } else if (up) {
-      dx = d * 56;
-      dy = 186 + 4 * d * s;
-    }
-    switch (motion) {
-      case "paint":
-        if (d > 0) {
-          dx = 71;
-          dy = 135;
-        }
-        break;
-      case "magic":
-        if (d > 0) {
-          dx = 67;
-          dy = 147;
-        }
-        break;
-      case "bell":
-        if (d > 0) {
-          dx = 64;
-          dy = 153;
-        }
-        break;
-      case "camera":
-        dx = d * 51;
-        dy = 183 - 54 * cameraLift(seconds);
-        break;
-      case "rope":
-        dx = d * 64;
-        dy = 173;
-        break;
-      case "guitar":
-        dx = d > 0 ? 57 : -28;
-        dy = d > 0 ? 172 : 185 + 8 * sin(2 * t);
-        break;
-      case "drum":
-        dx = d * 66;
-        dy = 175 + 2 * sin(t * 2);
-        break;
-      case "basket":
-        if (d > 0) {
-          dx = 82 + 6 * s;
-          dy = 180 - 66 * 4 * (seconds % 1) * (1 - (seconds % 1));
-        }
-        break;
-      case "windmill":
-        if (d > 0) {
-          dx = 49;
-          dy = 185;
-        }
-        break;
-      case "fishing":
-        if (d > 0) {
-          dx = 48;
-          dy = 193;
-        }
-        break;
-      case "noodle":
-        if (d > 0) {
-          dx = 69;
-          dy = 150 - 27 * Math.abs(sin(seconds * 0.65 * Math.PI));
-        }
-        break;
-      case "melon":
-        dx = d * 52;
-        dy = 187 - 28 * Math.abs(sin(seconds * 0.66 * Math.PI));
-        break;
-      case "milk":
-        dx = d * 38 + 8;
-        dy = 184 + 4 * (1 - cos(t / 2.4));
-        break;
-    }
-    if (motion === "peek" && d > 0) {
-      dx += (37 - dx) * peek;
-      dy += (150 - dy) * peek;
-    }
-    const vx = 128 + ax + (dx - ax) * effort - x,
-      vy = ay + (dy - ay) * effort - y;
-    const handX = joint("handX" + d, vx),
-      handY = joint("handY" + d, vy);
-    Object.assign(legs[d > 0 ? 1 : 0], { handX, handY });
-  }
-  for (const d of sides) arm(d);
-  // 面部直接来自用户参考图。眨眼沿眼睑闭合，帽饰随头部惯性运动。
-  const headY = joint("neck", bounce + (run ? lift * 0.7 : 0));
-  const angle = joint(
-    "head",
-    lean + (run ? effort * 0.037 * sin(t - 0.58) : 0),
-  );
-  const u = (clock + (sister ? 1.31 : 0)) % (sister ? 3.98 : 4.37);
-  const shut = joint(
-    "lid",
-    Math.max(
-      sleep,
-      1 - ramp(Math.abs(u - 2.36) / 0.12),
-      effort *
-        (motion === "camera"
-          ? 1 - ramp(Math.abs((seconds % 2.6) - 1.21) / 0.14)
-          : pose === "blink"
-            ? 1
-            : peek),
-    ),
-  );
-  rig.draw(c, sister, {
-    legs,
-    clock,
-    seconds,
-    lift,
-    hip,
-    neck: headY,
-    roll: angle,
-    gaze: joint("look", gaze),
-    blink: Math.max(flow?.turn ?? 0, shut),
-    motion,
-    effort,
-    outfit,
-    still,
-  });
 }

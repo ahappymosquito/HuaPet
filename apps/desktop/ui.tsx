@@ -349,7 +349,7 @@ function Editor({
                     aria-pressed={(p.outfit ?? "berry") === id}
                     onClick={() => {
                       set({ ...p, outfit: id });
-                      pickSlot("wave");
+                      pickSlot("idle");
                     }}
                   >
                     {wardrobe[id].title} · {wardrobe[id].trait}
@@ -358,7 +358,7 @@ function Editor({
               </div>
               <small>
                 {wardrobe[p.outfit ?? "berry"].detail}
-                。可在下方预览挥爪和跳跃，独立横条优先。
+                。下方先播放待机小表情，已绑定的横条优先。
               </small>
             </section>
           )}

@@ -1,7 +1,5 @@
 // 统一绘制本机角色、图集动作、信物与气泡，桌面和离屏预览共用。
-import { drawCompanion } from "./companion";
-import { leap } from "./plush";
-import { deskProp } from "./desk-props";
+import { drawCompanion, poseFrame } from "./companion";
 import { builtin } from "../../packages/protocol";
 import { pen, type Ink } from "../../packages/animals";
 import { pickFrame, fallback, type LocalPet, type Slot } from "./artwork";
@@ -115,15 +113,21 @@ export function drawActor(
   const tile = pickFrame(p, slot, ms, gaze);
   const sheet = tile && load(tile.image);
   const custom = !!sheet?.naturalWidth;
-  if (local && !custom && !exchanging) {
-    if (m === "jump") {
+  const baked = local && !custom && !p.tracks;
+  const length = beatLength || duration(m);
+  const style = p.skin === "plum" ? "plum" : (p.outfit ?? "berry");
+  if (baked) {
+    // 身体轮廓、表情和衣饰都在原画里。舞台只负责位移、方向与落点。
+    f.angle = 0;
+    f.sx = f.sy = 1;
+    if (m === "skate") f.y = 0;
+    if (m === "jump" || m === "cheer") {
+      const u = ((ms / length) * (style === "melon" ? 3 : 2)) % 1;
       f.y =
-        -leap(ms / 1000, p.skin === "citrus" ? (p.outfit ?? "berry") : "berry")
-          .height / 980;
-      f.sy = 1;
+        -(style === "orange" ? 0.19 : 0.28) *
+        Math.max(0, 1 - ((u - 0.54) / 0.31) ** 2);
       f.effect = "";
     }
-    if (m === "wave") f.angle = 0;
   }
   const physical = !exchanging && ["air", "held", "walk", "land"].includes(m);
   const resting = m === "idle" || (m === "sleep" && body.asleep);
@@ -181,13 +185,15 @@ export function drawActor(
   c.scale(
     h *
       (custom ? 1 : dir) *
-      (m === "zoom" && !local ? f.mirror : 1) *
+      (m === "zoom" && (!baked || (ms >= length * 0.025 && ms < length * 0.975))
+        ? f.mirror
+        : 1) *
       blend(
         "wide",
         1 +
           (custom ? 0 : (f.sx - 1) * weight) +
           squash * 0.62 -
-          0.13 * (flow?.turn ?? 0),
+          (baked ? 0 : 0.13) * (flow?.turn ?? 0),
       ),
     h *
       blend(
@@ -277,12 +283,18 @@ export function drawActor(
       phase,
       reduced ? 0 : world.look * dir,
       weight,
-      m,
-      reduced ? 0 : world.clock * 0.001,
-      ms * 0.001,
-      flow,
+      reduced
+        ? 0
+        : poseFrame(
+            m,
+            ms,
+            length,
+            world.clock,
+            style,
+            world.preview ? ((time / 720) * 84) / 256 : body.stride,
+            body.asleep,
+          ),
       p.outfit,
-      reduced,
     );
     c.restore();
   }
@@ -290,9 +302,33 @@ export function drawActor(
   c.globalAlpha *= weight;
   if (exchanging && ["tea", "munch", "bell", "rain"].includes(m))
     c.globalAlpha *= smooth((ms - 1010) / 240);
-  if (local && !exchanging && (m === "code" || m === "read"))
-    deskProp(c, ms * 0.001, p.outfit ?? "berry", m === "code");
-  else props(c, m, ms / 1000, f.effect);
+  if (
+    !baked ||
+    ![
+      "code",
+      "read",
+      "melon",
+      "noodle",
+      "milk",
+      "munch",
+      "snack",
+      "drum",
+      "guitar",
+      "listen",
+      "camera",
+      "corn",
+      "quilt",
+      "bath",
+      "bubbles",
+      "magic",
+      "windmill",
+      "paint",
+      "fishing",
+      "skate",
+      "basket",
+    ].includes(m)
+  )
+    props(c, m, ms / 1000, f.effect);
   c.restore();
 }
 export function paint(c: Ink, v: View) {

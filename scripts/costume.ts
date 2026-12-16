@@ -1,7 +1,14 @@
-// 桌面与离屏预览共用原尺寸纹理，部位裁剪和曲面投影在绘制时完成。
+// 构建、测试和离屏预览加载同一张预生成透明动作图集。
 import { createCanvas, loadImage } from "@napi-rs/canvas";
+import { frameSize, frameCount, columns } from "../apps/desktop/companion";
+import { outfits } from "../apps/desktop/artwork";
 export async function costume() {
-  const img = await loadImage("apps/desktop/art/pair.png");
+  const img = await loadImage("apps/desktop/art/frames.png");
+  if (
+    img.width !== frameSize * columns * (outfits.length + 1) ||
+    img.height !== (frameSize * frameCount) / columns
+  )
+    throw Error("内置动作图集尺寸错误");
   const sheet = createCanvas(img.width, img.height);
   sheet.getContext("2d").drawImage(img, 0, 0);
   return sheet;

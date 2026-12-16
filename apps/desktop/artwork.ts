@@ -17,21 +17,23 @@ export const slots = {
 export type Slot = keyof typeof slots;
 export const slotNames = Object.keys(slots) as Slot[];
 export type Strip = { image: string; fps: number; frames: number };
-export const outfits = ["berry", "sea", "sun"] as const;
+export const outfits = ["orange", "berry", "melon"] as const;
 export type Outfit = (typeof outfits)[number];
 export const wardrobe = {
-  berry: { title: "草莓奶油", trait: "温柔", detail: "慢慢点头，轻轻挥手" },
-  sea: {
-    title: "海盐蓝格",
-    trait: "沉稳",
-    detail: "目光停得久，抬手稳，落手慢",
+  orange: {
+    title: "经典橙裤",
+    trait: "松弛",
+    detail: "仰头看橘子，打个大哈欠",
   },
-  sun: {
-    title: "柠檬汽水",
-    trait: "活泼",
-    detail: "挥手更快，起跳更高，还会补一小跳",
-  },
+  berry: { title: "草莓裤", trait: "贴心", detail: "歪头脸红，捧着脸送飞吻" },
+  melon: { title: "西瓜裤", trait: "使坏", detail: "斜眼偷瞄，捂嘴笑完装无辜" },
 };
+// 0.3.10 已选的蓝格和柠檬分别迁移到橙裤与西瓜裤。
+export function currentOutfit(id: unknown): Outfit {
+  if (id === "sea" || id === "orange") return "orange";
+  if (id === "sun" || id === "melon") return "melon";
+  return "berry";
+}
 export type Art = {
   outfit?: Outfit;
   atlas?: { version: 1 | 2; image: string };

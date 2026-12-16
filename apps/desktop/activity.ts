@@ -1,9 +1,13 @@
 // 本地日常道具。以脚底为参考，按拍点计算乐器、食物、跳绳和抛接物的轨迹。
 import { pen, type Ink } from "../../packages/animals";
 import type { Motion } from "./model";
-import { cameraLift } from "./companion";
+
 const unit = (v: number) => Math.max(0, Math.min(1, v));
 const ease = (v: number) => unit(v) ** 2 * (3 - 2 * unit(v));
+function cameraLift(t: number) {
+  const u = t % 2.6;
+  return ease((u - 0.35) / 0.65) * (1 - ease((u - 1.4) / 0.55));
+}
 export function rope(c: Ink, t: number, behind: boolean) {
   const z = Math.cos(t * 1.42 * 2 * Math.PI);
   if (z > 0 !== behind) return;

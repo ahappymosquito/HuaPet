@@ -1,4 +1,4 @@
-// 保留换动作时的关节偏移，并在短暂的缓冲期消去偏移。轨迹始终使用原时间轴，不累计延迟。
+// 保留换动作时的舞台位移、旋转和缩放，并在短暂的缓冲期消去偏移。轨迹始终使用原时间轴，不累计延迟。
 export class Continuity {
   private last = new Map<string, number>();
   private offsets = new Map<string, number>();

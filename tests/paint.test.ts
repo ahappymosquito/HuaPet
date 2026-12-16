@@ -1,4 +1,4 @@
-// 从离屏舞台的像素验证性格装扮、动作连续性、低动态、信件及自定义轨道。
+// 从离屏舞台的像素验证高刷节奏、装扮、动作连续性、低动态、信件及自定义轨道。
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
 import { createCanvas, Path2D, loadImage } from "@napi-rs/canvas";
@@ -101,6 +101,54 @@ function render(scale = 1) {
   };
   return { view, frame };
 }
+test("高刷下待机、挥爪和敲键盘不会整段停在同一幅画面", () => {
+  const { view, frame } = render();
+  view.pet = builtin("citrus");
+  const frozen: string[] = [];
+  for (const motion of ["idle", "wave", "code"] as const) {
+    view.scene = { motion };
+    for (const hz of [60, 120, 144, 165, 240]) {
+      let last = "",
+        repeats = 0,
+        longest = 0;
+      for (let i = 0; i < hz; i++) {
+        const pixels = frame((i * 1000) / hz);
+        const hash = createHash("sha1").update(pixels).digest("hex");
+        repeats = hash === last ? repeats + 1 : 0;
+        longest = Math.max(longest, repeats);
+        last = hash;
+      }
+      const hold = Math.round((longest * 1000) / hz);
+      if (hold > 50) frozen.push(`${motion} ${hz} Hz 停顿 ${hold} ms`);
+    }
+  }
+  assert.deepEqual(frozen, []);
+});
+test("挥爪的换格幅度分摊到多个刷新周期，躯干保持不透明", () => {
+  const { view, frame } = render();
+  view.pet = builtin("citrus");
+  view.scene = { motion: "wave" };
+  // 挥爪铺满动作中间 95% 的时间，共 16 拍，检查第一拍到第二拍。
+  const boundary = duration("wave") * (0.025 + 0.95 / 16);
+  const difference = (a: Buffer, b: Buffer) => {
+    let delta = 0;
+    for (let i = 0; i < a.length; i++) delta += Math.abs(a[i] - b[i]);
+    return delta;
+  };
+  for (const hz of [60, 144, 240]) {
+    const start = Buffer.from(frame(boundary - 60));
+    const total = difference(start, frame(boundary + 60));
+    let previous = start,
+      peak = 0;
+    for (let i = 1; i <= Math.ceil(0.12 * hz); i++) {
+      const current = Buffer.from(frame(boundary - 60 + (i * 1000) / hz));
+      assert.ok(current[(220 * 320 + 160) * 4 + 3] >= 250);
+      peak = Math.max(peak, difference(previous, current));
+      previous = current;
+    }
+    assert.ok(peak < total * 0.65, `${hz} Hz 单次变化占比 ${peak / total}`);
+  }
+});
 test("试装页左右走按时间换帧，独立横条优先于内置原画", async () => {
   const { view, frame } = render();
   view.pet = builtin("citrus");

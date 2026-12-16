@@ -1,4 +1,4 @@
-// 花伴设置窗与舞台入口，管理装扮、Codex 任务与双人互动。
+// 花伴小窝与舞台入口，管理桌宠找回、装扮、Codex 任务与双人互动。
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -15,7 +15,7 @@ import {
   Settings2,
   ChevronRight,
 } from "lucide-react";
-import { dress } from "./companion";
+import { dress, prepareTransition } from "./companion";
 import { routines } from "./exchange";
 import { Stage, Portrait } from "./canvas";
 import { wardrobe, outfits } from "./artwork";
@@ -961,6 +961,15 @@ function App() {
       <main>
         <div className="top">
           <strong>{tabs[tab]}</strong>
+          {tab === 0 && (
+            <button
+              disabled={busy}
+              onClick={() => run({ op: "recover" }, "桌宠已回到主屏右下角")}
+            >
+              <Home />
+              {s.prefs.dnd ? "关闭勿扰并找回" : "找回桌宠"}
+            </button>
+          )}
           {s.pending > 0 && <small>{s.pending} 封待投递</small>}
           {s.account && (
             <button disabled={busy} onClick={() => run({ op: "sync" })}>
@@ -1306,6 +1315,7 @@ atlas.src = "costume.png";
 void atlas
   .decode()
   .then(() => {
+    prepareTransition(document.createElement("canvas"));
     dress(atlas);
     createRoot(document.getElementById("root")!).render(<App />);
   })

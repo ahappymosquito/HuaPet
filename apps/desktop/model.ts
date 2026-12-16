@@ -1,4 +1,4 @@
-// 桌面窗口共享的状态、动作导入和有限命令集合，不含中转凭据。
+// 桌面窗口共享的状态、找回桌宠、动作导入和有限命令集合，不含中转凭据。
 import { slotNames, outfits, type LocalPet, type Slot } from "./artwork";
 import type { BodyFrame } from "./physics";
 import { z } from "zod";
@@ -254,6 +254,7 @@ export const command = z.discriminatedUnion("op", [
       "forget",
       "sync",
       "show",
+      "recover",
       "menu",
       "press",
       "drag",

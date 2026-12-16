@@ -1,4 +1,4 @@
-// 用记录式桌面适配器覆盖可见窗口位移、抛掷碰撞、输入抢占与恢复，完全不启动 Electron。
+// 离屏验证 Windows 避让、桌宠找回、窗口位移、碰撞和输入抢占。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -9,6 +9,11 @@ import {
   type BodyFrame,
 } from "../apps/desktop/physics";
 import { Desktop } from "../apps/desktop/desktop";
+import {
+  coversDisplay,
+  ensureVisible,
+  hidesStage,
+} from "../apps/desktop/visibility";
 import { Local } from "../apps/desktop/local";
 const area = { x: 0, y: 0, width: 1600, height: 870 };
 const left = { x: -1440, y: -200, width: 1440, height: 1040 };
@@ -33,6 +38,69 @@ function fixture() {
   desk.publish();
   return { db, frames, mouse, desk, hit: () => on };
 }
+test("Windows 报告忙碌或商店应用时，普通窗口下仍显示桌宠", () => {
+  for (const state of [2, 7]) {
+    assert.equal(
+      hidesStage(state, () => false),
+      false,
+      "状态 " + state,
+    );
+    assert.equal(
+      hidesStage(state, () => true),
+      true,
+    );
+  }
+  for (const state of [1, 3, 4])
+    assert.equal(
+      hidesStage(state, () => false),
+      true,
+    );
+  for (const state of [5, 6])
+    assert.equal(
+      hidesStage(state, () => true),
+      false,
+    );
+});
+test("副屏上区分桌面、普通最大化窗口和全屏应用", () => {
+  const info = Int32Array.of(40, -1920, -100, 0, 980, -1920, -100, 0, 940, 0);
+  const origin = Int32Array.of(-1920, -100);
+  const rect = Int32Array.of(0, 0, 1920, 1080);
+  assert.ok(coversDisplay("Game", rect, origin, info));
+  for (const shell of [
+    "Progman",
+    "WorkerW",
+    "Shell_TrayWnd",
+    "Shell_SecondaryTrayWnd",
+  ])
+    assert.ok(!coversDisplay(shell, rect, origin, info));
+  rect[3] -= 40;
+  assert.ok(!coversDisplay("Editor", rect, origin, info));
+});
+test("启动、系统收起窗口和主动找回都能显示舞台，普通轮询不重复唤起", () => {
+  const calls: string[] = [];
+  let visible = false,
+    minimized = false;
+  const stage = {
+    isVisible: () => visible,
+    isMinimized: () => minimized,
+    restore() {
+      minimized = false;
+      calls.push("restore");
+    },
+    showInactive() {
+      visible = true;
+      calls.push("show");
+    },
+  };
+  ensureVisible(stage, false);
+  ensureVisible(stage, false);
+  assert.deepEqual(calls, ["show"]);
+  visible = false;
+  minimized = true;
+  ensureVisible(stage, false);
+  ensureVisible(stage, true);
+  assert.deepEqual(calls, ["show", "restore", "show", "show"]);
+});
 test("窗口随脚步移动并持久化，收起动画和关闭散步都能停住", () => {
   const { db, desk, frames } = fixture();
   const start = desk.body.point.x;
@@ -167,7 +235,7 @@ test("日常表演期间不被自动散步打断，结束即可出发", () => {
   db.db.close();
 });
 test("刷新率变化时步幅和落点保持一致，起步与收势时双脚回到静止", () => {
-  for (const hz of [30, 60, 120, 144]) {
+  for (const hz of [30, 60, 120, 144, 165, 240]) {
     const b = new Body({ x: 260, y: 700 }, area, 145);
     b.walk(392);
     let last = b.point.x,

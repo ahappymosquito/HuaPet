@@ -1,5 +1,5 @@
-// 统一绘制本机角色、图集动作、信物与气泡，桌面和离屏预览共用。
-import { drawCompanion, poseFrame } from "./companion";
+// 桌面与预览共用的舞台，按连续时钟绘制角色重心、原画动作、信物与气泡。
+import { drawCompanion, poseTransition } from "./companion";
 import { builtin } from "../../packages/protocol";
 import { pen, type Ink } from "../../packages/animals";
 import { pickFrame, fallback, type LocalPet, type Slot } from "./artwork";
@@ -117,9 +117,17 @@ export function drawActor(
   const length = beatLength || duration(m);
   const style = p.skin === "plum" ? "plum" : (p.outfit ?? "berry");
   if (baked) {
-    // 身体轮廓、表情和衣饰都在原画里。舞台只负责位移、方向与落点。
-    f.angle = 0;
+    // 原画已经包含姿势，保留小幅重心变化。呼吸贯穿相邻动作，切换时不重置。
+    f.angle *= 0.28;
     f.sx = f.sy = 1;
+    if (m === "code") f.sy -= 0.012 * Math.sin((ms * Math.PI) / 220) ** 2;
+    if (m === "read") f.angle = 0.022 * Math.sin((ms * Math.PI) / 1400);
+    if (m === "walk") {
+      const stride = world.preview ? time / 720 : (body.stride * 256) / 84;
+      const step = Math.sin(stride * Math.PI * 2);
+      f.y = -0.016 * step ** 2;
+      f.angle = 0.021 * step;
+    }
     if (m === "skate") f.y = 0;
     if (m === "jump" || m === "cheer") {
       const u = ((ms / length) * (style === "melon" ? 3 : 2)) % 1;
@@ -167,6 +175,10 @@ export function drawActor(
       );
   const ownTilt = reduced ? 0 : body.tilt,
     squash = reduced ? 0 : body.squash;
+  const breath =
+    baked && !reduced
+      ? 0.012 * Math.sin((world.clock * Math.PI * 2) / 3000)
+      : 0;
   const h = size / 256;
   const { oval } = pen(c);
   c.save();
@@ -195,15 +207,7 @@ export function drawActor(
           squash * 0.62 -
           (baked ? 0 : 0.13) * (flow?.turn ?? 0),
       ),
-    h *
-      blend(
-        "tall",
-        1 +
-          (custom || (local && resting && m === "idle")
-            ? 0
-            : (f.sy - 1) * weight) -
-          squash,
-      ),
+    h * blend("tall", 1 + breath + (custom ? 0 : (f.sy - 1) * weight) - squash),
   );
   if (m === "rope") {
     c.save();
@@ -283,9 +287,9 @@ export function drawActor(
       phase,
       reduced ? 0 : world.look * dir,
       weight,
-      reduced
+      reduced || !baked
         ? 0
-        : poseFrame(
+        : poseTransition(
             m,
             ms,
             length,

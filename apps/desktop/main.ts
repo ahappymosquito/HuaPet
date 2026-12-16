@@ -1,4 +1,4 @@
-// 管理透明舞台、托盘、手势分派、Codex 本机任务与双端互动的窗口权限。
+// 管理透明舞台的显示与找回、托盘、手势、Codex 本机任务与双端互动权限。
 import {
   app,
   BrowserWindow,
@@ -19,7 +19,6 @@ import { bindStrip, importAtlas } from "./import-art";
 import { pathToFileURL } from "node:url";
 import { mkdirSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
-import koffi from "koffi";
 import {
   builtin,
   maxFile,
@@ -30,6 +29,11 @@ import {
 import { importFile } from "../../packages/petpack";
 import { command, tricks, groups, type Scene, type Bridge } from "./model";
 import { Desktop } from "./desktop";
+import {
+  avoidFullScreen,
+  ensureVisible,
+  notificationsBusy,
+} from "./visibility";
 import { currentOutfit } from "./artwork";
 import { Local } from "./local";
 import { fetchPackage, stagePackage, newer } from "./upgrade";
@@ -77,27 +81,35 @@ function editing(skin: Pet["skin"], draft?: string): LocalPet {
 }
 const entry = join(__dirname, "index.html");
 const url = pathToFileURL(entry).href;
-const query =
-  process.platform === "win32"
-    ? koffi
-        .load("shell32.dll")
-        .func("long __stdcall SHQueryUserNotificationState(_Out_ int *state)")
-    : null;
-function fullScreen() {
-  const out = [0];
-  return query && query(out) === 0 && [1, 2, 3, 4, 7].includes(out[0]);
-}
-function visibility() {
-  const hide =
-    locked || db.prefs.dnd || !!fullScreen() || journey(currentTrip()).away;
+function visibility(force = false) {
+  if (quitting) return;
+  const reason = locked
+    ? "解锁后桌宠会自动出现"
+    : db.prefs.dnd
+      ? "正在勿扰"
+      : journey(currentTrip()).away
+        ? "桌宠正在好友家，请先从托盘召回"
+        : avoidFullScreen()
+          ? "全屏或演示结束后桌宠会自动出现"
+          : "";
+  const hide = !!reason;
   if (hide !== hidden) {
     hidden = hide;
     desk.visibility(hide, performance.now());
     if (hide) {
       stage.hide();
       stage.webContents.send("play", { motion: "idle" });
-    } else stage.showInactive();
+    }
   }
+  if (!hide) ensureVisible(stage, force);
+  return reason;
+}
+function recoverPet() {
+  if (db.prefs.dnd) db.set("prefs", { ...db.prefs, dnd: false });
+  desk.refresh(true);
+  const reason = visibility(true);
+  notify();
+  return reason;
 }
 function nap() {
   desk.toggleSleep(performance.now());
@@ -199,8 +211,7 @@ function options(): MenuItemConstructorOptions[] {
     {
       label: "找回桌宠",
       click: () => {
-        if (db.prefs.dnd) toggle("dnd");
-        desk.refresh(true);
+        recoverPet();
       },
     },
     { type: "separator" },
@@ -499,6 +510,7 @@ async function execute(
     return {};
   }
   if (c.op === "state") return { state: snapshot() };
+  if (c.op === "recover") return { error: recoverPet() || undefined };
   if (
     c.op === "press" ||
     c.op === "drag" ||
@@ -685,7 +697,7 @@ function makeClient() {
     () => safeStorage.decryptString(Buffer.from(db.get("key", ""), "base64")),
     notify,
     play,
-    () => locked || hidden || !!fullScreen(),
+    () => locked || hidden || notificationsBusy(),
   );
 }
 async function start() {
@@ -820,7 +832,6 @@ async function start() {
     panel.loadFile(entry),
   ]);
   visibility();
-  if (!hidden) stage.showInactive();
   if (!db.get("introduced", false)) {
     panel.show();
     db.set("introduced", true);

@@ -1,4 +1,4 @@
-// 用脚底对齐的整帧原画播放噜噜和噜妹，保留狐狸与兔子的矢量绘制。
+// 按时间或步幅选择脚底对齐的原画，在换格处短暂混合，保留狐狸和兔子的矢量绘制。
 import { animal, type Ink, type Pose } from "../../packages/animals";
 import type { Pet } from "../../packages/protocol";
 import { outfits, type Outfit } from "./artwork";
@@ -7,6 +7,11 @@ export const frameSize = 176,
   frameCount = 180,
   columns = 6;
 let sheet: CanvasImageSource;
+let layer: Ink;
+export function prepareTransition(canvas: HTMLCanvasElement) {
+  canvas.width = canvas.height = frameSize;
+  layer = canvas.getContext("2d")!;
+}
 export function dress(texture: CanvasImageSource) {
   sheet = texture;
 }
@@ -147,6 +152,42 @@ export function poseFrame(
   }
   return sample(clips[m], ((t - 0.025) / 0.95) * (cycles[m] ?? 1));
 }
+type Transition = { from: number; to: number; amount: number };
+export function poseTransition(
+  m: Motion,
+  ms: number,
+  length: number,
+  clock: number,
+  style: Outfit | "plum",
+  stride: number,
+  asleep: boolean,
+): number | Transition {
+  // 在换格前后各取 24 ms。行走按实际步幅取样，停步时不靠时间继续走。
+  const at = (offset: number) =>
+    poseFrame(
+      m,
+      Math.max(0, ms + offset),
+      length,
+      Math.max(0, clock + offset),
+      style,
+      Math.max(0, stride + (m === "walk" ? (offset * 84) / (720 * 256) : 0)),
+      asleep,
+    );
+  const radius = 24;
+  const from = at(-radius),
+    to = at(radius);
+  if (from === to) return from;
+  // 复用播放表找到换格时刻，按绝对时间计算权重，跳帧后也不积累延迟。
+  let lo = -radius,
+    hi = radius;
+  for (let i = 0; i < 8; i++) {
+    const middle = (lo + hi) / 2;
+    if (at(middle) === from) lo = middle;
+    else hi = middle;
+  }
+  const u = (radius - hi) / (2 * radius);
+  return { from, to, amount: u * u * (3 - 2 * u) };
+}
 export function drawCompanion(
   c: Ink,
   skin: Pet["skin"],
@@ -154,7 +195,7 @@ export function drawCompanion(
   t: number,
   look = 0,
   effort = 1,
-  frame = 0,
+  frame: number | Transition = 0,
   outfit: Outfit = "berry",
 ) {
   if (skin !== "citrus" && skin !== "plum") {
@@ -163,15 +204,26 @@ export function drawCompanion(
   }
   const group = skin === "plum" ? outfits.length : outfits.indexOf(outfit);
   const cell = frameSize;
-  c.drawImage(
-    sheet,
-    (group * columns + (frame % columns)) * cell,
-    Math.floor(frame / columns) * cell,
-    cell,
-    cell,
-    8,
-    0,
-    240,
-    240,
-  );
+  function tile(ctx: Ink, index: number, x: number, width: number) {
+    ctx.drawImage(
+      sheet,
+      (group * columns + (index % columns)) * cell,
+      Math.floor(index / columns) * cell,
+      cell,
+      cell,
+      x,
+      0,
+      width,
+      width,
+    );
+  }
+  if (typeof frame === "number") return tile(c, frame, 8, 240);
+  // 两张透明原画在独立小画布上按权重相加，避免身体变透或背景被提亮。
+  layer.clearRect(0, 0, cell, cell);
+  layer.globalCompositeOperation = "lighter";
+  layer.globalAlpha = 1 - frame.amount;
+  tile(layer, frame.from, 0, cell);
+  layer.globalAlpha = frame.amount;
+  tile(layer, frame.to, 0, cell);
+  c.drawImage(layer.canvas, 8, 0, 240, 240);
 }

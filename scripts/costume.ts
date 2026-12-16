@@ -1,8 +1,16 @@
-// 构建、测试和离屏预览加载同一张预生成透明动作图集。
+// 为构建、测试和离屏预览加载透明动作图集并准备换格画布。
 import { createCanvas, loadImage } from "@napi-rs/canvas";
-import { frameSize, frameCount, columns } from "../apps/desktop/companion";
+import {
+  frameSize,
+  frameCount,
+  columns,
+  prepareTransition,
+} from "../apps/desktop/companion";
 import { outfits } from "../apps/desktop/artwork";
 export async function costume() {
+  prepareTransition(
+    createCanvas(frameSize, frameSize) as unknown as HTMLCanvasElement,
+  );
   const img = await loadImage("apps/desktop/art/frames.png");
   if (
     img.width !== frameSize * columns * (outfits.length + 1) ||

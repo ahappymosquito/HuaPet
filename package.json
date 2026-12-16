@@ -1,7 +1,7 @@
 {
   "name": "huapet",
   "productName": "HuaPet",
-  "version": "0.3.7",
+  "version": "0.3.8",
   "private": true,
   "description": "花伴 · 双人桌宠与来访信箱",
   "author": "HuaPet",
@@ -11,6 +11,7 @@
   "scripts": {
     "check": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
+    "probe:codex-pet": "node scripts/probe-codex-pet.mjs",
     "build": "node scripts/build.mjs",
     "start": "npm run build && electron .",
     "make": "npm run build && electron-forge make --platform=win32 --arch=x64",
@@ -39,6 +40,7 @@
   "devDependencies": {
     "@electron-forge/cli": "^8.0.1",
     "@electron-forge/maker-zip": "^8.0.1",
+    "@electron/asar": "^4.3.4",
     "@napi-rs/canvas": "^1.2.1",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",

@@ -2,6 +2,31 @@
 
 截至 2026-12-16，**如果希望右键点一只宠物，另一台电脑上的宠物就接花，直接使用花伴已有的「寄心意给 TA」即可。** 如果还要保留 Codex 桌宠原生对话，用花伴托盘提供快捷菜单，或为 Codex 开发本机 MCP 工具。若要求在 Codex 原生宠物本体上增加右键项并远程驱动其动作，当前公开接口无法满足。以下区分安装包静态证据、官方支持、花伴实测与后续建议。
 
+## 显示智能伙伴能否只打开花伴
+
+**当前没有找到可用的公开转发入口。** 2026-12-16 在 Windows 包 `26.1212.5370.0`、内部版本 `26.1212.41730` 上核对的是左下角个人菜单。菜单旁的 `Alt+Win+P` 只提示快捷键。点击本身直接调用 `avatarOverlay.toggle`，修改按键绑定不改变这个回调。
+
+[复测脚本](../scripts/probe-codex-pet.mjs)只读本机安装包，校验版本与三个片段的 SHA-256 后，在 Node 中调用原有的菜单回调、服务转发方法和管理器切换方法。模拟 Windows 普通桌面模式，记录窗口请求，不加载 Electron 或操作实际窗口。
+
+| 输入 | 菜单传值 | 原生管理器结果 |
+| --- | --- | --- |
+| 已隐藏，点击显示 | `open: true` | 调用一次 `open`，要求显示宠物视图 |
+| 已显示，点击隐藏 | `open: false` | 调用一次 `dismiss` |
+| 禁用伙伴，模拟显示回调 | `open: true` | 直接返回 |
+| 实时会话占用，模拟显示回调 | `open: true` | 直接返回 |
+
+四组都没有调用快捷键入口。后两组只测试管理器的保护条件，不能推断禁用时仍有菜单。继续静态核对 `open → ensureWindow`，它复用原生窗口或创建路由为 `/avatar-overlay` 的窗口。测试未覆盖真实窗口显示、系统快捷键注册和其他 Codex 版本。
+
+[官方伙伴说明](https://learn.chatgpt.com/docs/pets)允许换形象、选 Mini 和改快捷键。换成花伴图集仍由 Codex 绘制，Mini 仍有原生控件。[Hooks 事件表](https://learn.chatgpt.com/docs/hooks)没有提供可取消这次点击的事件。若只需桌面留一只，隐藏 Codex 伙伴并独立启动花伴即可。花伴已在运行时，托盘的「找回桌宠」会解除勿扰并重置位置，仍受全屏和锁屏保护。
+
+在已安装依赖的仓库根目录运行以下 PowerShell 命令。该检查依赖指定版本的 Windows 安装包，独立于 `npm test`。版本或片段不匹配时停止，需要重新核对调用路径。
+
+```powershell
+$codex = Get-AppxPackage -Name OpenAI.Codex -ErrorAction Stop
+if (-not $codex) { throw '当前用户未找到 Codex 安装包' }
+npm.cmd run probe:codex-pet -- (Join-Path $codex.InstallLocation 'app\resources')
+```
+
 ## 串门原型验证
 
 **原生桌宠能替换已有动作的画面，无法靠宠物包增加「去好友家串门」按钮和两个新动作。花伴能自行实现这段互动，Codex Hook 可选择性地触发本机动作。** 以下是 0.3.6 的分项验证。没有在 Windows 上启动窗口、连接生产中转或修改已安装的 Codex。

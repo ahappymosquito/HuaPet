@@ -1,6 +1,6 @@
 // 打包两个 Electron 进程、受限桥接和中转入口，生成同源托盘图标。
 import { build } from "esbuild";
-import { mkdir, writeFile, copyFile } from "node:fs/promises";
+import { mkdir, writeFile, copyFile, cp } from "node:fs/promises";
 import { createCanvas, Path2D } from "@napi-rs/canvas";
 import pngToIco from "png-to-ico";
 import { animal } from "../packages/animals.ts";
@@ -29,12 +29,14 @@ await Promise.all([
       "apps/relay/start.ts",
       "apps/relay/enroll.ts",
       "apps/relay/backup.ts",
+      "apps/relay/setup.ts",
     ],
     outdir: "dist/relay",
     platform: "node",
     packages: "external",
     outExtension: { ".js": ".cjs" },
   }),
+  cp("apps/relay/public", "dist/relay/public", { recursive: true }),
   copyFile("apps/desktop/index.html", "dist/index.html"),
   copyFile("apps/desktop/style.css", "dist/style.css"),
 ]);

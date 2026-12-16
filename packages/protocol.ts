@@ -130,6 +130,7 @@ export const page = z.object({
   revoked: z.array(uuid),
   door: door.optional(),
   actionsOnly: z.literal(true).optional(),
+  managed: z.boolean().optional(),
 });
 export const lifetime = 7 * 86400000;
 export const maxFile = 10 * 1024 * 1024;

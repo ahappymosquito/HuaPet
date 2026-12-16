@@ -18,8 +18,22 @@ async function setup(t: TestContext, share = true) {
   const clips: Record<string, Scene[]> = { a: [], b: [] };
   const root = mkdtempSync(join(tmpdir(), "huapet-door-"));
   const dir = join(root, "relay");
-  const app = createRelay(dir, 0);
-  const url = await app.listen({ host: "127.0.0.1", port: 0 });
+  let app = createRelay(dir, 0);
+  let url = await app.listen({ host: "127.0.0.1", port: 0 });
+  // Windows 偶尔分配到 Fetch 禁止的端口，只在命中该限制时重新分配。
+  try {
+    await fetch(url + "/healthz").then((r) => r.json());
+  } catch (e) {
+    if (!(
+      e instanceof TypeError &&
+      e.cause instanceof Error &&
+      e.cause.message === "bad port"
+    ))
+      throw e;
+    await app.close();
+    app = createRelay(dir, 0);
+    url = await app.listen({ host: "127.0.0.1", port: 0 });
+  }
   const admin = new Store(dir);
   const clients: Sync[] = [];
   const busy = { value: false };

@@ -96,7 +96,7 @@ export const command = z.discriminatedUnion("op", [
       "invite",
       "import",
       "unlink",
-
+      "forget",
       "sync",
       "show",
       "menu",
@@ -126,6 +126,7 @@ export type Snapshot = {
   pair?: string;
   shared?: string;
   actionsOnly: boolean;
+  managed?: boolean;
   door?: Door;
   schedule?: Schedule & { next: number };
   error?: string;

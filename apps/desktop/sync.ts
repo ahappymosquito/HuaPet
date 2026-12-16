@@ -103,6 +103,7 @@ export class Sync {
       peer: this.peer,
       shared: this.shared,
       actionsOnly: this.actionsOnly,
+      managed: this.db.get("managed", false),
       door: this.db.door ?? undefined,
       schedule: plan && {
         pair: plan.pair,

@@ -153,6 +153,13 @@ export class Local {
     const row = this.db.prepare("SELECT v FROM assets WHERE id=?").get(id);
     return row ? JSON.parse(String(row.v)) : undefined;
   }
+  forget() {
+    this.tx(() => {
+      this.db.exec(
+        "DELETE FROM assets; DELETE FROM queue; DELETE FROM mail WHERE json_extract(v,'$.mock') IS NULL; DELETE FROM kv WHERE k IN ('key','server','account','pair','peer','cursor','door','shared','schedule','actionsOnly','managed','failed')",
+      );
+    });
+  }
   apply(data: z.infer<typeof page>, allowPlay: boolean) {
     const play: Letter[] = [];
     this.tx(() => {
@@ -171,6 +178,7 @@ export class Local {
       this.set("peer", data.peer);
       this.set("door", data.door);
       this.set("actionsOnly", !!data.actionsOnly);
+      this.set("managed", !!data.managed);
       const shared = this.get<string | null>("shared", null);
       if (data.door && shared && data.door.current !== shared)
         this.setShared(null);

@@ -319,6 +319,14 @@ async function execute(
     const m = db.simulate(c.kind);
     if (client.active) void client.present(m);
   }
+  if (c.op === "forget") {
+    client.stop();
+    await client.running;
+    db.forget();
+    client = makeClient();
+    notify();
+    return {};
+  }
   if (c.op === "enter") {
     if (!safeStorage.isEncryptionAvailable())
       return { error: "系统保护存储不可用" };
@@ -368,15 +376,18 @@ async function execute(
   notify();
   return {};
 }
-async function start() {
-  db = new Local(join(app.getPath("userData"), "home.sqlite"));
-  client = new Sync(
+function makeClient() {
+  return new Sync(
     db,
     () => safeStorage.decryptString(Buffer.from(db.get("key", ""), "base64")),
     notify,
     play,
     () => locked || hidden || !!fullScreen(),
   );
+}
+async function start() {
+  db = new Local(join(app.getPath("userData"), "home.sqlite"));
+  client = makeClient();
   panel = createWindow(false);
   stage = createWindow(true);
   stage.setIgnoreMouseEvents(true, { forward: true });

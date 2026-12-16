@@ -27,6 +27,7 @@ import {
 } from "../../packages/protocol";
 import { normalize } from "../../packages/petpack";
 import { Store, hash, secret } from "./db";
+import { registerPortal } from "./portal";
 
 function check(value: unknown, statusCode = 403): asserts value {
   if (!value) throw Object.assign(Error(), { statusCode });
@@ -81,6 +82,7 @@ export function createRelay(dir: string, reserve = 5 * 1024 ** 3) {
     )
       user(req);
   });
+  registerPortal(app, s, (id) => sockets.get(id)?.close());
   app.get("/healthz", async () => ({ ok: true }));
   app.get("/readyz", async () => {
     accessSync(s.assets, constants.W_OK);
@@ -100,6 +102,13 @@ export function createRelay(dir: string, reserve = 5 * 1024 ** 3) {
         Date.now(),
       );
       check(row, 400);
+      check(
+        !s.one(
+          "SELECT 1 FROM accounts WHERE disabled=1 AND (a=? OR b=?)",
+          row.owner,
+          row.owner,
+        ),
+      );
       s.run("INSERT OR REPLACE INTO users VALUES(?,?)", row.owner, hash(token));
       return row.owner;
     });
@@ -170,6 +179,7 @@ export function createRelay(dir: string, reserve = 5 * 1024 ** 3) {
     const u = user(req),
       p = s.pair(u);
     check(p && p.pair === routeId(req));
+    check(!s.one("SELECT 1 FROM accounts WHERE pair=?", p.pair), 409);
     s.tx(() => {
       s.run("DELETE FROM members WHERE pair=?", p.pair);
       s.run("DELETE FROM doors WHERE pair=?", p.pair);
@@ -441,6 +451,7 @@ export function createRelay(dir: string, reserve = 5 * 1024 ** 3) {
     return page.parse({
       ...p,
       actionsOnly: true,
+      managed: !!s.one("SELECT 1 FROM accounts WHERE pair=?", p.pair),
       door: s.door(u, p.pair, p.peer),
       reset,
       more,

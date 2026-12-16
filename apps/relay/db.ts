@@ -1,4 +1,4 @@
-// SQLite 单写事务、私有素材回收及管理员设备入驻码。
+// 管理设备、情侣账户和注册策略，串行写入 SQLite 并回收过期记录。
 import { DatabaseSync } from "node:sqlite";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync, rmSync } from "node:fs";
@@ -34,7 +34,13 @@ export class Store {
    INSERT OR IGNORE INTO doors(user,pair,current)
      SELECT m.user,m.pair,(SELECT id FROM versions WHERE owner=m.user AND pair=m.pair AND revoked=0 ORDER BY rowid DESC LIMIT 1)
      FROM members m;
-   PRAGMA user_version=2;`);
+   CREATE TABLE IF NOT EXISTS accounts(name TEXT PRIMARY KEY, salt TEXT NOT NULL, verifier TEXT NOT NULL, pair TEXT UNIQUE, a TEXT UNIQUE, b TEXT UNIQUE, disabled INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
+   CREATE UNIQUE INDEX IF NOT EXISTS single_admin ON accounts((1)) WHERE pair IS NULL;
+   CREATE TABLE IF NOT EXISTS site(id INTEGER PRIMARY KEY CHECK(id=1), registration INTEGER NOT NULL DEFAULT 0, capacity INTEGER NOT NULL DEFAULT 20, setup TEXT, expires INTEGER);
+   INSERT OR IGNORE INTO site(id) VALUES(1);
+   CREATE TABLE IF NOT EXISTS tickets(digest TEXT PRIMARY KEY, expires INTEGER NOT NULL);
+   CREATE TABLE IF NOT EXISTS websessions(digest TEXT PRIMARY KEY,name TEXT NOT NULL REFERENCES accounts(name),expires INTEGER NOT NULL);
+   PRAGMA user_version=3;`);
   }
   tx<T>(fn: () => T) {
     this.db.exec("BEGIN IMMEDIATE");
@@ -104,6 +110,8 @@ export class Store {
       cut = now - lifetime;
     this.tx(() => {
       this.run("DELETE FROM codes WHERE expires<=?", now);
+      this.run("DELETE FROM tickets WHERE expires<=?", now);
+      this.run("DELETE FROM websessions WHERE expires<=?", now);
       this.run("DELETE FROM invites WHERE expires<=?", now);
       this.run("DELETE FROM events WHERE created<=?", cut);
       this.run("DELETE FROM visits WHERE created<=?", cut);

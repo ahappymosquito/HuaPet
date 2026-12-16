@@ -1,0 +1,292 @@
+/* 双人信箱的响应式页面、设备状态、记录列表和一次性密钥弹窗。 */
+:root {
+  color-scheme: light;
+  --ink: #263f46;
+  --muted: #566f75;
+  --action: #245a70;
+  --line: #e1e7e5;
+  font:
+    16px/1.6 "Microsoft YaHei",
+    "PingFang SC",
+    system-ui,
+    sans-serif;
+  color: var(--ink);
+  background: #f9f7f2;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+header,
+main,
+footer {
+  width: min(980px, 92%);
+  margin: auto;
+}
+header,
+.brand,
+nav,
+.actions,
+.row,
+.item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+header,
+.row,
+.item {
+  justify-content: space-between;
+}
+header {
+  padding: 23px 0;
+}
+.brand {
+  font-weight: 800;
+  font-size: 22px;
+}
+.brand small {
+  border-left: 1px solid #ced4cf;
+  padding-left: 14px;
+}
+small,
+footer,
+.muted {
+  font-size: 14px;
+  color: var(--muted);
+  font-weight: 400;
+}
+a {
+  color: var(--action);
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+h1 {
+  font-size: clamp(27px, 4vw, 38px);
+  line-height: 1.35;
+  margin: 6px 0;
+}
+h2 {
+  font-size: 21px;
+}
+h3 {
+  font-size: 17px;
+}
+p {
+  color: var(--muted);
+  font-size: 15px;
+}
+#sky {
+  background: #d9edf3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-radius: 26px;
+  overflow: hidden;
+}
+#sky > div {
+  padding: 29px 0 29px 4%;
+  flex: 1;
+}
+#eyebrow {
+  color: var(--action);
+  font-weight: 700;
+  letter-spacing: 2px;
+  font-size: 13px;
+}
+.art {
+  width: 34%;
+  align-self: end;
+}
+#notice {
+  color: #a83822;
+  margin: 18px 0;
+  overflow-wrap: anywhere;
+}
+#notice:empty {
+  height: 4px;
+  margin: 10px;
+}
+#content {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+article,
+dialog {
+  padding: clamp(20px, 3vw, 30px);
+  border-radius: 21px;
+  background: white;
+  border: 1px solid var(--line);
+  box-shadow: 0 4px 12px #24475006;
+}
+article,
+form {
+  display: grid;
+  gap: 17px;
+  align-content: start;
+}
+.wide {
+  grid-column: 1/-1;
+}
+.entry {
+  grid-column: 1/-1;
+  width: min(485px, 100%);
+  justify-self: center;
+}
+button,
+input {
+  font: inherit;
+  border: 0;
+  border-radius: 11px;
+  padding: 11px 17px;
+}
+button {
+  font-size: 15px;
+  color: white;
+  background: var(--action);
+  cursor: pointer;
+  font-weight: 600;
+}
+button:hover {
+  filter: brightness(0.92);
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+.light {
+  color: var(--action);
+  background: #eaf3f6;
+}
+.warn {
+  background: #fff1ed;
+  color: #aa422e;
+}
+.quiet {
+  background: none;
+  color: var(--action);
+  padding: 5px 7px;
+}
+nav {
+  gap: 3px;
+}
+input {
+  color: var(--ink);
+  border: 1px solid #cbd8d8;
+  width: 100%;
+  min-width: 0;
+  margin-top: 5px;
+}
+label {
+  font-size: 14px;
+  font-weight: 600;
+}
+input[type="checkbox"] {
+  width: auto;
+  accent-color: var(--action);
+  vertical-align: middle;
+}
+button:focus-visible,
+input:focus {
+  outline: 3px solid #edac61;
+  outline-offset: 2px;
+}
+.status,
+.slot {
+  border-radius: 20px;
+  background: #f5f3ee;
+  color: #566668;
+  padding: 5px 12px;
+  font-size: 13px;
+}
+.yes {
+  background: #e1f3e8;
+  color: #26654d;
+}
+.slot {
+  font-weight: 800;
+  font-size: 18px;
+  background: #ffead5;
+  color: #914c2a;
+}
+.b {
+  background: #e5effa;
+  color: var(--action);
+}
+.item {
+  border-top: 1px solid var(--line);
+  padding: 15px 0;
+  overflow-wrap: anywhere;
+}
+.item:last-child {
+  padding-bottom: 0;
+}
+.item span {
+  flex: 1;
+  min-width: 130px;
+}
+.item small {
+  display: block;
+}
+.item b {
+  font-size: 14px;
+}
+.empty {
+  padding: 25px 0;
+  text-align: center;
+  background: #f7faf9;
+  border-radius: 15px;
+}
+dialog {
+  max-width: min(470px, 94%);
+  color: var(--ink);
+}
+dialog::backdrop {
+  background: #162d3b66;
+}
+dialog input {
+  font-family: monospace;
+  margin: 18px 0;
+}
+footer {
+  text-align: center;
+  padding: 32px 0;
+}
+@media (max-width: 700px) {
+  #content {
+    grid-template-columns: 1fr;
+    gap: 15px;
+  }
+  #sky > div {
+    padding: 20px;
+  }
+  .art {
+    width: 29%;
+  }
+  #subtitle {
+    font-size: 13px;
+  }
+  header {
+    padding: 16px 0;
+  }
+  .brand small {
+    display: none;
+  }
+  .item {
+    gap: 7px;
+  }
+  nav button {
+    font-size: 13px;
+  }
+  .row {
+    gap: 7px;
+  }
+}

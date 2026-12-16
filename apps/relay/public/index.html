@@ -1,0 +1,106 @@
+<!doctype html>
+<!-- 花伴中转的登录、情侣收信箱和管理员页面，静态资源均来自本机。 -->
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>花伴 · 双人信箱</title>
+    <link rel="stylesheet" href="/panel.css" />
+    <script defer src="/panel.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <svg width="38" height="38" viewBox="0 0 40 40" aria-hidden="true">
+          <rect x="1" y="1" width="38" height="38" rx="13" fill="#245a70" />
+          <path d="M8 14h24v16H8z" fill="#fff5dd" />
+          <path
+            d="M8 14l12 9 12-9"
+            fill="none"
+            stroke="#df9d74"
+            stroke-width="2"
+          />
+          <path
+            d="M20 17Q9 9 16 7Q19 6 20 9Q21 6 24 7Q31 9 20 17"
+            fill="#ff987b"
+          /></svg
+        >花伴 <small>双人信箱</small>
+      </div>
+      <nav id="nav"></nav>
+    </header>
+    <main>
+      <section id="sky">
+        <div>
+          <p id="eyebrow">花伴中转</p>
+          <h1 id="title">两个人的来信</h1>
+          <p id="subtitle">正在连接中转…</p>
+        </div>
+        <svg class="art" viewBox="0 0 340 200" aria-hidden="true">
+          <g fill="#fffdf4">
+            <path d="M11 58q0-14 16-13q11-29 34-9q13-3 18 10q12 0 13 12z" />
+            <path d="M245 37q0-10 14-10q9-23 29-6q20-5 26 16z" />
+          </g>
+          <path
+            d="M30 143C86 53 160 154 175 72S76 13 132 54S252 43 284 78"
+            fill="none"
+            stroke="#6498a9"
+            stroke-width="2.5"
+            stroke-dasharray="6 7"
+          />
+          <g stroke="#5d3e36" stroke-width="3" stroke-linejoin="round">
+            <path d="M225 175V88h15v87" fill="#daa473" />
+            <path d="M174 125V85q0-30 28-30h59q26 0 26 30v40z" fill="#f57d5b" />
+            <path d="M174 125V85q0-30 28-30t28 30v40z" fill="#ffa27b" />
+            <path d="M183 85h37v6h-37z" fill="#694845" />
+            <path d="M249 93V39h28v15h-28" fill="#ffe185" />
+            <circle cx="249" cy="93" r="6" fill="#fee7be" />
+            <g transform="rotate(-13 118 74)">
+              <rect
+                x="81"
+                y="56"
+                width="65"
+                height="44"
+                rx="5"
+                fill="#fffaed"
+              />
+              <path d="M81 59l32 25 33-25" fill="none" />
+              <path
+                d="M113 90q-20-15-6-18q5 0 6 5q7-10 12 0q1 6-12 13"
+                fill="#fe886b"
+                stroke-width="2"
+              />
+            </g>
+          </g>
+          <path d="M0 200q35-76 129-43q100-28 211 4v39" fill="#94ccac" />
+          <path d="M92 200q107-58 248-19v19" fill="#77bca3" />
+          <g fill="#fff6cd">
+            <path
+              d="M145 122l4 9 8 4-8 3-4 10-4-10-8-3 8-4zM300 100l4 8 7 3-7 3-4 9-3-9-7-3 7-3z"
+            />
+            <circle cx="280" cy="160" r="4" />
+            <circle cx="65" cy="170" r="5" />
+          </g>
+        </svg>
+      </section>
+      <div id="notice" role="status"></div>
+      <section id="content"></section>
+    </main>
+    <footer>
+      花伴 HuaPet ·
+      <a
+        href="https://github.com/ahappymosquito/HuaPet/releases/latest"
+        rel="noreferrer"
+        >下载桌宠与自部署包 ↗</a
+      >
+    </footer>
+    <dialog id="secret">
+      <h2 id="keyTitle"></h2>
+      <p id="hint"></p>
+      <input readonly aria-label="一次性密钥" id="value" />
+      <div class="actions">
+        <button id="copy">复制</button
+        ><button class="light" id="done">已保存，关闭</button>
+      </div>
+    </dialog>
+  </body>
+</html>

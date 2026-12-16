@@ -358,15 +358,15 @@ function Pair({ s, run }: { s: Snapshot; run: Run }) {
       {!s.account ? (
         <>
           <p>
-            本地养宠无需联网。要互相互动，请向中转管理员领取一个 15
-            分钟内有效的入驻码。
+            在浏览器打开下方中转地址，登录情侣账户。两人各选一个位置，申请自己的连接密钥，15
+            分钟内有效。连接后自动配对。
           </p>
           <label>
             中转地址
             <input value={url} onChange={(e) => setUrl(e.target.value)} />
           </label>
           <label>
-            设备入驻码
+            连接密钥或旧版入驻码
             <input
               type="password"
               value={value}
@@ -386,7 +386,9 @@ function Pair({ s, run }: { s: Snapshot; run: Run }) {
         </>
       ) : (
         <>
-          <p>本机编号　{s.account}</p>
+          <p>
+            {s.managed ? "已连接情侣账户 · " : ""}本机编号　{s.account}
+          </p>
           {s.peer ? (
             <>
               <p>对方编号　{s.peer}</p>
@@ -400,18 +402,27 @@ function Pair({ s, run }: { s: Snapshot; run: Run }) {
               ) : (
                 <p>当前中转未提供门牌，仍可手动互动。</p>
               )}
-              <p>
-                解除后双方会停止投递并清理配对信件和素材缓存。对方已经另存的副本无法收回。
-              </p>
-              <button
-                className="danger"
-                onClick={() =>
-                  confirm("解除这段配对，并清除双方的配对信件和共享？") &&
-                  run({ op: "unlink" }, "已解除配对")
-                }
-              >
-                解除配对
-              </button>
+              {s.managed ? (
+                <p>
+                  请在情侣后台管理两个位置的密钥。换机后可从这里移除旧连接。
+                </p>
+              ) : (
+                <>
+                  {" "}
+                  <p>
+                    解除后双方会停止投递并清理配对信件和素材缓存。对方已经另存的副本无法收回。
+                  </p>
+                  <button
+                    className="danger"
+                    onClick={() =>
+                      confirm("解除这段配对，并清除双方的配对信件和共享？") &&
+                      run({ op: "unlink" }, "已解除配对")
+                    }
+                  >
+                    解除配对
+                  </button>
+                </>
+              )}
             </>
           ) : (
             <>
@@ -449,6 +460,15 @@ function Pair({ s, run }: { s: Snapshot; run: Run }) {
               </button>
             </>
           )}
+          <button
+            onClick={() =>
+              confirm(
+                "移除本机连接、同步信件和待发记录？保留桌宠和对方的数据。要作废凭据，请在后台撤销设备。",
+              ) && run({ op: "forget" }, "已移除本机连接")
+            }
+          >
+            移除本机连接
+          </button>
         </>
       )}
     </>

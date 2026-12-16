@@ -1,4 +1,4 @@
-// 管理透明舞台、托盘、全屏避让、系统保护凭据以及各窗口的命令权限。
+// 管理透明舞台、托盘、手势分派、Codex 本机任务与双端互动的窗口权限。
 import {
   app,
   BrowserWindow,
@@ -9,9 +9,13 @@ import {
   powerMonitor,
   safeStorage,
   dialog,
+  shell,
   type MenuItemConstructorOptions,
 } from "electron";
 import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+import type { LocalPet, Art } from "./artwork";
+import { bindStrip, importAtlas } from "./import-art";
 import { pathToFileURL } from "node:url";
 import { mkdirSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
@@ -30,6 +34,10 @@ import { Local } from "./local";
 import { fetchPackage, stagePackage, newer } from "./upgrade";
 import type { UpdateInfo } from "./model";
 import { Sync } from "./sync";
+import { CodexController } from "./codex-controller";
+import { demoOuting, journey } from "./journey";
+import { statusNames } from "./tasks";
+let codex: CodexController;
 declare const UPDATE_KEY: string, DESKTOP_VERSION: string;
 const profile = process.env.HUAPET_PROFILE || "Pajamas";
 if (profile && /^[a-zA-Z0-9_-]{1,32}$/.test(profile)) {
@@ -46,7 +54,24 @@ let desk: Desktop,
   locked = false,
   hidden = false,
   quitting = false,
-  imported: Pet | undefined;
+  imported: { pet: LocalPet; draft: string } | undefined;
+function draftPet(pet: LocalPet) {
+  imported = { pet, draft: randomUUID() };
+  return { imported: pet, draft: imported.draft };
+}
+function localPet() {
+  return { ...db.pet, ...db.get<Art>("artwork", {}) };
+}
+function editing(skin: Pet["skin"], draft?: string): LocalPet {
+  if (draft && draft !== imported?.draft) throw Error("试装已更新，请重新导入");
+  const pet = draft
+    ? imported!.pet
+    : db.pet.skin === skin
+      ? localPet()
+      : builtin(skin === "custom" ? "fox" : skin);
+  if (pet.skin !== skin) throw Error("请重新导入");
+  return pet;
+}
 const entry = join(__dirname, "index.html");
 const url = pathToFileURL(entry).href;
 const query =
@@ -60,7 +85,8 @@ function fullScreen() {
   return query && query(out) === 0 && [1, 2, 3, 4, 7].includes(out[0]);
 }
 function visibility() {
-  const hide = locked || db.prefs.dnd || !!fullScreen();
+  const hide =
+    locked || db.prefs.dnd || !!fullScreen() || journey(currentTrip()).away;
   if (hide !== hidden) {
     hidden = hide;
     desk.visibility(hide, performance.now());
@@ -82,6 +108,28 @@ function doTrick(motion: keyof typeof tricks) {
     desk.walk(performance.now());
     panel.webContents.send("play", { motion });
   } else play({ motion });
+}
+function openTask(key?: number) {
+  void codex
+    .open(key)
+    .catch((e) =>
+      dialog.showMessageBox({ type: "warning", message: e.message }),
+    );
+}
+function taskOptions(): MenuItemConstructorOptions[] {
+  const items: MenuItemConstructorOptions[] = codex.state.tasks.map((t) => ({
+    label:
+      "任务 " +
+      t.key +
+      " · " +
+      statusNames[t.status] +
+      " · " +
+      new Date(t.at).toLocaleTimeString(),
+    click: () => openTask(t.key),
+  }));
+  if (items.length) items.push({ type: "separator" });
+  items.push({ label: "新建 Codex 对话", click: () => openTask() });
+  return items;
 }
 function options(): MenuItemConstructorOptions[] {
   const prefs = db.prefs;
@@ -168,15 +216,53 @@ function options(): MenuItemConstructorOptions[] {
       })),
     });
   }
+  if (codex.state.enabled)
+    items.splice(
+      1,
+      0,
+      {
+        label: "Codex 任务 · " + codex.state.tasks.length,
+        submenu: taskOptions(),
+      },
+      {
+        label: "摸摸头",
+        enabled: !desk.asleep,
+        click: () => play({ motion: "pat" }),
+      },
+    );
+  const trip = currentTrip();
+  if (demoAt)
+    items.splice(1, 0, {
+      label: "结束串门演示",
+      click: () => {
+        demoAt = 0;
+        notify();
+      },
+    });
+  else if (target && trip)
+    for (const { action, label } of journey(trip).buttons) {
+      const id = action === "invite" ? randomUUID() : trip.current!.id;
+      items.splice(1, 0, {
+        label,
+        click: () => {
+          void client.travel({ action, id, pair: target }).catch(() =>
+            dialog.showMessageBox({
+              type: "warning",
+              message: "未能更新串门，请检查网络、桌宠状态和接待设置",
+            }),
+          );
+        },
+      });
+    }
   return items;
 }
 function refreshTray() {
   tray.setContextMenu(Menu.buildFromTemplate(options()));
 }
-function contextMenu() {
+function contextMenu(template = options()) {
   desk.menu = true;
   desk.hover(true, performance.now());
-  Menu.buildFromTemplate(options()).popup({
+  Menu.buildFromTemplate(template).popup({
     window: stage,
     callback: () => {
       desk.menu = false;
@@ -190,9 +276,45 @@ function show() {
   if (db.mail().some((m) => !m.seen)) panel.webContents.send("inbox");
 }
 let lastPair: string | undefined;
+let demoAt = 0,
+  tripKey = "",
+  hosting = false;
+function currentTrip() {
+  return client.pair ? client.outing : demoOuting(demoAt, Date.now());
+}
+function snapshot() {
+  return {
+    ...client.state(),
+    pet: localPet(),
+    codex: codex.state,
+    outing: currentTrip(),
+    demo: !!demoAt && !client.pair,
+  };
+}
 function notify() {
   if (quitting) return;
-  const state = client.state();
+  if (demoAt && (client.pair || !currentTrip())) demoAt = 0;
+  const state = snapshot();
+  const event = journey(state.outing),
+    visit = state.outing?.current;
+  if (event.key !== tripKey) {
+    const previous = tripKey;
+    tripKey = event.key;
+    hosting = event.visitor;
+    visibility();
+    if (!hidden && !desk.asleep && !db.prefs.reduced) {
+      if (visit?.phase === "pending" && !visit.host)
+        play({ motion: "wave", slot: "depart" });
+      else if (
+        visit?.phase === "gift" &&
+        !visit.host &&
+        db.get("lastGift", "") !== visit.id
+      ) {
+        if (!state.demo) db.set("lastGift", visit.id);
+        play({ motion: "hug", slot: "return" });
+      } else if (previous.includes("/away/false")) play({ motion: "wave" });
+    }
+  }
   if (lastPair && lastPair !== state.pair) play({ motion: "idle" });
   lastPair = state.pair;
   refreshTray();
@@ -202,9 +324,11 @@ function notify() {
     mail: state.mail.filter((m) => !m.seen).slice(0, 1),
   });
   tray.setToolTip(
-    state.mail.some((m) => !m.seen)
-      ? "花伴 · 有新爪印"
-      : "花伴 · " + state.pet.displayName,
+    visit
+      ? "花伴 · " + event.hint
+      : state.mail.some((m) => !m.seen)
+        ? "花伴 · 有新爪印"
+        : "花伴 · " + state.pet.displayName,
   );
 }
 function play(scene: Scene) {
@@ -356,7 +480,22 @@ async function execute(
     if (isStage) desk.reserve(c.motion, performance.now());
     return {};
   }
-  if (c.op === "state") return { state: client.state() };
+  if (c.op === "codex") {
+    await codex.run(c);
+    return {};
+  }
+  if (c.op === "outing") {
+    await client.travel(c.body);
+    return {};
+  }
+  if (c.op === "outingDemo") {
+    if (c.start && (client.pair || !client.available))
+      throw Error("仅未配对、已唤醒且允许动态时可演示");
+    demoAt = c.start ? Date.now() : 0;
+    notify();
+    return {};
+  }
+  if (c.op === "state") return { state: snapshot() };
   if (
     c.op === "press" ||
     c.op === "drag" ||
@@ -365,10 +504,29 @@ async function execute(
   ) {
     if (!isStage) return { error: "不可用" };
     const now = performance.now();
-    if (c.op === "press") desk.press(now);
-    else if (c.op === "drag") desk.drag();
-    else if (c.op === "drop") desk.drop(c.cancel, now);
-    else contextMenu();
+    if (c.op === "press") {
+      desk.press(now);
+      codex.press();
+    } else if (c.op === "drag") desk.drag();
+    else if (c.op === "drop") {
+      const tap =
+        desk.pressed &&
+        !c.cancel &&
+        desk.body.phase !== "held" &&
+        !desk.hidden &&
+        !locked;
+      desk.drop(c.cancel, now);
+      if (tap && c.click === "badge") show();
+      if (tap && c.click === "actor") {
+        if (desk.asleep) nap();
+        else if (!codex.state.enabled) play({ motion: "pat" });
+        else {
+          const target = codex.click();
+          if (target === "list") contextMenu(taskOptions());
+          else openTask(target === "new" ? undefined : target);
+        }
+      }
+    } else contextMenu();
     return {};
   }
   if (c.op === "show") {
@@ -378,6 +536,39 @@ async function execute(
   if (c.op === "quit") {
     app.quit();
     return {};
+  }
+  if (c.op === "art") {
+    if (c.action === "reset") {
+      const p = editing(c.skin, c.draft),
+        bindings = { ...p.bindings };
+      delete bindings[c.slot];
+      return draftPet({ ...p, bindings });
+    }
+    const f = (
+      await dialog.showOpenDialog(panel, {
+        properties: ["openFile"],
+        filters: [
+          {
+            name: c.action === "atlas" ? "Codex 图集" : "动作横条",
+            extensions: ["png", "webp"],
+          },
+        ],
+      })
+    ).filePaths[0];
+    if (!f) return {};
+    if ((await stat(f)).size > maxFile) throw Error("文件不能超过 10 MiB");
+    const data = await readFile(f);
+    return draftPet(
+      c.action === "atlas"
+        ? await importAtlas(data)
+        : await bindStrip(
+            editing(c.skin, c.draft),
+            c.slot,
+            data,
+            c.frames,
+            c.fps,
+          ),
+    );
   }
   if (c.op === "import") {
     const pick = await dialog.showOpenDialog(panel, {
@@ -390,19 +581,20 @@ async function execute(
     if (!f) return {};
     if ((await stat(f)).size > maxFile) return { error: "文件不能超过 10 MiB" };
     try {
-      imported = await importFile(await readFile(f), /\.petpack$/i.test(f));
-      return { imported };
+      return draftPet(
+        await importFile(await readFile(f), /\.petpack$/i.test(f)),
+      );
     } catch {
       return { error: "无法导入，请检查图片尺寸、格式或宠物包清单" };
     }
   }
   if (c.op === "save") {
-    const base = c.skin === "custom" ? (imported ?? db.pet) : builtin(c.skin);
-    if (c.skin !== base.skin) return { error: "请重新导入" };
+    const { atlas, bindings, ...base } = editing(c.skin, c.draft);
     const next = { ...base, anchor: c.anchor, displayName: c.name };
     db.tx(() => {
       if (JSON.stringify(next) !== JSON.stringify(db.pet)) db.setShared(null);
       db.set("pet", next);
+      db.set("artwork", { atlas, bindings });
       db.set("prefs", c.prefs);
     });
     imported = undefined;
@@ -533,6 +725,58 @@ async function start() {
   desk.publish();
   tray = new Tray(join(__dirname, "icon.png"));
   tray.on("click", show);
+  codex = new CodexController(db, app.getPath("userData"), {
+    notify: () => {
+      if (quitting) return;
+      refreshTray();
+      const tasks = codex.state;
+      panel.webContents.send("tasks", tasks);
+      stage.webContents.send("tasks", { ...tasks, installed: undefined });
+    },
+    hint: (motion) => {
+      if (
+        !locked &&
+        !hidden &&
+        !db.prefs.dnd &&
+        !journey(currentTrip()).visitor &&
+        desk.canHint(performance.now())
+      )
+        play({
+          motion,
+          slot:
+            motion === "wave"
+              ? "waiting"
+              : motion === "read"
+                ? "review"
+                : "running",
+        });
+    },
+    open: (link) => shell.openExternal(link),
+    chooseProject: async () =>
+      (
+        await dialog.showOpenDialog(panel, {
+          title: "选择受信任项目根目录",
+          properties: ["openDirectory"],
+        })
+      ).filePaths[0],
+    confirm: async (path, command) =>
+      (
+        await dialog.showMessageBox(panel, {
+          type: "question",
+          message: "合并安装花伴 Codex Hooks？",
+          detail: [
+            path,
+            command,
+            "提交、审批、停止、中断和退出事件仅在本机处理。需要 Node.js。安装后请在 Codex 审核。",
+          ].join("\n\n"),
+          buttons: ["取消", "安装并启用"],
+          cancelId: 0,
+          defaultId: 0,
+        })
+      ).response === 1,
+  });
+  await codex.restore();
+  setInterval(() => codex.tick(), 15000);
   refreshTray();
   ipcMain.on("body-ready", (e) => {
     if (e.sender === stage.webContents && e.senderFrame?.url === url + "#stage")
@@ -591,6 +835,19 @@ async function start() {
     void client.sync();
   });
   setInterval(visibility, 1100);
+  setInterval(() => {
+    if (!quitting && journey(currentTrip()).key !== tripKey) notify();
+  }, 500);
+  setInterval(() => {
+    const t = client.outing;
+    if (
+      !quitting &&
+      t &&
+      !client.running &&
+      (t.current || (!client.push && t.mode !== "off"))
+    )
+      void client.sync();
+  }, 5000);
   const checkAutomatic = () => {
     if (updateInfo().auto) void checkUpdate();
   };
@@ -603,11 +860,11 @@ async function start() {
     const now = performance.now();
     if (now - lastPulse < 3) return;
     lastPulse = now;
-    desk.tick(now);
+    desk.tick(now, hosting);
   });
   setInterval(() => {
     const now = performance.now();
-    if (!quitting && now - lastPulse > 45) desk.tick(now);
+    if (!quitting && now - lastPulse > 45) desk.tick(now, hosting);
   }, 50);
   setInterval(() => void client.sync(), 60000);
   client.connect();
@@ -618,6 +875,7 @@ else {
   app.on("second-instance", () => panel && show());
   app.on("before-quit", () => {
     quitting = true;
+    codex?.stop();
     client?.stop();
   });
   app

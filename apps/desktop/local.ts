@@ -1,4 +1,4 @@
-// 以 SQLite 事务保存本地偏好、收件箱、发送队列、素材和同步游标。
+// 以 SQLite 事务保存偏好、信件、串门截止点、发送队列、素材和同步游标。
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import {
@@ -156,7 +156,7 @@ export class Local {
   forget() {
     this.tx(() => {
       this.db.exec(
-        "DELETE FROM assets; DELETE FROM queue; DELETE FROM mail WHERE json_extract(v,'$.mock') IS NULL; DELETE FROM kv WHERE k IN ('key','server','account','pair','peer','cursor','door','shared','schedule','actionsOnly','managed','failed')",
+        "DELETE FROM assets; DELETE FROM queue; DELETE FROM mail WHERE json_extract(v,'$.mock') IS NULL; DELETE FROM kv WHERE k IN ('key','server','account','pair','peer','cursor','door','shared','schedule','actionsOnly','managed','failed','outing','lastGift')",
       );
     });
   }
@@ -176,6 +176,7 @@ export class Local {
       }
       this.set("pair", data.pair);
       this.set("peer", data.peer);
+      this.set("outing", data.outing);
       this.set("door", data.door);
       this.set("actionsOnly", !!data.actionsOnly);
       this.set("managed", !!data.managed);

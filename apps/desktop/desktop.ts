@@ -1,4 +1,4 @@
-// 主进程桌面控制器。统一处理走动、按下抢停、跨屏拖放、睡眠和持久化落点。
+// 管理桌面运动、拖放、睡眠和落点，繁忙时暂停主动走动与任务提示。
 import {
   Body,
   windowFor,
@@ -104,6 +104,17 @@ export class Desktop {
   reserve(m: Motion, now: number) {
     this.busyUntil = Math.max(this.busyUntil, now + duration(m));
   }
+  canHint(now: number) {
+    return (
+      !this.hidden &&
+      !this.menu &&
+      !this.pressed &&
+      !this.asleep &&
+      !this.prefs.reduced &&
+      this.body.phase === "still" &&
+      now >= this.busyUntil
+    );
+  }
   action(m: Motion, now: number, exchange = false) {
     if (this.hidden || this.pressed || this.asleep) return false;
     this.pause(now);
@@ -158,13 +169,14 @@ export class Desktop {
     this.next = now + 18000 + Math.random() * 18000;
     this.publish();
   }
-  tick(now: number) {
+  tick(now: number, pauseRoam = false) {
     const dt = (now - this.last) / 1000;
     this.last = now;
     if (this.hidden) return;
     const b = this.body;
     if (b.phase === "still") {
       if (
+        pauseRoam ||
         !this.prefs.roam ||
         this.prefs.reduced ||
         this.asleep ||

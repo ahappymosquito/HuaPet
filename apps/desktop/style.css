@@ -1,4 +1,4 @@
-/* 睡衣小窝的暖色卧室、表单与信箱布局；桌面舞台保留透明背景。 */
+/* 睡衣小窝、角色动作编辑、任务设置与信箱布局，桌面舞台保持透明。 */
 :root {
   --sky: #db9161;
   --primary: #974124;
@@ -463,4 +463,41 @@ output {
 .updating input[placeholder] {
   flex: 1;
   min-width: 0;
+}
+.outing-card {
+  padding: 16px 18px;
+  margin-bottom: 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--paper);
+}
+.outing-card button {
+  background: var(--tint);
+  color: var(--primary);
+  margin: 6px 0;
+}
+.art-tools {
+  margin-top: 18px;
+  padding: 14px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.art-tools .line {
+  flex-wrap: wrap;
+}
+.art-tools input {
+  width: 78px;
+}
+.art-tools label {
+  margin: 8px 0;
+}
+.art-preview .stage {
+  width: 166px;
+  height: 166px;
+  border-radius: 14px;
+  background: var(--tint);
+}
+.art-tools button {
+  color: var(--primary);
 }

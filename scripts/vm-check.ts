@@ -1,4 +1,7 @@
-// VMware 离线验收。两端使用桌宠真实同步代码，A 端提供临时中转，所有账号和密钥均为本次临时数据。
+// 双进程回环与 VMware 验收。A 提供临时中转，双方用真实同步模块收发动作并双向串门。
+import { randomUUID } from "node:crypto";
+import { TaskBoard } from "../apps/desktop/tasks";
+import { journey } from "../apps/desktop/journey";
 import { createRelay } from "../apps/relay/server";
 import { Store, hash, secret } from "../apps/relay/db";
 import { Local } from "../apps/desktop/local";
@@ -209,6 +212,59 @@ async function main() {
       );
       await waitFor("out cuddle");
     }
+    // 用接待设置作双端屏障。只有访客同步到离家状态，接待端才会送花。
+    const tasks = new TaskBoard();
+    if (a)
+      for (const i of [1, 2, 3])
+        tasks.receive({
+          event: "UserPromptSubmit",
+          session: randomUUID(),
+          turn: "turn",
+          at: Date.now(),
+          reply: false,
+        });
+    const setMode = (mode: "off" | "ask" | "allow") =>
+      client.travel({ pair: group, mode });
+    const peerMode = (mode: string) =>
+      until("peer " + mode, () => client.outing?.peerMode === mode);
+    const visit = async () => {
+      await peerMode("ask");
+      const id = randomUUID();
+      await client.travel({ pair: group, id, action: "invite" });
+      await until("away", () => journey(client.outing).away);
+      assert.equal(client.outing?.current?.id, id);
+      await setMode("allow");
+      await until("home", () => client.outing?.gifts === 1);
+      assert.equal(client.outing?.current?.id, id);
+      assert(!journey(client.outing).away);
+      log("HOME | outing " + hash(id).slice(0, 12) + " | 1 gift");
+    };
+    const host = async () => {
+      await setMode("ask");
+      await until("guest", () => client.outing?.current?.phase === "pending");
+      const id = client.outing!.current!.id;
+      await client.travel({ pair: group, id, action: "accept" });
+      assert(journey(client.outing).visitor);
+      await peerMode("allow");
+      await client.travel({ pair: group, id, action: "gift" });
+      await client.travel({ pair: group, id, action: "gift" });
+      log("HOST | outing " + hash(id).slice(0, 12) + " | gift retried");
+    };
+    if (a) {
+      await visit();
+      await host();
+      await peerMode("off");
+      await delay(800);
+    } else {
+      await host();
+      await visit();
+      await setMode("off");
+    }
+    assert.equal(tasks.list().length, a ? 3 : 0);
+    assert.equal(client.outing?.gifts, 1);
+    assert(
+      !JSON.stringify(await client.request("sync?after=0")).includes("codex"),
+    );
     stage = "duplicate check";
     await client.sync();
     await client.running;

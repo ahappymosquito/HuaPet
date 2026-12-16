@@ -1,4 +1,5 @@
-// 两个窗口共享的可见状态、动作和有限命令集合，不含中转凭据。
+// 桌面窗口共享的状态、动作导入和有限命令集合，不含中转凭据。
+import { slotNames, type LocalPet, type Slot } from "./artwork";
 import type { BodyFrame } from "./physics";
 import { z } from "zod";
 import {
@@ -6,6 +7,8 @@ import {
   skin,
   code,
   doorSetting,
+  outingRequest,
+  type OutingState,
   interval,
   petName,
   uuid,
@@ -188,12 +191,42 @@ export const command = z.discriminatedUnion("op", [
     https: z.string().max(1024).optional(),
   }),
   z.object({ op: z.literal("simulate"), kind: wish.optional() }),
+  z.object({ op: z.literal("outing"), body: outingRequest }),
+  z.object({ op: z.literal("outingDemo"), start: z.boolean() }),
   doorSetting.extend({ op: z.literal("door") }),
   schedule.extend({ op: z.literal("schedule") }),
   z.object({ op: z.literal("stopSchedule") }),
-  z.object({ op: z.literal("drop"), cancel: z.boolean() }),
+  z.object({
+    op: z.literal("drop"),
+    cancel: z.boolean(),
+    click: z.enum(["actor", "badge"]).optional(),
+  }),
+  z.object({
+    op: z.literal("art"),
+    action: z.enum(["atlas", "strip", "reset"]),
+    skin,
+    slot: z.enum(slotNames),
+    frames: z.int().min(1).max(32),
+    fps: z.number().positive().max(24),
+    draft: z.string().optional(),
+  }),
+  z.object({
+    op: z.literal("codex"),
+    task: z.enum([
+      "enable",
+      "disable",
+      "user",
+      "project",
+      "remove",
+      "probe",
+      "open",
+      "ignore",
+    ]),
+    key: z.int().positive().optional(),
+  }),
   z.object({
     op: z.literal("save"),
+    draft: z.string().optional(),
     name: petName,
     anchor,
     skin,
@@ -237,7 +270,12 @@ export type Mail = Letter & {
   pending?: boolean;
 };
 export type Snapshot = {
-  pet: Pet;
+  outing?: OutingState;
+  demo?: boolean;
+  push?: boolean;
+  lastSync?: number;
+  codex?: import("./tasks").CodexState;
+  pet: LocalPet;
   prefs: z.infer<typeof prefs>;
   mail: Mail[];
   pending: number;
@@ -256,7 +294,7 @@ export type Snapshot = {
 export type Interaction = Letter["kind"] | NonNullable<Letter["answer"]>;
 // 舞台只从本机 Snapshot 取角色，互动指令不能携带另一端的形象。
 export type Scene =
-  | { motion: Motion; exchange?: never; letterId?: never }
+  | { motion: Motion; exchange?: never; letterId?: never; slot?: Slot }
   | { motion: Interaction; exchange: "in" | "out"; letterId?: string };
 declare global {
   interface Window {
@@ -275,11 +313,13 @@ export type Bridge = {
   run: (cmd: Command) => Promise<{
     error?: string;
     code?: string;
-    imported?: Pet;
+    imported?: LocalPet;
+    draft?: string;
     state?: Snapshot;
     update?: UpdateInfo;
   }>;
   listen: (fn: (state: Snapshot) => void) => void;
+  tasks: (fn: (state: import("./tasks").CodexState) => void) => void;
   play: (fn: (scene: Scene) => void) => void;
   inbox: (fn: () => void) => void;
   body: (fn: (body: BodyFrame) => void) => () => void;

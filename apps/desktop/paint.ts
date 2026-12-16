@@ -1,7 +1,8 @@
-// 桌面和离屏验收使用同一条绘制路径。角色、锚点、信物和气泡均使用逻辑像素。
+// 统一绘制本机角色、图集动作、信物与气泡，桌面和离屏预览共用。
 import { drawCompanion } from "./companion";
+import { builtin } from "../../packages/protocol";
 import { pen, type Ink } from "../../packages/animals";
-import type { Pet } from "../../packages/protocol";
+import { pickFrame, fallback, type LocalPet, type Slot } from "./artwork";
 import { movement, timeline, duration } from "./runtime";
 import type { Motion, Scene } from "./model";
 import type { BodyFrame, Point } from "./physics";
@@ -16,7 +17,10 @@ type View = {
   width: number;
   size: number;
   body: BodyFrame;
-  pet: Pet;
+  pet: LocalPet;
+  preview?: Slot;
+  tasks?: number;
+  visitor?: boolean;
   scene?: Scene;
   ms: number;
   clock: number;
@@ -29,7 +33,7 @@ type View = {
 };
 export function drawActor(
   c: Ink,
-  p: Pet,
+  p: LocalPet,
   action: Motion,
   time: number,
   at: Point,
@@ -39,8 +43,32 @@ export function drawActor(
   beatLength = 0,
 ) {
   const { body, load, reduced } = world;
-  const m = reduced ? "idle" : action;
-  const ms = reduced ? 0 : time;
+  const m = reduced
+    ? "idle"
+    : world.preview
+      ? (
+          {
+            idle: "idle",
+            left: "walk",
+            right: "walk",
+            running: "code",
+            waiting: "wave",
+            wave: "wave",
+            review: "read",
+            jump: "jump",
+            failed: "bow",
+            depart: "wave",
+            arrive: "wave",
+            return: "hug",
+          } as const
+        )[world.preview]
+      : action;
+  if (world.preview === "left") dir = -1;
+  const ms = reduced
+    ? 0
+    : world.preview && !p.bindings?.[world.preview] && !p.atlas
+      ? time % duration(m)
+      : time;
   const f = movement(m, ms);
   const exchanging = beatLength > 0;
   const local = p.skin === "citrus" || p.skin === "plum";
@@ -49,6 +77,42 @@ export function drawActor(
     dir = flow.begin(m + (exchanging ? "-exchange" : ""), world.clock, dir);
   const blend = (key: string, v: number) => flow?.value(key, v) ?? v;
   const walking = m === "walk";
+  const chosen = reduced
+    ? "idle"
+    : (world.preview ??
+      (!world.scene?.exchange && world.scene?.motion === m
+        ? world.scene.slot
+        : undefined));
+  const slot =
+    chosen ??
+    (walking
+      ? dir < 0
+        ? "left"
+        : "right"
+      : m === "wave"
+        ? "wave"
+        : m === "jump"
+          ? "jump"
+          : m === "code"
+            ? "running"
+            : m === "read"
+              ? "review"
+              : m === "idle"
+                ? "idle"
+                : undefined);
+  const cursor = body.cursor;
+  const gaze =
+    !reduced &&
+    cursor &&
+    cursor.x >= 0 &&
+    cursor.y >= 0 &&
+    cursor.x < world.width &&
+    cursor.y < world.width
+      ? { x: cursor.x - at.x, y: cursor.y - at.y + size * 0.6 }
+      : undefined;
+  const tile = pickFrame(p, slot, ms, gaze);
+  const sheet = tile && load(tile.image);
+  const custom = !!sheet?.naturalWidth;
   const physical = !exchanging && ["air", "held", "walk", "land"].includes(m);
   const resting = m === "idle" || (m === "sleep" && body.asleep);
   const weight =
@@ -74,14 +138,16 @@ export function drawActor(
       : weight < 0.06 && !local
         ? "rest"
         : f.pose;
-  const x = at.x + size * blend("shift", f.x * weight);
+  const x = at.x + size * blend("shift", custom ? 0 : f.x * weight);
   const y =
     at.y +
     size *
       blend(
         "rise",
-        f.y * weight -
-          (walking && !local ? 0.043 * Math.abs(Math.sin(phase)) : 0),
+        custom
+          ? 0
+          : f.y * weight -
+              (walking && !local ? 0.043 * Math.abs(Math.sin(phase)) : 0),
       );
   const ownTilt = reduced ? 0 : body.tilt,
     squash = reduced ? 0 : body.squash;
@@ -99,20 +165,25 @@ export function drawActor(
   c.restore();
   c.save();
   c.translate(x, y);
-  c.rotate(blend("angle", f.angle * weight + ownTilt));
+  c.rotate(blend("angle", (custom ? 0 : f.angle * weight) + ownTilt));
   c.scale(
     h *
-      dir *
+      (custom ? 1 : dir) *
       (m === "zoom" && !local ? f.mirror : 1) *
       blend(
         "wide",
-        1 + (f.sx - 1) * weight + squash * 0.62 - 0.13 * (flow?.turn ?? 0),
+        1 +
+          (custom ? 0 : (f.sx - 1) * weight) +
+          squash * 0.62 -
+          0.13 * (flow?.turn ?? 0),
       ),
     h *
       blend(
         "tall",
         1 +
-          (local && resting && m === "idle" ? 0 : (f.sy - 1) * weight) -
+          (custom || (local && resting && m === "idle")
+            ? 0
+            : (f.sy - 1) * weight) -
           squash,
       ),
   );
@@ -123,8 +194,29 @@ export function drawActor(
     rope(c, ms / 1000, true);
     c.restore();
   }
-  const key =
-    pose === "run"
+  if (custom && tile && sheet) {
+    const fw = sheet.naturalWidth / tile.cols,
+      fh = sheet.naturalHeight / tile.rows;
+    const scale = 248 / Math.max(fw, fh),
+      w = fw * scale,
+      hh = fh * scale;
+    c.drawImage(
+      sheet,
+      fw * tile.x,
+      fh * tile.y,
+      fw,
+      fh,
+      -p.anchor.x * w,
+      -p.anchor.y * hh,
+      w,
+      hh,
+    );
+    c.restore();
+    return;
+  }
+  const key = chosen
+    ? fallback(chosen)
+    : pose === "run"
       ? "walk"
       : pose === "wave"
         ? "wave"
@@ -209,7 +301,32 @@ export function paint(c: Ink, v: View) {
     step === "still" &&
     !body.asleep &&
     !reduced;
-  if (interacting && scene?.exchange) {
+  if (v.visitor && step === "still" && !body.asleep && !reduced) {
+    const center = Math.max(size * 0.8, Math.min(width - size * 0.8, foot.x));
+    const guest = pet.bindings?.arrive
+      ? pet
+      : builtin(pet.skin === "bun" ? "fox" : "bun");
+    drawActor(
+      c,
+      guest,
+      "wave",
+      clock,
+      { x: center - size * 0.37, y: foot.y },
+      size * 0.74,
+      { ...v, flow: undefined, preview: "arrive" },
+      1,
+    );
+    drawActor(
+      c,
+      pet,
+      "idle",
+      clock,
+      { x: center + size * 0.37, y: foot.y },
+      size * 0.74,
+      { ...v, flow: undefined, scene: undefined },
+      -1,
+    );
+  } else if (interacting && scene?.exchange) {
     const out = scene.exchange === "out";
     // 本机选择来信方向，送出朝另一侧；不接收对方的坐标或贴图。
     const dir = out ? v.side : -v.side;
@@ -227,6 +344,13 @@ export function paint(c: Ink, v: View) {
       v,
       body.facing,
     );
+    if (
+      !scene?.exchange &&
+      scene?.slot === "return" &&
+      active === "hug" &&
+      !reduced
+    )
+      drawParcel(c, "flower", false, 1550, foot, size, v.side, width);
   }
   const { path, oval, group } = pen(c);
   // 落地那一拍只从脚边冒出两簇短促的尘点。
@@ -268,6 +392,18 @@ export function paint(c: Ink, v: View) {
     c.textAlign = "center";
     c.textBaseline = "middle";
     c.fillText(v.hint, 0, 0, w - 14);
+    c.restore();
+  }
+  if (v.tasks && !body.asleep) {
+    const x = Math.max(17, foot.x - size * 0.39),
+      y = Math.max(17, foot.y - size * 0.89);
+    oval(x, y, 13, 13, "#356855", 2, "#fff");
+    c.save();
+    c.font = 'bold 12px "Segoe UI"';
+    c.fillStyle = "#fff";
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.fillText(v.tasks > 99 ? "99+" : String(v.tasks), x, y, 22);
     c.restore();
   }
   if (v.unread) {

@@ -1,4 +1,6 @@
-// 用回环中转和临时 SQLite 验证串门原型、门牌、自动互动、升级及跨重启去重。
+// 用回环中转和独立 SQLite 验证双端串门、门牌、自动互动、升级及跨重启去重。
+import { journey, demoOuting } from "../apps/desktop/journey";
+import { setTimeout as delay } from "node:timers/promises";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -84,6 +86,117 @@ async function setup(t: TestContext, share = true) {
   return { a, b, admin, dir, busy, pair, profile, schedule, clips };
 }
 
+test("串门 · 邀请须接待，回礼按编号结算，重启、反向召回和解绑", async (t) => {
+  const { a, b, pair, admin, profile } = await setup(t, false);
+  const id = randomUUID();
+  const invite = { pair, id, action: "invite" } as const;
+  await assert.rejects(
+    a.request("outings", { ...invite, session_id: randomUUID() }),
+    { status: 400 },
+  );
+  await assert.rejects(a.travel(invite), { status: 403 });
+  await b.travel({ pair, mode: "ask" });
+  await a.travel(invite);
+  await a.travel(invite);
+  await b.sync();
+  assert.equal(journey(a.outing).away, false);
+  assert.equal(b.outing?.current?.id, id);
+  assert.equal(b.outing?.current?.host, true);
+  await assert.rejects(a.travel({ pair, id, action: "accept" }), {
+    status: 403,
+  });
+  await assert.rejects(b.travel({ pair, id, action: "gift" }), { status: 409 });
+  await b.travel({ pair, id, action: "accept" });
+  await a.sync();
+  assert.equal(journey(a.outing).away, true);
+  assert.equal(journey(b.outing).visitor, true);
+  a.stop();
+  a.db.db.close();
+  const reopened = await profile("a");
+  assert.equal(journey(reopened.outing).away, true);
+  for (let i = 0; i < 2; i++) await b.travel({ pair, id, action: "gift" });
+  await reopened.sync();
+  assert.equal(reopened.outing?.gifts, 1);
+  assert.equal(journey(reopened.outing).away, false);
+  assert.equal(b.outing?.gifts, 0);
+  assert.equal(reopened.db.mail().length, 0);
+  await reopened.travel({ pair, mode: "ask" });
+  const reverse = randomUUID();
+  await b.travel({ pair, id: reverse, action: "invite" });
+  await reopened.travel({ pair, id: reverse, action: "accept" });
+  await b.sync();
+  assert.ok(journey(b.outing).away);
+  await b.travel({ pair, id: reverse, action: "recall" });
+  await assert.rejects(reopened.travel({ pair, id: reverse, action: "gift" }), {
+    status: 409,
+  });
+  await b.request("pairs/" + pair, undefined, "DELETE");
+  await reopened.sync();
+  assert.equal(reopened.outing, undefined);
+  assert.equal(
+    admin.one("SELECT 1 FROM outings WHERE pair=?", pair),
+    undefined,
+  );
+});
+
+test("串门 · 并发冲突、婉拒、离线过期和迟到请求", async (t) => {
+  const { a, b, pair, admin } = await setup(t, false);
+  for (const c of [a, b]) await c.travel({ pair, mode: "ask" });
+  const attempts = await Promise.allSettled(
+    [a, b].map((c) => c.travel({ pair, id: randomUUID(), action: "invite" })),
+  );
+  assert.equal(attempts.filter((x) => x.status === "fulfilled").length, 1);
+  await Promise.all([a.sync(), b.sync()]);
+  const host = a.outing!.current!.host ? a : b;
+  await host.travel({ pair, id: host.outing!.current!.id, action: "decline" });
+  const id = randomUUID();
+  await a.travel({ pair, id, action: "invite" });
+  await b.travel({ pair, id, action: "accept" });
+  await a.sync();
+  assert.ok(journey(a.outing).away);
+  const until = a.outing!.current!.expires;
+  t.mock.method(Date, "now", () => until + 1000);
+  assert.equal(journey(a.outing).away, false);
+  assert.equal(journey(b.outing).visitor, false);
+  await assert.rejects(b.travel({ pair, id, action: "gift" }), { status: 409 });
+  assert.equal(
+    admin.one("SELECT COUNT(*) n FROM outings WHERE phase='gift'")!.n,
+    0,
+  );
+});
+
+test("串门 · WebSocket 唤醒双端，忙碌时暂停自动接待，关门立即送客", async (t) => {
+  const { a, b, pair, busy } = await setup(t, false);
+  await b.travel({ pair, mode: "allow" });
+  async function waitFor(check: () => boolean) {
+    for (let i = 0; i < 200 && !check(); i++) await delay(20);
+    assert.ok(check());
+  }
+  a.connect();
+  b.connect();
+  await waitFor(() => a.push && b.push && !a.running && !b.running);
+  const id = randomUUID();
+  busy.value = true;
+  await a.request("outings", { pair, id, action: "invite" });
+  await waitFor(() => b.outing?.current?.phase === "pending" && !b.running);
+  busy.value = false;
+  await b.sync();
+  await waitFor(() => journey(a.outing).away && journey(b.outing).visitor);
+  await b.travel({ pair, mode: "off" });
+  await waitFor(() => a.outing?.current?.phase === "ended");
+  assert.equal(journey(a.outing).away, false);
+  await Promise.all([a.running, b.running]);
+});
+
+test("离线串门演示有固定结束点，不产生真实礼物", () => {
+  const at = (ms: number) => journey(demoOuting(1, ms + 1));
+  assert.equal(at(500).away, false);
+  assert.equal(at(2000).away, true);
+  assert.equal(at(4000).visitor, true);
+  assert.equal(demoOuting(1, 9001)?.gifts, 0);
+  assert.equal(at(12000).key, "");
+});
+
 test("串门实验：菜单点击后到访，收到对应回信才带礼物回来，超时自行回家", async (t) => {
   const { a, b, pair, admin } = await setup(t, false);
   assert.equal(hookMotion("UserPromptSubmit"), "code");
@@ -125,14 +238,18 @@ test("串门实验：菜单点击后到访，收到对应回信才带礼物回�
   trip.observe("guest", reply, 4000);
   trip.observe("guest", reply, 4500);
   assert.deepEqual(trip.frame(5000), {
-    phase: "returned", ms: 1000, gift: true,
+    phase: "returned",
+    ms: 1000,
+    gift: true,
   });
   assert.equal(admin.one("SELECT count(*) n FROM receipts")?.n, 1);
   const timeout = new VisitLab(pair, nonce);
   timeout.observe("host", invite, 0);
   timeout.observe("guest", reply, 31000);
   assert.deepEqual(timeout.frame(31000), {
-    phase: "returned", ms: 1000, gift: false,
+    phase: "returned",
+    ms: 1000,
+    gift: false,
   });
 });
 

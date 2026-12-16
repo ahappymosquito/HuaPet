@@ -1,9 +1,12 @@
-// 主进程中转客户端。WSS 只触发补拉，先对账再重发，下载按大小及摘要校验。
+// 主进程中转客户端。WSS 触发补拉，信件先对账再重发，短时串门仅实时生效。
 import WebSocket from "ws";
 import { randomUUID, createHash } from "node:crypto";
 import { z } from "zod";
 import {
   page,
+  outingDuration,
+  type OutingState,
+  type OutingRequest,
   version,
   uuid,
   code,
@@ -51,6 +54,39 @@ export class Sync {
   running?: Promise<void>;
   again = false;
   online = false;
+  lastSync?: number;
+  private trip?: OutingState;
+  get push() {
+    return this.socket?.readyState === WebSocket.OPEN;
+  }
+  get outing() {
+    const t = this.trip;
+    if (!this.pair || !t) return;
+    return t.current && t.current.expires <= Date.now()
+      ? { ...t, current: undefined }
+      : t;
+  }
+  get available() {
+    const p = this.db.prefs;
+    return (
+      !this.busy() && !p.dnd && !p.reduced && !this.db.get("sleeping", false)
+    );
+  }
+  async travel(body: OutingRequest) {
+    if (body.pair !== this.pair || !this.outing)
+      throw Error("请先同步配对状态或更新中转");
+    if (
+      "action" in body &&
+      ["invite", "accept"].includes(body.action) &&
+      !this.available
+    )
+      throw Error("请先唤醒桌宠，退出全屏、勿扰或减少动态");
+    try {
+      await this.request("outings", body);
+    } finally {
+      await this.sync();
+    }
+  }
   error = "";
   closed = false;
   retry?: NodeJS.Timeout;
@@ -62,7 +98,10 @@ export class Sync {
     public notify: () => void,
     private play: (scene: Scene) => void,
     private busy: () => boolean = () => false,
-  ) {}
+  ) {
+    this.trip =
+      db.get<OutingState | undefined>("outing", undefined) ?? undefined;
+  }
   get server() {
     return this.db.get("server", "");
   }
@@ -114,6 +153,9 @@ export class Sync {
       },
       server: this.server,
       online: this.online,
+      push: this.push,
+      lastSync: this.lastSync,
+      outing: this.outing,
       error: this.error,
     };
   }
@@ -177,6 +219,7 @@ export class Sync {
       },
     ));
     ws.on("open", () => {
+      void this.sync();
       this.heartbeat = setInterval(() => {
         if (ws.readyState === WebSocket.OPEN) ws.ping();
       }, 30000);
@@ -188,6 +231,7 @@ export class Sync {
     ws.on("close", () => {
       clearInterval(this.heartbeat);
       this.socket = undefined;
+      if (!this.closed) this.notify();
       if (!this.closed)
         this.reconnect = setTimeout(
           () => this.connect(),
@@ -351,6 +395,7 @@ export class Sync {
     let more = true,
       restoring = false;
     while (more) {
+      const sent = Date.now();
       const data = page.parse(
         await this.request("sync?after=" + this.db.get("cursor", 0)),
       );
@@ -359,8 +404,39 @@ export class Sync {
         !restoring && this.pair === data.pair
           ? this.confirmed(data.letters)
           : undefined;
+      const t = data.outing;
+      const current = t?.current;
+      if (t && current) {
+        // 按服务端剩余时间计算本地截止点，断线也能回家。
+        current.expires =
+          sent + Math.min(outingDuration, current.expires - t.now);
+      }
       const plays = this.db.apply(data, this.active && !restoring);
+      this.trip = t;
       more = data.more;
+      if (t && current) {
+        if (
+          !more &&
+          current.host &&
+          current.phase === "pending" &&
+          t.mode === "allow" &&
+          this.available &&
+          current.expires > Date.now()
+        ) {
+          try {
+            await this.request("outings", {
+              pair: this.pair,
+              id: current.id,
+              action: "accept",
+            });
+            this.again = true;
+          } catch (e) {
+            if (!(e instanceof Status && [403, 409].includes(e.status)))
+              throw e;
+          }
+        }
+        if (current.phase === "away") continue;
+      }
       const latest = plays.at(-1);
       if (latest) this.present(latest);
       else if (
@@ -410,9 +486,14 @@ export class Sync {
       if (jobs.length) await this.pull();
       await this.visitIfDue();
       this.online = true;
+      this.lastSync = Date.now();
       this.error = this.db.get("failed", "");
     } catch (e) {
       this.online = false;
+      if (e instanceof Status && e.status === 401) {
+        this.trip = undefined;
+        this.db.set("outing", null);
+      }
       this.error =
         e instanceof Status ? e.message : "暂时离线，联网后会自动补拉";
       if (!this.closed && this.db.jobs().length && !this.retry)

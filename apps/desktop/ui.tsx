@@ -1,4 +1,4 @@
-// 花伴设置窗与舞台入口，负责本地编辑、配对授权、门牌、互动计划和显式回礼。
+// 花伴设置窗与舞台入口，管理装扮、Codex 任务与双人互动。
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -18,6 +18,15 @@ import {
 import { dress } from "./companion";
 import { routines } from "./exchange";
 import { Stage, Portrait } from "./canvas";
+import { journey, modes } from "./journey";
+import { statusNames, type CodexState } from "./tasks";
+import {
+  slots,
+  slotNames,
+  fallback,
+  type LocalPet,
+  type Slot,
+} from "./artwork";
 import {
   builtin,
   wishes,
@@ -114,6 +123,70 @@ function UpdateSettings({ run }: { run: Run }) {
     </section>
   );
 }
+function CodexSettings({ state, run }: { state: CodexState; run: Run }) {
+  const act = (task: Extract<Command, { op: "codex" }>["task"], key?: number) =>
+    run({ op: "codex", task, key });
+  return (
+    <section className="updating">
+      <h2>Codex · {state.listening ? "正在接收" : "已关闭"}</h2>
+      <p>仅在本机跟随对话。单击打开任务，多条时先选择。拖动不会打开 Codex。</p>
+      <label className="row">
+        <span>
+          跟随 Codex
+          <small>
+            {state.last
+              ? "最近收到事件 " + new Date(state.last).toLocaleString()
+              : "尚未收到事件"}
+          </small>
+        </span>
+        <input
+          type="checkbox"
+          checked={state.enabled}
+          onChange={() => act(state.enabled ? "disable" : "enable")}
+        />
+      </label>
+      {state.installed ? (
+        <>
+          <p>{state.installed}</p>
+          <div className="line">
+            <button disabled={!state.listening} onClick={() => act("probe")}>
+              本机自检
+            </button>
+            <button
+              onClick={() =>
+                confirm("移除花伴注册的 Hook 并关闭接收？") && act("remove")
+              }
+            >
+              移除花伴 Hook
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p>
+            安装需要 Node.js 24。选择一个范围，在 Codex 设置的 Hooks
+            中审核后生效。
+          </p>
+          <div className="line">
+            <button onClick={() => act("project")}>为项目安装</button>
+            <button onClick={() => act("user")}>为当前用户安装</button>
+          </div>
+        </>
+      )}
+      {state.note && <p role="status">{state.note}</p>}
+      {state.tasks.map((t) => (
+        <div className="line" key={t.key}>
+          <button onClick={() => act("open", t.key)}>
+            任务 {t.key} · {statusNames[t.status]} ·{" "}
+            {new Date(t.at).toLocaleTimeString()}
+          </button>
+          <button onClick={() => act("ignore", t.key)}>忽略本轮</button>
+        </div>
+      ))}
+      <button onClick={() => act("open")}>新建 Codex 对话</button>
+    </section>
+  );
+}
 function Editor({
   s,
   run,
@@ -125,9 +198,32 @@ function Editor({
 }) {
   const [p, set] = useState(s.pet),
     [prefs, update] = useState(s.prefs);
-  const [custom, keep] = useState<Pet | undefined>(
+  const [custom, keep] = useState<LocalPet | undefined>(
     s.pet.skin === "custom" ? s.pet : undefined,
   );
+  const [draft, remember] = useState<string>();
+  const [slot, pickSlot] = useState<Slot>("idle");
+  const [frames, setFrames] = useState(4),
+    [fps, setFps] = useState(8);
+  const applyArt = async (action: "atlas" | "strip" | "reset") => {
+    const result = await run({
+      op: "art",
+      action,
+      skin: p.skin,
+      slot,
+      frames: action === "strip" ? frames : 1,
+      fps: action === "strip" ? fps : 1,
+      draft,
+    });
+    if (!result.imported) return;
+    const next =
+      action === "atlas"
+        ? result.imported
+        : { ...result.imported, anchor: p.anchor, displayName: p.displayName };
+    if (next.skin === "custom") keep(next);
+    set(next);
+    remember(result.draft);
+  };
   const choose = (e: React.PointerEvent<HTMLDivElement>) => {
     const rect = e.currentTarget
       .querySelector("canvas")!
@@ -212,7 +308,12 @@ function Editor({
               <button
                 key={item.skin}
                 aria-pressed={item.skin === p.skin}
-                onClick={() => set(item)}
+                onClick={() => {
+                  if (item.skin === p.skin) return;
+                  set(item.skin === s.pet.skin ? s.pet : item);
+                  remember(undefined);
+                  keep(s.pet.skin === "custom" ? s.pet : undefined);
+                }}
               >
                 <Portrait p={item} />
                 {item.displayName}
@@ -220,8 +321,9 @@ function Editor({
             ))}
             <button
               onClick={async () => {
-                const { imported } = await run({ op: "import" });
+                const { imported, draft } = await run({ op: "import" });
                 if (imported) {
+                  remember(draft);
                   keep(imported);
                   set(imported);
                 }
@@ -230,6 +332,97 @@ function Editor({
               <Upload />
               导入
             </button>
+          </div>
+          <div className="art-tools">
+            <div className="line">
+              <button onClick={() => applyArt("atlas")}>
+                <Upload />
+                导入 Codex 图集
+              </button>
+              <small>
+                {p.atlas
+                  ? p.atlas.version === 1
+                    ? "v1 · 57 帧"
+                    : "v2 · 73 帧 · 支持注视"
+                  : "透明 PNG / WebP · 1536 × 1872 或 2288"}
+              </small>
+            </div>
+            <div className="line">
+              <div className="art-preview">
+                <Stage
+                  key={slot + (draft ?? "") + p.skin}
+                  state={{ ...s, pet: p }}
+                  preview={slot}
+                />
+              </div>
+              <div>
+                <div className="line">
+                  <label>
+                    预览动作
+                    <select
+                      value={slot}
+                      onChange={(e) => pickSlot(e.target.value as Slot)}
+                    >
+                      {slotNames.map((k) => (
+                        <option value={k} key={k}>
+                          {slots[k]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    帧数
+                    <input
+                      type="number"
+                      min="1"
+                      max="32"
+                      value={frames}
+                      onChange={(e) => setFrames(+e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    帧率
+                    <input
+                      type="number"
+                      min="0.1"
+                      max="24"
+                      step="0.1"
+                      value={fps}
+                      onChange={(e) => setFps(+e.target.value)}
+                    />
+                  </label>
+                </div>
+                <small>
+                  {p.bindings?.[slot]
+                    ? "独立横条 · " + p.bindings[slot].frames + " 帧"
+                    : p.atlas && slotNames.indexOf(slot) < 9
+                      ? "使用图集"
+                      : p.skin === "custom"
+                        ? "回退到 " +
+                          (p.tracks?.[fallback(slot)] ? fallback(slot) : "idle")
+                        : "内置角色"}
+                </small>
+                <div className="line">
+                  <button
+                    disabled={
+                      !(
+                        Number.isInteger(frames) &&
+                        frames >= 1 &&
+                        frames <= 32 &&
+                        fps > 0 &&
+                        fps <= 24
+                      )
+                    }
+                    onClick={() => applyArt("strip")}
+                  >
+                    替换为横条
+                  </button>
+                  {p.bindings?.[slot] && (
+                    <button onClick={() => applyArt("reset")}>恢复默认</button>
+                  )}
+                </div>
+              </div>
+            </div>
           </div>
           <div className="line editor">
             <div
@@ -281,17 +474,21 @@ function Editor({
           run(
             {
               op: "save",
+              draft,
               name: p.displayName,
               skin: p.skin,
               anchor: p.anchor,
               prefs,
             },
             "已保存到本机",
-          )
+          ).then((r) => {
+            if (!r.error) remember(undefined);
+          })
         }
       >
         保存到本机
       </button>
+      {settings && s.codex && <CodexSettings state={s.codex} run={run} />}
       {settings && <UpdateSettings run={run} />}
     </>
   );
@@ -425,6 +622,59 @@ function Visits({
     </>
   );
 }
+function OutingControls({ s, run }: { s: Snapshot; run: Run }) {
+  const t = s.outing,
+    pair = s.pair;
+  const { hint, buttons } = journey(t);
+  return (
+    <section className="outing-card">
+      <h3>好友串门{t?.current ? " · " + hint : ""}</h3>
+      {!pair ? (
+        <>
+          <p>本机依次演示出门、好友视角和带花回家，不发邀请，也不计入礼物。</p>
+          <button onClick={() => run({ op: "outingDemo", start: !s.demo })}>
+            {s.demo ? "结束演示" : "演示串门 · 12 秒"}
+          </button>
+        </>
+      ) : !t ? (
+        <p>请同步，确认双方和中转已更新至支持串门的版本。</p>
+      ) : (
+        <>
+          <p>
+            好友 · {modes[t.peerMode]}　近 7 天带回 {t.gifts} 朵花
+          </p>
+          <p>
+            对方同意后才出门，最多停留 30
+            秒。只发送串门状态，访客外观来自接待方本机。
+          </p>
+          <div className="line">
+            {buttons.map(({ action, label }) => (
+              <button
+                key={action}
+                onClick={() =>
+                  run({
+                    op: "outing",
+                    body: {
+                      pair,
+                      id:
+                        action === "invite"
+                          ? crypto.randomUUID()
+                          : t.current!.id,
+                      action,
+                    },
+                  })
+                }
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <small>在「配对」设置接待方式。桌宠离家时可右键托盘召回。</small>
+        </>
+      )}
+    </section>
+  );
+}
 function Pair({ s, run }: { s: Snapshot; run: Run }) {
   const [url, setUrl] = useState(defaultServer),
     [value, set] = useState(""),
@@ -468,9 +718,36 @@ function Pair({ s, run }: { s: Snapshot; run: Run }) {
           <p>
             {s.managed ? "已连接情侣账户 · " : ""}本机编号　{s.account}
           </p>
+          <p>
+            {s.server} · {s.push ? "推送已连接" : "推送重连中"} ·{" "}
+            {s.lastSync
+              ? "最近同步 " + new Date(s.lastSync).toLocaleTimeString()
+              : "等待首次同步"}
+          </p>
           {s.peer ? (
             <>
               <p>对方编号　{s.peer}</p>
+              {s.outing && s.pair && (
+                <>
+                  <h3>好友串门 · 我的接待方式</h3>
+                  <div className="line">
+                    {entries(modes).map(([mode, label]) => (
+                      <button
+                        key={mode}
+                        aria-pressed={s.outing!.mode === mode}
+                        onClick={() =>
+                          run({ op: "outing", body: { pair: s.pair!, mode } })
+                        }
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <p>
+                    仅影响实时串门。关闭会送走当前访客。勿扰、锁屏、全屏、睡眠和减少动态时暂停自动接待。
+                  </p>
+                </>
+              )}
               {s.door && s.pair ? (
                 <DoorSign
                   key={s.pair + s.door.hours}
@@ -568,6 +845,9 @@ function App() {
     [kind, pick] = useState<keyof typeof wishes>("heart");
   useEffect(() => {
     window.pet.listen(set);
+    window.pet.tasks((codex) =>
+      set((previous) => previous && { ...previous, codex }),
+    );
     window.pet.play(play);
     window.pet.inbox(() => {
       go(3);
@@ -685,7 +965,11 @@ function App() {
                       ? "正在勿扰，信箱依旧开着。"
                       : s.prefs.reduced
                         ? "今天安安静静地陪着你。"
-                        : "点按互动，甩动抛出，右键更多。"}
+                        : s.outing?.current
+                          ? journey(s.outing).hint
+                          : s.codex?.enabled
+                            ? "单击桌宠打开 Codex，拖动只移动。"
+                            : "点按互动，甩动抛出，右键更多。"}
                   </p>
                   <button className="primary" onClick={() => page(2)}>
                     <Send />
@@ -745,6 +1029,7 @@ function App() {
           )}
           {tab === 2 && (
             <>
+              <OutingControls s={s} run={run} />
               <section className="meadow exchange">
                 <div className="greeting">
                   <h2>

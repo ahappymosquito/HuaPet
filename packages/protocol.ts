@@ -1,4 +1,4 @@
-// 客户端与中转共用的宠物、来访和同步数据契约。
+// 客户端与中转共用的宠物、信件、短时串门和同步数据契约。
 import { z } from "zod";
 export const wishes = {
   heart: "送爱心",
@@ -127,7 +127,38 @@ export const letter = z.object({
   answeredAt: z.int().nullable().optional(),
 });
 export type Letter = z.infer<typeof letter>;
+export const hospitality = z.enum(["off", "ask", "allow"]);
+export const outingAction = z.enum([
+  "invite",
+  "accept",
+  "decline",
+  "recall",
+  "sendHome",
+  "gift",
+]);
+export const outingRequest = z.union([
+  z.object({ pair: uuid, mode: hospitality }).strict(),
+  z.object({ pair: uuid, id: uuid, action: outingAction }).strict(),
+]);
+export type OutingRequest = z.infer<typeof outingRequest>;
+export const outingState = z.object({
+  mode: hospitality,
+  peerMode: hospitality,
+  now: z.number(),
+  current: z
+    .object({
+      id: uuid,
+      host: z.boolean(),
+      phase: z.enum(["pending", "away", "gift", "ended"]),
+      expires: z.number(),
+    })
+    .optional(),
+  gifts: z.int().nonnegative(),
+});
+export type OutingState = z.infer<typeof outingState>;
+export const outingDuration = 30000;
 export const page = z.object({
+  outing: outingState.optional(),
   pair: uuid.nullable(),
   peer: uuid.nullable(),
   cursor: z.int().nonnegative(),

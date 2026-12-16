@@ -1,4 +1,5 @@
-// 桌面舞台及预览共用连续绘制循环，拖动时保持捕获，其余时间只接收实心像素点击。
+// 桌面舞台与装扮预览共用绘制循环，按透明像素命中并区分单击和拖拽。
+import type { Slot } from "./artwork";
 import React, { useEffect, useRef } from "react";
 import { Continuity } from "./continuity";
 import { drawCompanion } from "./companion";
@@ -6,9 +7,12 @@ import type { Pet } from "../../packages/protocol";
 import type { Snapshot, Scene } from "./model";
 import type { BodyFrame } from "./physics";
 import { paint } from "./paint";
+import { journey } from "./journey";
 import { stepFor } from "./exchange";
 import { timeline, duration } from "./runtime";
 import { idleDeck, hintFor } from "./behavior";
+import { PetGesture } from "./gesture";
+import { statusNames } from "./tasks";
 export function Portrait({ p }: { p: Pet }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const track = p.tracks?.idle;
@@ -37,20 +41,17 @@ export function Stage({
   state,
   stage = false,
   scene,
+  preview,
 }: {
   state: Snapshot;
   stage?: boolean;
   scene?: Scene;
+  preview?: Slot;
 }) {
   const ref = useRef<HTMLCanvasElement>(null),
     latest = useRef({ state, scene });
   latest.current = { state, scene };
-  const down = useRef<{
-    x: number;
-    y: number;
-    moving: boolean;
-    badge: boolean;
-  } | null>(null);
+  const down = useRef(new PetGesture());
   const badge = useRef<{ x: number; y: number } | undefined>(undefined);
   const pointer = useRef({ x: -1, y: -1 });
   useEffect(() => {
@@ -84,13 +85,17 @@ export function Stage({
       const old = images.get(src);
       if (old) return old;
       const img = new Image();
-      img.src = "data:image/png;base64," + src;
-      if (images.size >= 8) images.delete(images.keys().next().value!);
+      img.src =
+        "data:image/" +
+        (src.startsWith("UklG") ? "webp" : "png") +
+        ";base64," +
+        src;
+      if (images.size >= 20) images.delete(images.keys().next().value!);
       images.set(src, img);
       return img;
     }
     function check() {
-      if (!stage || down.current) return;
+      if (!stage || down.current.active) return;
       const { x, y } = pointer.current;
       const d = canvas.width / canvas.clientWidth;
       const alpha =
@@ -155,7 +160,7 @@ export function Stage({
         if (scene) begin(scene, now);
       }
       const active = body.phase !== "still";
-      if (stage && (active || down.current)) window.pet.pulse();
+      if (stage && (active || down.current.active)) window.pet.pulse();
       const motion = current ? timeline(current, now - started) : "idle";
       if (current && motion === "idle" && current.exchange) {
         current = undefined;
@@ -169,6 +174,7 @@ export function Stage({
       if (!stage) body.foot = { x: width * 0.5, y: width * 0.865 };
       else if (!body.foot.y) return;
       if (
+        !preview &&
         motion === "idle" &&
         !active &&
         !body.asleep &&
@@ -191,14 +197,28 @@ export function Stage({
       const ms = now - started;
       let bubble = now < until ? hint : "";
       if (current?.exchange === "in" && ms < 800) bubble = "";
+      const tasks = latest.current.state.codex?.tasks;
+      if (stage && tasks?.length && !body.asleep && !current?.exchange) {
+        if (
+          !current ||
+          motion === "idle" ||
+          ["wave", "code", "read"].includes(motion)
+        )
+          bubble = statusNames[tasks[0].status];
+      }
       if (!current && !body.asleep && now - init < 2200) bubble = "右键找我玩";
+      const visit = journey(stage ? latest.current.state.outing : undefined);
+      if (visit.key && !body.asleep) bubble = visit.hint;
       badge.current = paint(ctx, {
+        visitor: visit.visitor,
         flow,
         width,
         size,
-        body,
+        body: { ...body, cursor: pointer.current },
         pet,
         scene: current,
+        preview,
+        tasks: stage ? tasks?.length : 0,
         ms,
         clock: now - init,
         look,
@@ -212,7 +232,7 @@ export function Stage({
     }
     const move = (e: MouseEvent) => {
       pointer.current = { x: e.offsetX, y: e.offsetY };
-      if (down.current && !(e.buttons & 1)) release(true);
+      if (down.current.active && !(e.buttons & 1)) release(true);
       check();
     };
     const leave = () => {
@@ -228,14 +248,12 @@ export function Stage({
       canvas.removeEventListener("mousemove", move);
       canvas.removeEventListener("mouseleave", leave);
     };
-  }, [stage]);
-  function release(cancel = false) {
-    const p = down.current;
-    if (!p) return;
-    down.current = null;
-    if (stage) void window.pet.run({ op: "drop", cancel });
-    if (!cancel && !p.moving)
-      void window.pet.run({ op: p.badge ? "show" : "pat" });
+  }, [stage, preview]);
+  function release(cancel = false, e?: React.PointerEvent) {
+    const result = down.current.finish(e, cancel);
+    if (!stage || !result) return;
+    if (result.drag) void window.pet.run({ op: "drag" });
+    void window.pet.run({ op: "drop", cancel, click: result.click });
   }
   return (
     <canvas
@@ -244,42 +262,36 @@ export function Stage({
       aria-label={state.pet.displayName}
       onContextMenu={(e) => {
         e.preventDefault();
+        release(true);
         if (stage) void window.pet.run({ op: "menu" });
       }}
       onPointerDown={(e) => {
-        if (e.button !== 0) return;
-        e.currentTarget.setPointerCapture(e.pointerId);
+        if (!stage) return;
         const b = badge.current;
-        down.current = {
-          x: e.screenX,
-          y: e.screenY,
-          moving: false,
-          badge:
+        if (
+          down.current.press(
+            e,
             !!b &&
-            Math.hypot(
-              e.nativeEvent.offsetX - b.x,
-              e.nativeEvent.offsetY - b.y,
-            ) < 18,
-        };
-        if (stage) void window.pet.run({ op: "press" });
+              Math.hypot(
+                e.nativeEvent.offsetX - b.x,
+                e.nativeEvent.offsetY - b.y,
+              ) < 18,
+          )
+        ) {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          void window.pet.run({ op: "press" });
+        }
       }}
       onPointerMove={(e) => {
-        const p = down.current;
-        if (
-          stage &&
-          p &&
-          !p.moving &&
-          Math.hypot(p.x - e.screenX, p.y - e.screenY) > 4
-        ) {
-          p.moving = true;
+        if (stage && down.current.move(e)) {
           void window.pet.run({ op: "drag" });
         }
       }}
       onPointerUp={(e) => {
-        if (e.button === 0) release();
+        if (e.button === 0) release(false, e);
       }}
-      onPointerCancel={() => release(true)}
-      onLostPointerCapture={() => release(true)}
+      onPointerCancel={(e) => release(true, e)}
+      onLostPointerCapture={(e) => release(true, e)}
     />
   );
 }

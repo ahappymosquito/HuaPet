@@ -1,4 +1,4 @@
-// Fastify 私人中转。事务提交后才唤醒对方，所有读写重新检查会话与配对。
+// Fastify 私人中转。配对、信件及串门事务提交后再通知双方同步。
 import Fastify, { type FastifyRequest } from "fastify";
 import websocket from "@fastify/websocket";
 import rateLimit from "@fastify/rate-limit";
@@ -28,6 +28,7 @@ import {
 import { normalize } from "../../packages/petpack";
 import { Store, hash, secret } from "./db";
 import { registerPortal } from "./portal";
+import { changeOuting, readOuting } from "./outings";
 
 function check(value: unknown, statusCode = 403): asserts value {
   if (!value) throw Object.assign(Error(), { statusCode });
@@ -161,6 +162,12 @@ export function createRelay(dir: string, reserve = 5 * 1024 ** 3) {
     wake(u, peer);
     return { ok: true };
   });
+  app.post("/v1/outings", async (req) => {
+    const u = user(req);
+    const peer = changeOuting(s, u, req.body);
+    wake(u, peer);
+    return { ok: true };
+  });
   app.post("/v1/door", async (req) => {
     const u = user(req),
       p = s.pair(u);
@@ -183,6 +190,8 @@ export function createRelay(dir: string, reserve = 5 * 1024 ** 3) {
     s.tx(() => {
       s.run("DELETE FROM members WHERE pair=?", p.pair);
       s.run("DELETE FROM doors WHERE pair=?", p.pair);
+      s.run("DELETE FROM hospitality WHERE pair=?", p.pair);
+      s.run("DELETE FROM outings WHERE pair=?", p.pair);
       s.run("UPDATE versions SET revoked=1 WHERE pair=?", p.pair);
       s.run("DELETE FROM events WHERE pair=?", p.pair);
       s.run(
@@ -451,6 +460,7 @@ export function createRelay(dir: string, reserve = 5 * 1024 ** 3) {
     return page.parse({
       ...p,
       actionsOnly: true,
+      outing: readOuting(s, u, p.pair, p.peer),
       managed: !!s.one("SELECT 1 FROM accounts WHERE pair=?", p.pair),
       door: s.door(u, p.pair, p.peer),
       reset,

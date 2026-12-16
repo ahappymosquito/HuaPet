@@ -15,6 +15,7 @@
     "packages",
     "tests",
     "scripts/preview.ts",
+    "scripts/pet-example.ts",
     "scripts/visit-preview.ts",
     "scripts/mobility.ts",
     "scripts/vm-check.ts"

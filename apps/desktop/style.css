@@ -446,3 +446,21 @@ output {
     transition: none;
   }
 }
+.updating {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid #eadbc8;
+  overflow-wrap: anywhere;
+}
+.updating details {
+  margin: 14px 0;
+}
+.updating summary {
+  cursor: pointer;
+  margin-bottom: 10px;
+}
+.updating input[type="text"],
+.updating input[placeholder] {
+  flex: 1;
+  min-width: 0;
+}

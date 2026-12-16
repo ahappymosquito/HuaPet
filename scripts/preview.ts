@@ -5,10 +5,14 @@ import { once } from "node:events";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { routines, exchangeDuration } from "../apps/desktop/exchange";
 import { room } from "../apps/desktop/room";
+import { Continuity } from "../apps/desktop/continuity";
 import { paint } from "../apps/desktop/paint";
 import { builtin } from "../packages/protocol";
 import { tricks, type Scene, type Interaction } from "../apps/desktop/model";
+import { dress } from "../apps/desktop/companion";
+import { costume } from "../scripts/costume";
 Object.assign(globalThis, { Path2D });
+dress((await costume()) as unknown as CanvasImageSource);
 const version = JSON.parse(readFileSync("package.json", "utf8")).version;
 mkdirSync("release", { recursive: true });
 const name = "release/HuaPet-" + version + "-motion";
@@ -55,6 +59,7 @@ room(
   520,
   520,
 );
+const flows = [new Continuity(), new Continuity()];
 const boards = [createCanvas(520, 520), createCanvas(520, 520)];
 const events: [Interaction, number, string][] = [
   ["flower", 0, "送一朵花"],
@@ -124,6 +129,7 @@ for (let frame = 0; frame < seconds * rate; frame++) {
     const ink = local.getContext("2d") as unknown as CanvasRenderingContext2D;
     ink.clearRect(0, 0, 520, 520);
     paint(ink, {
+      flow: flows[i],
       width: 520,
       size: 268,
       pet,
@@ -156,7 +162,7 @@ for (let frame = 0; frame < seconds * rate; frame++) {
     );
     if (day) {
       label(tricks[day[i]], left + 260, 181, 20, "#573d37");
-      const still = [2, 1.21, 1.35, 2.15, 1.05, 2.08, 1.3, 1.23][n];
+      const still = [2, 1.21, 1.35, 2.47, 1.05, 2.08, 1.3, 1.23][n];
       if (frame % (rate * 6) === Math.round(still * rate)) {
         const p = n * 2 + i,
           dx = (p % 4) * 280,
@@ -181,7 +187,7 @@ for (let frame = 0; frame < seconds * rate; frame++) {
       );
     c.restore();
   }
-  if (frame === rate * 48 + 60)
+  if (frame === rate * 49 + 20)
     writeFileSync(name + ".png", canvas.toBuffer("image/png"));
   if (!pipe.stdin.write(canvas.data())) await once(pipe.stdin, "drain");
 }

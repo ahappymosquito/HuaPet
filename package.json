@@ -1,7 +1,7 @@
 {
   "name": "huapet",
   "productName": "HuaPet",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "private": true,
   "description": "花伴 · 双人桌宠与来访信箱",
   "author": "HuaPet",
@@ -22,6 +22,7 @@
     "invite": "tsx apps/relay/enroll.ts",
     "verify": "node scripts/verify.mjs",
     "preview": "tsx scripts/preview.ts",
+    "mobility": "tsx scripts/mobility.ts",
     "webm": "tsx scripts/webm.ts"
   },
   "dependencies": {

@@ -15,6 +15,7 @@ import {
   Settings2,
   ChevronRight,
 } from "lucide-react";
+import { dress } from "./companion";
 import { routines } from "./exchange";
 import { Stage, Portrait } from "./canvas";
 import {
@@ -33,6 +34,7 @@ import {
   type Command,
   type Scene,
   type Snapshot,
+  type UpdateInfo,
   type Bridge,
 } from "./model";
 const isStage = location.hash === "#stage";
@@ -42,6 +44,76 @@ const icons = [Home, Paintbrush, Send, Mail, Users, Settings2];
 const entries = <T extends Record<string, string>>(o: T) =>
   Object.entries(o) as [keyof T & string, string][];
 type Run = (c: Command, message?: string) => ReturnType<Bridge["run"]>;
+function UpdateSettings({ run }: { run: Run }) {
+  const [status, show] = useState<UpdateInfo>();
+  const [url, setUrl] = useState("");
+  async function act(
+    task: Extract<Command, { op: "upgrade" }>["task"],
+    extra: { auto?: boolean; https?: string } = {},
+  ) {
+    const result = await run({ op: "upgrade", task, ...extra });
+    if (result.update) {
+      show(result.update);
+      if (task === "folder" || task === "status")
+        setUrl(
+          result.update.source.startsWith("https:") ? result.update.source : "",
+        );
+    }
+  }
+  useEffect(() => {
+    void act("status");
+  }, []);
+  if (!status) return null;
+  return (
+    <section className="updating">
+      <h2>软件更新 · {status.current}</h2>
+      <label className="row">
+        <span>
+          自动更新
+          <small>启动时及每 6 小时检查。验签通过后，下次启动时启用。</small>
+        </span>
+        <input
+          type="checkbox"
+          checked={status.auto}
+          onChange={(e) => void act("save", { auto: e.target.checked })}
+        />
+      </label>
+      <p>
+        {status.source ||
+          "选择含 HuaPet-Pajamas.hpu 的文件夹，或填写私有 HTTPS 更新包地址。"}
+      </p>
+      <div className="line">
+        <button onClick={() => void act("folder")}>选择更新目录</button>
+        <button disabled={!status.source} onClick={() => void act("check")}>
+          立即检查更新
+        </button>
+      </div>
+      <details>
+        <summary>使用 HTTPS 更新地址</summary>
+        <div className="line">
+          <input
+            aria-label="更新包地址"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="https://…/HuaPet-Pajamas.hpu"
+          />
+          <button
+            disabled={!url.trim()}
+            onClick={() => void act("save", { https: url.trim() })}
+          >
+            保存地址
+          </button>
+        </div>
+      </details>
+      <p role="status">{status.note}</p>
+      {status.pending && (
+        <button className="primary" onClick={() => void act("restart")}>
+          重启并启用 {status.pending}
+        </button>
+      )}
+    </section>
+  );
+}
 function Editor({
   s,
   run,
@@ -220,6 +292,7 @@ function Editor({
       >
         保存到本机
       </button>
+      {settings && <UpdateSettings run={run} />}
     </>
   );
 }
@@ -913,4 +986,15 @@ function App() {
     </div>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+const atlas = new Image();
+atlas.src = "costume.png";
+void atlas
+  .decode()
+  .then(() => {
+    dress(atlas);
+    createRoot(document.getElementById("root")!).render(<App />);
+  })
+  .catch(() => {
+    document.getElementById("root")!.textContent =
+      "未能加载角色素材，请检查完整安装目录。";
+  });

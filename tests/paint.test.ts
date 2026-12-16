@@ -7,7 +7,10 @@ import { duration } from "../apps/desktop/runtime";
 import { paint } from "../apps/desktop/paint";
 import { builtin, wishes, responses } from "../packages/protocol";
 import { tricks, type Motion } from "../apps/desktop/model";
+import { dress } from "../apps/desktop/companion";
+import { costume } from "../scripts/costume";
 Object.assign(globalThis, { Path2D });
+dress((await costume()) as unknown as CanvasImageSource);
 function render(scale = 1) {
   const canvas = createCanvas(320 * scale, 320 * scale);
   const c = canvas.getContext("2d") as unknown as CanvasRenderingContext2D;

@@ -8,6 +8,8 @@ export type BodyFrame = {
   tilt: number;
   squash: number;
   stride: number;
+  gait?: number;
+  altitude?: number;
   foot: Point;
   cursor?: Point;
   asleep: boolean;
@@ -48,6 +50,7 @@ export class Body {
   tilt = 0;
   squash = 0;
   stride = 0;
+  gait = 0;
   private target = 0;
   private duration = 0;
   private elapsed = 0;
@@ -69,6 +72,7 @@ export class Body {
   }
   stop() {
     this.phase = "still";
+    this.gait = 0;
     this.vx = this.vy = this.tilt = this.squash = this.strength = 0;
   }
   grab(cursor: Point) {
@@ -102,11 +106,12 @@ export class Body {
     this.facing = Math.sign(dx);
     this.phase = "walk";
     this.elapsed = 0;
-    this.duration = 0.43 + Math.abs(dx) / (this.size * 0.88);
+    this.stride = 0;
+    this.duration = 0.37 + Math.abs(dx) / (this.size * 0.72);
   }
   private impact(speed: number) {
     if (speed < 120) return;
-    this.strength = clamp(speed / 3400, 0.07, 0.27);
+    this.strength = clamp(speed / 4200, 0.045, 0.2);
     this.bounceTime = 0;
   }
   tick(seconds: number, cursor?: Point, rigid = false) {
@@ -121,33 +126,51 @@ export class Body {
   private step(dt: number, cursor: Point | undefined, rigid: boolean) {
     const p = this.point;
     if (this.phase === "walk") {
+      // 对平滑变速曲线积分，起止速度、加速度均为零。步频取决于脚底位移。
       const f = clamp(
-        ((this.elapsed += dt) - 0.2) / (this.duration - 0.43),
+        ((this.elapsed += dt) - 0.16) / (this.duration - 0.37),
         0,
         1,
       );
-      const k =
-        f < 0.1 ? 5 * f * f : f > 0.9 ? 0.9 - 5 * (1 - f) ** 2 : f - 0.05;
-      const x = this.start + ((this.target - this.start) * k) / 0.9;
+      const ramp = Math.min(0.26, 0.24 / (this.duration - 0.37));
+      const a = Math.min(f, 1 - f);
+      const u = Math.min(1, a / ramp);
+      this.gait = u * u * (3 - 2 * u);
+      const half = a < ramp ? ramp * (u ** 3 - 0.5 * u ** 4) : a - ramp * 0.5;
+      const ratio = half / (1 - ramp);
+      const x =
+        this.start +
+        (this.target - this.start) * (f <= 0.5 ? ratio : 1 - ratio);
       this.stride += Math.abs(x - p.x) / this.size;
       p.x = x;
       if (this.elapsed >= this.duration) this.stop();
     } else if (this.phase === "held" && cursor) {
-      const dx = cursor.x + this.grabOffset.x - p.x,
-        dy = cursor.y + this.grabOffset.y - p.y;
+      const limitsNow = limits(this.area, this.size);
+      const dx =
+          clamp(cursor.x + this.grabOffset.x, limitsNow.left, limitsNow.right) -
+          p.x,
+        dy =
+          clamp(cursor.y + this.grabOffset.y, limitsNow.top, limitsNow.bottom) -
+          p.y;
       if (rigid) {
         p.x += dx;
         p.y += dy;
         this.constrain();
         return;
       }
-      this.vx += (dx * 2300 - this.vx * 83) * dt;
-      this.vy += (dy * 2300 - this.vy * 83) * dt;
-      p.x += this.vx * dt;
-      p.y += this.vy * dt;
+      // 临界阻尼解析解避免高刷新率下甩出速度随积分步长变化。
+      const omega = 51,
+        decay = Math.exp(-omega * dt);
+      const cx = this.vx - omega * dx,
+        cy = this.vy - omega * dy;
+      p.x += dx + (cx * dt - dx) * decay;
+      p.y += dy + (cy * dt - dy) * decay;
+      this.vx = (this.vx - cx * omega * dt) * decay;
+      this.vy = (this.vy - cy * omega * dt) * decay;
       this.constrain();
     } else if (this.phase === "air") {
       const b = limits(this.area, this.size);
+      p.y -= 1240 * dt * dt;
       this.vy += 2480 * dt;
       p.x += this.vx * dt;
       p.y += this.vy * dt;
@@ -161,7 +184,7 @@ export class Body {
       }
       if (p.y >= b.bottom && this.vy >= 0) {
         this.impact(this.vy);
-        this.vy = this.vy > 155 ? -0.43 * this.vy : 0;
+        this.vy = this.vy > 176 ? -0.38 * this.vy : 0;
         this.vx *= this.vy === 0 ? Math.exp(-8 * dt) : 0.78;
         if (!this.vy && Math.abs(this.vx) < 18) {
           this.phase = "settle";
@@ -180,7 +203,7 @@ export class Body {
     this.bounceTime += dt;
     this.squash =
       this.strength *
-      Math.sin(this.bounceTime * 33) *
-      Math.exp(-this.bounceTime * 8);
+      Math.sin(this.bounceTime * 28) *
+      Math.exp(-this.bounceTime * 10);
   }
 }

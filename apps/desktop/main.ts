@@ -27,7 +27,10 @@ import { importFile } from "../../packages/petpack";
 import { command, tricks, groups, type Scene, type Bridge } from "./model";
 import { Desktop } from "./desktop";
 import { Local } from "./local";
+import { fetchPackage, stagePackage, newer } from "./upgrade";
+import type { UpdateInfo } from "./model";
 import { Sync } from "./sync";
+declare const UPDATE_KEY: string, DESKTOP_VERSION: string;
 const profile = process.env.HUAPET_PROFILE || "Pajamas";
 if (profile && /^[a-zA-Z0-9_-]{1,32}$/.test(profile)) {
   const dir = join(app.getPath("appData"), "HuaPet-" + profile);
@@ -245,6 +248,47 @@ function createWindow(petStage: boolean) {
   });
   return win;
 }
+function updateInfo(): UpdateInfo {
+  const pending = db.get("upgradePending", "");
+  const waiting = !!pending && newer(pending, DESKTOP_VERSION);
+  return {
+    current: DESKTOP_VERSION,
+    auto: db.get("upgradeAuto", false),
+    source: db.get("upgradeSource", ""),
+    pending: waiting ? pending : undefined,
+    note: db.get("upgradeNote", ""),
+  };
+}
+let checking = false;
+async function checkUpdate() {
+  const info = updateInfo();
+  if (checking || !info.source) return;
+  checking = true;
+  try {
+    const bytes = await fetchPackage(info.source);
+    if (info.source !== updateInfo().source) return;
+    const version = stagePackage(
+      join(app.getAppPath(), "updates"),
+      bytes,
+      UPDATE_KEY,
+      info.current,
+    );
+    if (version) db.set("upgradePending", version);
+    db.set(
+      "upgradeNote",
+      version ? "新版本已验签，重启后生效。" : "已经是当前更新源的最新版本。",
+    );
+  } catch (e) {
+    db.set(
+      "upgradeNote",
+      e instanceof Error && /^[\u4e00-\u9fff]/.test(e.message)
+        ? e.message
+        : "无法读取更新包，请检查地址、目录权限和网络。",
+    );
+  } finally {
+    checking = false;
+  }
+}
 async function execute(
   raw: unknown,
   isStage: boolean,
@@ -264,6 +308,50 @@ async function execute(
     ].includes(c.op)
   )
     return { error: "不可用" };
+  if (c.op === "upgrade") {
+    if (c.task === "folder") {
+      const choice = await dialog.showOpenDialog(panel, {
+        title: "选择包含 HuaPet-Pajamas.hpu 的更新目录",
+        properties: ["openDirectory"],
+      });
+      if (!choice.canceled && choice.filePaths[0]) {
+        db.set("upgradeSource", choice.filePaths[0]);
+        db.set("upgradeNote", "已选择更新目录。");
+      }
+    }
+    if (c.task === "save") {
+      if (c.https !== undefined) {
+        let parsed: URL;
+        try {
+          parsed = new URL(c.https);
+        } catch {
+          return { error: "请填写完整 HTTPS 更新包地址" };
+        }
+        if (
+          parsed.protocol !== "https:" ||
+          parsed.username ||
+          parsed.password ||
+          parsed.search ||
+          parsed.hash
+        )
+          return { error: "仅支持无密钥的 HTTPS 更新包地址" };
+        db.set("upgradeSource", parsed.href);
+        db.set("upgradeNote", "更新地址已保存。");
+      }
+      if (c.auto !== undefined) {
+        if (c.auto && !updateInfo().source)
+          return { error: "请先选择更新目录或设置 HTTPS 地址" };
+        db.set("upgradeAuto", c.auto);
+        if (c.auto) await checkUpdate();
+      }
+    }
+    if (c.task === "check") await checkUpdate();
+    if (c.task === "restart" && updateInfo().pending) {
+      app.relaunch();
+      app.quit();
+    }
+    return { update: updateInfo() };
+  }
   if (c.op === "ambient") {
     if (isStage) desk.reserve(c.motion, performance.now());
     return {};
@@ -404,6 +492,16 @@ function makeClient() {
 async function start() {
   db = new Local(join(app.getPath("userData"), "home.sqlite"));
   client = makeClient();
+  const staged = db.get("upgradePending", "");
+  if (staged) {
+    db.set("upgradePending", "");
+    db.set(
+      "upgradeNote",
+      newer(staged, DESKTOP_VERSION)
+        ? "新版尚未启用，请重新检查更新。"
+        : "已更新至 " + DESKTOP_VERSION,
+    );
+  }
   panel = createWindow(false);
   stage = createWindow(true);
   stage.setIgnoreMouseEvents(true, { forward: true });
@@ -493,12 +591,24 @@ async function start() {
     void client.sync();
   });
   setInterval(visibility, 1100);
-  function frame() {
-    if (quitting) return;
-    desk.tick(performance.now());
-    setTimeout(frame, desk.body.phase === "still" && !desk.pressed ? 50 : 16);
-  }
-  frame();
+  const checkAutomatic = () => {
+    if (updateInfo().auto) void checkUpdate();
+  };
+  setTimeout(checkAutomatic, 5000);
+  setInterval(checkAutomatic, 6 * 3600 * 1000);
+  // 移动时由可见舞台的刷新回调驱动，失焦或沉睡时由低频计时器兜底。
+  let lastPulse = 0;
+  ipcMain.on("stage-pulse", (e) => {
+    if (e.sender !== stage.webContents || quitting) return;
+    const now = performance.now();
+    if (now - lastPulse < 3) return;
+    lastPulse = now;
+    desk.tick(now);
+  });
+  setInterval(() => {
+    const now = performance.now();
+    if (!quitting && now - lastPulse > 45) desk.tick(now);
+  }, 50);
   setInterval(() => void client.sync(), 60000);
   client.connect();
   void client.sync();

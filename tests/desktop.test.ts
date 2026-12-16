@@ -166,3 +166,32 @@ test("日常表演期间不被自动散步打断，结束即可出发", () => {
   assert.equal(desk.body.phase, "walk");
   db.db.close();
 });
+test("刷新率变化时步幅和落点保持一致，起步与收势时双脚回到静止", () => {
+  for (const hz of [30, 60, 120, 144]) {
+    const b = new Body({ x: 260, y: 700 }, area, 145);
+    b.walk(392);
+    let last = b.point.x,
+      peak = 0;
+    for (let frame = 0; frame < hz * 6; frame++) {
+      b.tick(1 / hz);
+      assert.ok(b.point.x >= last - 1e-7);
+      last = b.point.x;
+      if (frame < hz * 0.12) assert.equal(b.gait, 0);
+      assert.ok(b.gait >= 0 && b.gait <= 1);
+      peak = Math.max(peak, b.gait);
+    }
+    assert.equal(b.phase, "still");
+    assert.equal(b.point.x, 652);
+    assert.ok(Math.abs(b.stride - 392 / 145) < 1e-6);
+    assert.equal(peak, 1);
+    assert.equal(b.gait, 0);
+  }
+});
+test("拖到屏幕外停留后松手，边界不积累虚假甩出速度", () => {
+  const b = new Body({ x: 1000, y: 500 }, area, 130);
+  b.grab({ x: 1000, y: 500 });
+  for (let t = 0; t < 90; t++) b.tick(1 / 60, { x: 2300, y: 450 });
+  b.release(true);
+  assert.equal(b.phase, "still");
+  assert.ok(Math.abs(b.point.x - limits(area, b.size).right) < 0.1);
+});

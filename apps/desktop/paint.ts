@@ -12,6 +12,7 @@ const unit = (v: number) => Math.min(1, Math.max(0, v));
 const smooth = (v: number) => unit(v) ** 2 * (3 - 2 * unit(v));
 type Load = (image: string) => HTMLImageElement | undefined;
 type View = {
+  flow?: import("./continuity").Continuity;
   width: number;
   size: number;
   body: BodyFrame;
@@ -43,15 +44,21 @@ export function drawActor(
   const f = movement(m, ms);
   const exchanging = beatLength > 0;
   const local = p.skin === "citrus" || p.skin === "plum";
+  const flow = reduced ? undefined : world.flow;
+  if (flow)
+    dir = flow.begin(m + (exchanging ? "-exchange" : ""), world.clock, dir);
+  const blend = (key: string, v: number) => flow?.value(key, v) ?? v;
   const walking = m === "walk";
   const physical = !exchanging && ["air", "held", "walk", "land"].includes(m);
   const resting = m === "idle" || (m === "sleep" && body.asleep);
   const weight =
-    physical || resting
-      ? 1
-      : smooth(ms / 190) * smooth(((beatLength || duration(m)) - ms) / 230);
+    walking && local
+      ? (body.gait ?? 1)
+      : physical || resting
+        ? 1
+        : smooth(ms / 190) * smooth(((beatLength || duration(m)) - ms) / 230);
   const phase = walking
-    ? body.stride * 9.7
+    ? body.stride * ((2 * Math.PI * 256) / 84)
     : ms *
       0.001 *
       (m === "idle" || m === "sleep"
@@ -67,31 +74,47 @@ export function drawActor(
       : weight < 0.06 && !local
         ? "rest"
         : f.pose;
-  const x = at.x + size * f.x * weight;
+  const x = at.x + size * blend("shift", f.x * weight);
   const y =
     at.y +
-    size * (f.y * weight - (walking ? 0.043 * Math.abs(Math.sin(phase)) : 0));
-  const ownTilt = body.tilt,
-    squash = body.squash;
+    size *
+      blend(
+        "rise",
+        f.y * weight -
+          (walking && !local ? 0.043 * Math.abs(Math.sin(phase)) : 0),
+      );
+  const ownTilt = reduced ? 0 : body.tilt,
+    squash = reduced ? 0 : body.squash;
   const h = size / 256;
   const { oval } = pen(c);
   c.save();
-  c.translate(x, at.y - 2);
+  const altitude =
+    walking || !["air", "held"].includes(m)
+      ? 0
+      : Math.max(0, body.altitude ?? 0);
+  c.globalAlpha *= 1 - smooth(altitude / (size * 0.48));
+  c.translate(x, at.y - 2 + altitude);
   c.scale(h, h);
-  oval(0, 0, 77 - 24 * unit((at.y - y) / size), 8, "#2e142931");
+  oval(0, 0, 61 - 20 * unit((at.y - y + altitude) / size), 6, "#5128152b");
   c.restore();
   c.save();
   c.translate(x, y);
-  c.rotate(f.angle * weight + ownTilt);
+  c.rotate(blend("angle", f.angle * weight + ownTilt));
   c.scale(
     h *
       dir *
       (m === "zoom" && !local ? f.mirror : 1) *
-      (1 + (f.sx - 1) * weight + squash * 0.76),
+      blend(
+        "wide",
+        1 + (f.sx - 1) * weight + squash * 0.62 - 0.13 * (flow?.turn ?? 0),
+      ),
     h *
-      (1 +
-        (local && resting && m === "idle" ? 0 : (f.sy - 1) * weight) -
-        squash),
+      blend(
+        "tall",
+        1 +
+          (local && resting && m === "idle" ? 0 : (f.sy - 1) * weight) -
+          squash,
+      ),
   );
   if (m === "rope") {
     c.save();
@@ -153,6 +176,7 @@ export function drawActor(
       m,
       reduced ? 0 : world.clock * 0.001,
       ms * 0.001,
+      flow,
     );
     c.restore();
   }

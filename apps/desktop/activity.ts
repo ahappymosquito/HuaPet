@@ -7,8 +7,8 @@ const ease = (v: number) => unit(v) ** 2 * (3 - 2 * unit(v));
 export function rope(c: Ink, t: number, behind: boolean) {
   const z = Math.cos(t * 1.42 * 2 * Math.PI);
   if (z > 0 !== behind) return;
-  const y = 186 - ((z > 0 ? 225 : 87) * z * 4) / 3;
-  pen(c).path("M43 186 C-15 " + y + " 271 " + y + " 213 186", "", 5, "#cb525c");
+  const y = 173 - ((z > 0 ? 214 : 97) * z * 4) / 3;
+  pen(c).path("M64 173 C-15 " + y + " 271 " + y + " 192 173", "", 5, "#cb525c");
 }
 export function activity(c: Ink, m: Motion, t: number) {
   const { group, oval, path, fade } = pen(c, "#56383b");
@@ -128,7 +128,7 @@ export function activity(c: Ink, m: Motion, t: number) {
       }
       const x = 128 + 97 * Math.cos(Math.PI * p),
         y = 61 - 97 * Math.sin(Math.PI * p);
-      group(225, 61, 0.16, () => {
+      group(225, 61, 0.34, () => {
         path("M-5 10L0 76L6 11Z", "#fcaf64", 3);
         path("M-7 11Q-16 1 2 -20Q-1 -9 7 -4Q16 4 6 12Z", "#f57586", 3);
       });
@@ -241,7 +241,7 @@ export function activity(c: Ink, m: Motion, t: number) {
       const k = (t * 1.42) % 1;
       rope(c, t, false);
       for (const d of [-1, 1])
-        group(128 + 85 * d, 186, d * 0.6 * Math.sin(k * tau), () =>
+        group(128 + 64 * d, 173, d * 0.6 * Math.sin(k * tau), () =>
           path("M0 -12V12", "", 11, "#276575"),
         );
       break;

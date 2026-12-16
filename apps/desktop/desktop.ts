@@ -68,6 +68,8 @@ export class Desktop {
       tilt: b.tilt,
       squash: b.squash,
       stride: b.stride,
+      gait: b.gait,
+      altitude: b.area.y + b.area.height - 4 - b.point.y,
       facing: b.facing,
       asleep: this.asleep,
       foot,

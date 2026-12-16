@@ -181,6 +181,12 @@ export const command = z.discriminatedUnion("op", [
     op: z.literal("ambient"),
     motion: z.enum(Object.keys(tricks) as (keyof typeof tricks)[]),
   }),
+  z.object({
+    op: z.literal("upgrade"),
+    task: z.enum(["status", "folder", "save", "check", "restart"]),
+    auto: z.boolean().optional(),
+    https: z.string().max(1024).optional(),
+  }),
   z.object({ op: z.literal("simulate"), kind: wish.optional() }),
   doorSetting.extend({ op: z.literal("door") }),
   schedule.extend({ op: z.literal("schedule") }),
@@ -257,12 +263,21 @@ declare global {
     pet: Bridge;
   }
 }
+export type UpdateInfo = {
+  current: string;
+  auto: boolean;
+  source: string;
+  note: string;
+  pending?: string;
+};
 export type Bridge = {
+  pulse: () => void;
   run: (cmd: Command) => Promise<{
     error?: string;
     code?: string;
     imported?: Pet;
     state?: Snapshot;
+    update?: UpdateInfo;
   }>;
   listen: (fn: (state: Snapshot) => void) => void;
   play: (fn: (scene: Scene) => void) => void;

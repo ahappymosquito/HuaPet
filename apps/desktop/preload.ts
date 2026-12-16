@@ -2,6 +2,7 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type { Bridge } from "./model";
 const bridge: Bridge = {
+  pulse: () => ipcRenderer.send("stage-pulse"),
   run: (c) => ipcRenderer.invoke("command", c),
   listen: (f) => void ipcRenderer.on("state", (_, s) => f(s)),
   play: (f) => void ipcRenderer.on("play", (_, s) => f(s)),

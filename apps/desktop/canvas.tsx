@@ -1,5 +1,6 @@
 // 桌面舞台及预览共用连续绘制循环，拖动时保持捕获，其余时间只接收实心像素点击。
 import React, { useEffect, useRef } from "react";
+import { Continuity } from "./continuity";
 import { drawCompanion } from "./companion";
 import type { Pet } from "../../packages/protocol";
 import type { Snapshot, Scene } from "./model";
@@ -68,6 +69,7 @@ export function Stage({
       previous: Scene | undefined,
       chooseIdle = idleDeck();
     const init = performance.now();
+    const flow = new Continuity();
     let started = init,
       next = init + 2700,
       last = -1000,
@@ -153,6 +155,7 @@ export function Stage({
         if (scene) begin(scene, now);
       }
       const active = body.phase !== "still";
+      if (stage && (active || down.current)) window.pet.pulse();
       const motion = current ? timeline(current, now - started) : "idle";
       if (current && motion === "idle" && current.exchange) {
         current = undefined;
@@ -190,6 +193,7 @@ export function Stage({
       if (current?.exchange === "in" && ms < 800) bubble = "";
       if (!current && !body.asleep && now - init < 2200) bubble = "右键找我玩";
       badge.current = paint(ctx, {
+        flow,
         width,
         size,
         body,

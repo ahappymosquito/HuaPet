@@ -55,12 +55,14 @@ for (const f of [
   "HuaPet.exe",
   ...[
     "main.cjs",
+    "program.cjs",
     "preload.cjs",
     "ui.js",
     "index.html",
     "style.css",
     "icon.png",
     "room.png",
+    "costume.png",
   ].map((f) => "resources/app/dist/" + f),
 ])
   assert.ok(items.has(f), f);

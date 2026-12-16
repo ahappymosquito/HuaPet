@@ -1,5 +1,11 @@
 # 花伴双机验收
 
+## 宿主机自动验收
+
+已有两条授权的 PowerShell 远程会话时，从项目根目录执行 `./scripts/vm-accept.ps1 -SessionA $sessionA -SessionB $sessionB`。A 端会话需要管理员权限。脚本检查来宾地址、宿主和来宾文件哈希，部署独立测试包，A 就绪后启动 B，最后对照两端报告的运行编号并保存到宿主机 `release/HuaPet-QA-*/`。仅验证独立中转和桌宠同步，不启动 Windows 窗口。来宾的临时目录含测试证书，完成后可按运行编号清理。
+
+## 无远程会话时的离线方式
+
 只传 HuaPet-VM-Check.zip 到两台虚拟机，各自解压到一个全新短路径，例如 C:\HuaCheck。两台用同一份压缩包。无需安装 Node、桌宠或远控工具。请勿公开分发，包含该次离线测试专用的证书和测试密钥，不用于其他环境。
 
 1. A 为 Windows Server 2016（192.168.65.128）。以管理员身份打开 PowerShell，进入解压目录，执行 `.\A.cmd`。等到 READY。

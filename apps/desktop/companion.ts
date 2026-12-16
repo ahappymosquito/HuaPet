@@ -1,11 +1,13 @@
-// 睡衣搭档的二维分层绘制。呼吸和眨眼沿用全局时间，四肢和道具共享动作时间。
-import { animal, pen, type Ink, type Pose } from "../../packages/animals";
+// 用原图曲面驱动睡衣搭档，关节与道具共享动作时间，切换时保留惯性。
+import { animal, type Ink, type Pose } from "../../packages/animals";
 import type { Pet } from "../../packages/protocol";
 import type { Motion } from "./model";
 import type { Continuity } from "./continuity";
-let art: CanvasImageSource;
+import { Plush, type Limb } from "./plush";
+import type { Outfit } from "./artwork";
+let rig: Plush;
 export function dress(texture: CanvasImageSource) {
-  art = texture;
+  rig = new Plush(texture);
 }
 const ramp = (v: number) => {
   const x = Math.max(0, Math.min(1, v));
@@ -26,6 +28,8 @@ export function drawCompanion(
   clock = t / 2.5,
   seconds = t / (2 * Math.PI),
   flow?: Continuity,
+  outfit: Outfit = "berry",
+  still = false,
 ) {
   if (skin !== "citrus" && skin !== "plum") {
     animal(c, skin === "bun", pose, t, look, effort);
@@ -33,8 +37,7 @@ export function drawCompanion(
   }
   c.lineCap = c.lineJoin = "round";
   const sister = skin === "plum";
-  const row = sister ? 900 : 0;
-  const { group } = pen(c);
+  const legs: Limb[] = [];
   const joint = (name: string, v: number) => flow?.value(name, v) ?? v;
   const { sin, cos } = Math;
   const breath = sin(clock * (sister ? 2.41 : 2.13)),
@@ -123,23 +126,8 @@ export function drawCompanion(
           ? -0.28 * d * effort
           : 0,
     );
-    group(
-      128 + 25 * d + dx,
-      219 + dy,
-      footAngle,
-      () => {
-        c.beginPath();
-        c.roundRect(-21, -17, 42, 36, 10);
-        c.clip();
-        c.drawImage(art, 570, row + 329, 180, 100, -23, -17, 47, 36);
-      },
-      d,
-      1,
-    );
+    legs.push({ dx, dy, angle: footAngle, handX: 0, handY: 0 });
   }
-  group(128, 169 + lift, hip, () => {
-    c.drawImage(art, 0, row + 534, 426, 366, -56, -44, 112, 96);
-  });
   // 双臂用肩与握点连线定位，收势时退回呼吸姿态。
   function arm(d: number) {
     const x = 128 + d * 33,
@@ -252,28 +240,7 @@ export function drawCompanion(
       vy = ay + (dy - ay) * effort - y;
     const handX = joint("handX" + d, vx),
       handY = joint("handY" + d, vy);
-    const length = Math.hypot(handX, handY);
-    const tilt = Math.atan2(-handX, handY);
-    group(
-      x,
-      y,
-      tilt,
-      () => {
-        // 袖口与手掌都围绕肩膀旋转，伸展有限制，避免手臂被拉长。
-        group(
-          0,
-          0,
-          sister ? 0.66 : 0.6,
-          () => {
-            c.drawImage(art, 573, row + 16, 199, 218, -19, -16, 56, 60);
-          },
-          1,
-          Math.min(1.39, Math.max(0.79, length / 35)),
-        );
-      },
-      d,
-      1,
-    );
+    Object.assign(legs[d > 0 ? 1 : 0], { handX, handY });
   }
   for (const d of sides) arm(d);
   // 面部直接来自用户参考图。眨眼沿眼睑闭合，帽饰随头部惯性运动。
@@ -296,48 +263,19 @@ export function drawCompanion(
             : peek),
     ),
   );
-  group(
-    128 + joint("look", gaze * 4),
-    139 + headY,
-    angle,
-    () => {
-      const scale = sister ? 0.276 : 0.287;
-      c.scale(scale, scale);
-      c.translate(-274, -475);
-      c.drawImage(art, 0, row, 552, 530, 0, 0, 552, 530);
-      const lid = Math.max(flow?.turn ?? 0, shut);
-      if (lid > 0.001) {
-        for (const [x, y, w, h] of sister
-          ? [
-              [219, 273, 40, 35],
-              [399, 269, 34, 33],
-            ]
-          : [
-              [140, 235, 26, 36],
-              [287, 247, 43, 40],
-            ]) {
-          group(x, y, 0, () => {
-            c.beginPath();
-            c.ellipse(0, 0, w + 4, h + 3, 0, 0, Math.PI * 2);
-            c.clip();
-            const g = c.createLinearGradient(0, -h, 0, h);
-            g.addColorStop(0, "#f5b254");
-            g.addColorStop(0.72, "#f7bc60");
-            g.addColorStop(1, "#ec9f41");
-            c.fillStyle = g;
-            c.fillRect(-w - 4, -h - 4, w * 2 + 8, (h * 2 + 8) * lid);
-            c.strokeStyle = "#a75427";
-            c.lineWidth = 4;
-            c.globalAlpha *= ramp((lid - 0.72) / 0.28);
-            c.beginPath();
-            c.moveTo(-w * 0.78, 1);
-            c.quadraticCurveTo(0, h * 0.56, w * 0.78, 1);
-            c.stroke();
-          });
-        }
-      }
-    },
-    sister ? 1 : -1,
-    1,
-  );
+  rig.draw(c, sister, {
+    legs,
+    clock,
+    seconds,
+    lift,
+    hip,
+    neck: headY,
+    roll: angle,
+    gaze: joint("look", gaze),
+    blink: Math.max(flow?.turn ?? 0, shut),
+    motion,
+    effort,
+    outfit,
+    still,
+  });
 }

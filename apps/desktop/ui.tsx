@@ -18,6 +18,7 @@ import {
 import { dress } from "./companion";
 import { routines } from "./exchange";
 import { Stage, Portrait } from "./canvas";
+import { wardrobe, outfits } from "./artwork";
 import { journey, modes } from "./journey";
 import { statusNames, type CodexState } from "./tasks";
 import {
@@ -219,7 +220,12 @@ function Editor({
     const next =
       action === "atlas"
         ? result.imported
-        : { ...result.imported, anchor: p.anchor, displayName: p.displayName };
+        : {
+            ...result.imported,
+            anchor: p.anchor,
+            displayName: p.displayName,
+            outfit: p.outfit,
+          };
     if (next.skin === "custom") keep(next);
     set(next);
     remember(result.draft);
@@ -315,7 +321,7 @@ function Editor({
                   keep(s.pet.skin === "custom" ? s.pet : undefined);
                 }}
               >
-                <Portrait p={item} />
+                <Portrait p={item.skin === p.skin ? p : item} />
                 {item.displayName}
               </button>
             ))}
@@ -333,6 +339,29 @@ function Editor({
               导入
             </button>
           </div>
+          {p.skin === "citrus" && (
+            <section className="art-tools">
+              <h3>噜噜的内裤 · 选择性格</h3>
+              <div className="line">
+                {outfits.map((id) => (
+                  <button
+                    key={id}
+                    aria-pressed={(p.outfit ?? "berry") === id}
+                    onClick={() => {
+                      set({ ...p, outfit: id });
+                      pickSlot("wave");
+                    }}
+                  >
+                    {wardrobe[id].title} · {wardrobe[id].trait}
+                  </button>
+                ))}
+              </div>
+              <small>
+                {wardrobe[p.outfit ?? "berry"].detail}
+                。可在下方预览挥爪和跳跃，独立横条优先。
+              </small>
+            </section>
+          )}
           <div className="art-tools">
             <div className="line">
               <button onClick={() => applyArt("atlas")}>
@@ -350,7 +379,7 @@ function Editor({
             <div className="line">
               <div className="art-preview">
                 <Stage
-                  key={slot + (draft ?? "") + p.skin}
+                  key={slot + (draft ?? "") + p.skin + (p.outfit ?? "")}
                   state={{ ...s, pet: p }}
                   preview={slot}
                 />
@@ -474,6 +503,7 @@ function Editor({
           run(
             {
               op: "save",
+              outfit: p.outfit,
               draft,
               name: p.displayName,
               skin: p.skin,

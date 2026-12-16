@@ -1,5 +1,7 @@
 // 统一绘制本机角色、图集动作、信物与气泡，桌面和离屏预览共用。
 import { drawCompanion } from "./companion";
+import { leap } from "./plush";
+import { deskProp } from "./desk-props";
 import { builtin } from "../../packages/protocol";
 import { pen, type Ink } from "../../packages/animals";
 import { pickFrame, fallback, type LocalPet, type Slot } from "./artwork";
@@ -113,6 +115,16 @@ export function drawActor(
   const tile = pickFrame(p, slot, ms, gaze);
   const sheet = tile && load(tile.image);
   const custom = !!sheet?.naturalWidth;
+  if (local && !custom && !exchanging) {
+    if (m === "jump") {
+      f.y =
+        -leap(ms / 1000, p.skin === "citrus" ? (p.outfit ?? "berry") : "berry")
+          .height / 980;
+      f.sy = 1;
+      f.effect = "";
+    }
+    if (m === "wave") f.angle = 0;
+  }
   const physical = !exchanging && ["air", "held", "walk", "land"].includes(m);
   const resting = m === "idle" || (m === "sleep" && body.asleep);
   const weight =
@@ -269,6 +281,8 @@ export function drawActor(
       reduced ? 0 : world.clock * 0.001,
       ms * 0.001,
       flow,
+      p.outfit,
+      reduced,
     );
     c.restore();
   }
@@ -276,7 +290,9 @@ export function drawActor(
   c.globalAlpha *= weight;
   if (exchanging && ["tea", "munch", "bell", "rain"].includes(m))
     c.globalAlpha *= smooth((ms - 1010) / 240);
-  props(c, m, ms / 1000, f.effect);
+  if (local && !exchanging && (m === "code" || m === "read"))
+    deskProp(c, ms * 0.001, p.outfit ?? "berry", m === "code");
+  else props(c, m, ms / 1000, f.effect);
   c.restore();
 }
 export function paint(c: Ink, v: View) {

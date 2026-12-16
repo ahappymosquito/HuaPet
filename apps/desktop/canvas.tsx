@@ -1,9 +1,8 @@
 // 桌面舞台与装扮预览共用绘制循环，按透明像素命中并区分单击和拖拽。
-import type { Slot } from "./artwork";
+import type { Slot, LocalPet } from "./artwork";
 import React, { useEffect, useRef } from "react";
 import { Continuity } from "./continuity";
 import { drawCompanion } from "./companion";
-import type { Pet } from "../../packages/protocol";
 import type { Snapshot, Scene } from "./model";
 import type { BodyFrame } from "./physics";
 import { paint } from "./paint";
@@ -13,7 +12,7 @@ import { timeline, duration } from "./runtime";
 import { idleDeck, hintFor } from "./behavior";
 import { PetGesture } from "./gesture";
 import { statusNames } from "./tasks";
-export function Portrait({ p }: { p: Pet }) {
+export function Portrait({ p }: { p: LocalPet }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const track = p.tracks?.idle;
   useEffect(() => {
@@ -21,7 +20,20 @@ export function Portrait({ p }: { p: Pet }) {
       ctx = canvas.getContext("2d")!;
     if (!track) {
       canvas.width = canvas.height = 256;
-      drawCompanion(ctx, p.skin, "rest", 0);
+      drawCompanion(
+        ctx,
+        p.skin,
+        "rest",
+        0,
+        0,
+        1,
+        "idle",
+        0,
+        0,
+        undefined,
+        p.outfit,
+        true,
+      );
       return;
     }
     const img = new Image();
@@ -34,7 +46,7 @@ export function Portrait({ p }: { p: Pet }) {
     return () => {
       img.onload = null;
     };
-  }, [track?.image, track?.frames, p.skin]);
+  }, [track?.image, track?.frames, p.skin, p.outfit]);
   return <canvas className="portrait" ref={ref} aria-label={p.displayName} />;
 }
 export function Stage({

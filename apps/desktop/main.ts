@@ -589,12 +589,16 @@ async function execute(
     }
   }
   if (c.op === "save") {
-    const { atlas, bindings, ...base } = editing(c.skin, c.draft);
+    const { atlas, bindings, outfit, ...base } = editing(c.skin, c.draft);
     const next = { ...base, anchor: c.anchor, displayName: c.name };
     db.tx(() => {
       if (JSON.stringify(next) !== JSON.stringify(db.pet)) db.setShared(null);
       db.set("pet", next);
-      db.set("artwork", { atlas, bindings });
+      db.set("artwork", {
+        atlas,
+        bindings,
+        outfit: c.skin === "citrus" ? (c.outfit ?? outfit) : undefined,
+      });
       db.set("prefs", c.prefs);
     });
     imported = undefined;

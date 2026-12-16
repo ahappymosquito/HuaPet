@@ -1,4 +1,4 @@
-// 测试舞台真正输出的像素，涵盖动画连续性、低动态、双端单角色与非方形自定义轨道。
+// 从离屏舞台的像素验证性格装扮、动作连续性、低动态、信件及自定义轨道。
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
 import { createCanvas, Path2D, loadImage } from "@napi-rs/canvas";
@@ -7,6 +7,9 @@ import { duration } from "../apps/desktop/runtime";
 import { paint } from "../apps/desktop/paint";
 import { builtin, wishes, responses } from "../packages/protocol";
 import { tricks, type Motion } from "../apps/desktop/model";
+import { outfits } from "../apps/desktop/artwork";
+import { command } from "../apps/desktop/model";
+import { leap } from "../apps/desktop/plush";
 import { dress } from "../apps/desktop/companion";
 import { costume } from "../scripts/costume";
 Object.assign(globalThis, { Path2D });
@@ -181,4 +184,58 @@ test("两只角色的 36 个日常动作都平滑退回待机", () => {
       assert.ok(delta < 80000, [skin, motion, ms, delta].join(" "));
     }
   }
+});
+test("三种内裤只改变噜噜的布料，挥手速度和蹦跳轨迹跟随性格", () => {
+  const { view, frame } = render();
+  const shirt = new Set(),
+    pants = new Set(),
+    plum = new Set(),
+    gestures = new Set();
+  const hash = (pixels: Buffer) =>
+    createHash("sha256").update(pixels).digest("hex");
+  for (const outfit of outfits) {
+    view.pet = { ...builtin("citrus"), outfit };
+    view.scene = undefined;
+    // 静态模式排除三种性格各自的呼吸、转头节奏，单独检查印花边界。
+    view.reduced = true;
+    const still = frame(900);
+    view.reduced = false;
+    shirt.add(hash(still.subarray(0, 320 * 239 * 4)));
+    pants.add(hash(still.subarray(320 * 250 * 4)));
+    view.scene = { motion: "wave" };
+    gestures.add(hash(frame(1230).subarray(0, 320 * 244 * 4)));
+    view.pet = { ...builtin("plum"), outfit };
+    plum.add(hash(frame(1230)));
+  }
+  assert.equal(shirt.size, 1);
+  assert.equal(pants.size, 3);
+  assert.equal(gestures.size, 3);
+  assert.equal(plum.size, 1);
+  assert.ok(leap(0.8, "sun").height > leap(0.8, "berry").height);
+  assert.ok(leap(0.8, "berry").height > leap(0.8, "sea").height);
+  for (const id of outfits) {
+    assert.equal(leap(1.66, id).height > 0, id === "sun");
+    assert.equal(leap(2.6, id).height, 0);
+  }
+});
+test("装扮保存支持旧版未传性格的设置，拒绝任意服装名", () => {
+  const base = {
+    op: "save",
+    skin: "citrus",
+    name: "噜噜",
+    anchor: { x: 0.5, y: 0.92 },
+    prefs: {
+      roam: true,
+      inertia: true,
+      bubbles: true,
+      size: 120,
+      dnd: false,
+      door: true,
+      reduced: false,
+      side: "left",
+    },
+  };
+  for (const outfit of [undefined, ...outfits])
+    assert.ok(command.safeParse({ ...base, outfit }).success);
+  assert.ok(!command.safeParse({ ...base, outfit: "other" }).success);
 });

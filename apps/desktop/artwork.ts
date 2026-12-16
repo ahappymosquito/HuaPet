@@ -1,4 +1,4 @@
-// 本机动作槽位、Codex 图集时长和方向选帧。网络宠物包仍沿用四轨协议。
+// 本机装扮、动作槽位、Codex 图集时长和方向选帧。网络宠物包沿用四轨协议。
 import type { Pet } from "../../packages/protocol";
 export const slots = {
   idle: "待机",
@@ -17,7 +17,23 @@ export const slots = {
 export type Slot = keyof typeof slots;
 export const slotNames = Object.keys(slots) as Slot[];
 export type Strip = { image: string; fps: number; frames: number };
+export const outfits = ["berry", "sea", "sun"] as const;
+export type Outfit = (typeof outfits)[number];
+export const wardrobe = {
+  berry: { title: "草莓奶油", trait: "温柔", detail: "慢慢点头，轻轻挥手" },
+  sea: {
+    title: "海盐蓝格",
+    trait: "沉稳",
+    detail: "目光停得久，抬手稳，落手慢",
+  },
+  sun: {
+    title: "柠檬汽水",
+    trait: "活泼",
+    detail: "挥手更快，起跳更高，还会补一小跳",
+  },
+};
 export type Art = {
+  outfit?: Outfit;
   atlas?: { version: 1 | 2; image: string };
   bindings?: Partial<Record<Slot, Strip>>;
 };

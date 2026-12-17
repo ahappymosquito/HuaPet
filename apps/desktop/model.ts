@@ -1,4 +1,4 @@
-// 桌面窗口共享的即时设置、天气关心、在线互动、更新状态、身份、永久信箱、Codex 联动和装扮命令，不含中转凭据。
+// 桌面窗口共享的启动页、即时设置、天气关心、在线互动、更新状态、身份、永久信箱、Codex 联动和装扮命令，不含中转凭据。
 import { targets } from "./gesture";
 import { displayModes } from "./tasks";
 import {
@@ -376,7 +376,7 @@ export type Bridge = {
     error?: string;
     code?: string;
     state?: Snapshot;
-    openWardrobe?: boolean;
+    startPage?: "wardrobe" | "pair";
     backdrop?: string | null;
     update?: UpdateInfo;
   }>;

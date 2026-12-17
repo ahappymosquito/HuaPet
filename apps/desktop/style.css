@@ -1,4 +1,4 @@
-/* HuaPet 侧栏身份、双人在线状态与更新入口、聚光灯选角、即时设置、天气关心、配对向导、信箱和透明舞台。 */
+/* HuaPet 侧栏身份、双人传球状态与更新入口、聚光灯选角、即时设置、天气关心、配对向导、信箱和透明舞台。 */
 :root {
   --sky: #db9161;
   --primary: #974124;
@@ -252,113 +252,93 @@ footer .update-icon:disabled {
   opacity: 1;
 }
 .pair-presence {
-  position: relative;
+  width: 100%;
+  padding: 5px 0;
+  border-radius: 14px;
+}
+.teammates {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   width: 100%;
-  padding: 9px 0 5px;
-  gap: 3px 4px;
-  border-radius: 14px;
+  color: var(--ink);
+  text-align: center;
 }
-.pair-presence,
-.pair-presence:hover {
-  color: #69696c;
+.players {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: auto;
+  margin-bottom: 2px;
+  --suit: #f8a52d;
+  --edge: #673713;
+  --trim: #fff1ba;
 }
-.pair-member {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  justify-items: center;
-  gap: 4px;
-  min-width: 0;
+.players [data-player="partner"] {
+  --suit: #5bc8be;
+  --edge: #154854;
+  --trim: #ddfff2;
 }
-.pair-avatar {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  color: #818185;
-  background: #eeedeb;
-  border: 1px solid #d5d4d2;
-  border-radius: 50%;
+.players [data-active="false"] {
+  --suit: #c3c7c9;
+  --edge: #64696e;
+  --trim: #e1e4e4;
 }
-.pair-avatar svg {
-  width: 21px;
-  height: 21px;
+@media (prefers-reduced-motion: no-preference) {
+  .team-pass {
+    transform-origin: 73px 11px;
+    animation: pass-ball 1.3s linear infinite alternate;
+  }
 }
-.pair-avatar::after {
-  content: "";
-  position: absolute;
-  width: 8px;
-  height: 8px;
-  bottom: -1px;
-  right: -1px;
-  border-radius: 50%;
-  border: 2px solid #fff9ef;
-  background: #a8a8aa;
+@keyframes pass-ball {
+  0%,
+  12% {
+    transform: translate(-11px, 11px) rotate(-70deg);
+  }
+  31% {
+    transform: translate(-6px, 3px) rotate(-35deg);
+  }
+  50% {
+    transform: translate(-1px, 0);
+  }
+  69% {
+    transform: translate(4px, 3px) rotate(35deg);
+  }
+  88%,
+  100% {
+    transform: translate(9px, 11px) rotate(70deg);
+  }
 }
-.pair-name {
-  max-width: 100%;
+.player b {
+  display: block;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  text-overflow: ellipsis;
+  padding-inline: 3px;
 }
-.pair-link {
-  position: absolute;
-  top: 27px;
-  left: 50%;
-  transform: translate(-50%, -50%);
+.player small {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  width: calc(50% - 34px);
-  color: #a3a3a6;
-}
-.pair-link svg {
-  width: 14px;
-  height: 14px;
-  fill: currentColor;
-}
-.pair-link::before,
-.pair-link::after {
-  content: "";
-  flex: 1;
-  border-top: 1px dashed;
-}
-.pair-status {
-  grid-column: 1 / -1;
+  gap: 4px;
+  color: #176653;
+  font-weight: 500;
   font-size: 12px;
-  font-weight: 400;
 }
-.pair-presence[data-online="true"] {
-  color: var(--ink);
+.player small::before {
+  content: "";
+  background: #249370;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
 }
-.pair-presence[data-online="true"] .pair-avatar {
-  color: #a4551e;
-  background: #ffe1af;
-  border-color: #edaf5f;
-  box-shadow: 0 0 10px #ef9c5340;
+.player[data-active="false"],
+.player[data-active="false"] small {
+  color: #636970;
 }
-.pair-presence[data-online="true"] .pair-link + .pair-member .pair-avatar {
-  color: #ad4057;
-  background: #ffdae0;
-  border-color: #eb95a2;
-  box-shadow: 0 0 10px #ef637040;
+.player[data-active="false"] small::before {
+  background: #989da0;
 }
-.pair-presence[data-online="true"] .pair-avatar::after {
-  background: #169663;
-}
-.pair-presence[data-online="true"] .pair-link {
-  color: #dc4a63;
-}
-.pair-presence[data-online="true"] .pair-link::before,
-.pair-presence[data-online="true"] .pair-link::after {
-  border-top-style: solid;
-}
-.pair-presence[data-online="true"] .pair-status {
-  color: #18714e;
+.pair-presence .player {
+  font-size: 13px;
 }
 @media (max-height: 620px) {
   nav {
@@ -690,12 +670,114 @@ output {
   color: var(--primary);
 }
 .pair-switch {
-  gap: 4px;
-  margin-bottom: 16px;
+  display: flex;
+  gap: 16px;
+  margin-right: auto;
+}
+.pair-switch button {
+  position: relative;
+  padding: 5px 3px;
+  border: none;
+  background: transparent;
 }
 .pair-switch button[aria-pressed="true"] {
+  color: var(--ink);
+  font-size: 17px;
+}
+.pair-switch button[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 2px -14px;
+  height: 3px;
+  border-radius: 2px;
   background: var(--primary);
-  color: white;
+}
+.team-intro {
+  display: grid;
+  grid-template-columns: 32% 1fr;
+  align-items: center;
+  gap: 7%;
+  padding: 20px 5%;
+  background: linear-gradient(108deg, #ffefd6, #fff9ef 65%);
+  border-radius: 18px;
+  margin-bottom: 6px;
+}
+.team-intro h2 {
+  font-size: 23px;
+}
+.team-intro p {
+  margin: 5px 0 0;
+}
+.team-intro .primary {
+  margin-top: 12px;
+  padding: 7px 16px;
+}
+.connection-form {
+  margin: 24px auto;
+  max-width: 460px;
+}
+.connection-form input,
+.connection-form .primary {
+  width: 100%;
+}
+.connection-form .line input {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+}
+.connection-form [role="alert"] {
+  color: var(--red);
+  margin: -10px 0 12px;
+}
+.team-option {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 15px 0;
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+}
+.team-option small {
+  margin-top: 2px;
+}
+.team-option > button,
+.team-option select {
+  flex: none;
+  width: 168px;
+  padding: 8px 10px;
+  margin: 0;
+  border: 1px solid var(--line);
+}
+.team-option > button {
+  color: var(--primary);
+}
+.team-option .line {
+  flex: none;
+  gap: 0;
+}
+.team-option[data-incoming="true"] strong {
+  color: var(--primary);
+}
+.fold.team-devices summary {
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 500;
+  padding: 14px 0;
+}
+.team-devices dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 20px;
+  margin: 0 0 10px;
+}
+.team-devices dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.team-devices .line {
+  margin: 12px 0;
 }
 .hook-demo {
   display: grid;

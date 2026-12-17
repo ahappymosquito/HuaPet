@@ -1,4 +1,4 @@
-// 管理本机选角与装扮、桌宠自启、置顶、版本更新、天气关心、私信提醒、在线轻互动和双端动作与位置授权，以及本机 Codex 联动。
+// 管理开发版启动页、本机选角与装扮、桌宠自启、置顶、版本更新、天气关心、私信提醒、在线轻互动和双端动作与位置授权，以及本机 Codex 联动。
 import { previewFor } from "./attention";
 import { showPopup } from "./popup";
 import {
@@ -46,7 +46,13 @@ let codex: CodexController;
 declare const UPDATE_KEY: string, DESKTOP_VERSION: string;
 // X11 / XWayland 支持桌宠绝对定位、光标命中和跨屏拖动。
 const linux = process.platform === "linux";
-const openWardrobe = !app.isPackaged && process.argv.includes("--wardrobe");
+const startPage = app.isPackaged
+  ? undefined
+  : process.argv.includes("--pair")
+    ? "pair"
+    : process.argv.includes("--wardrobe")
+      ? "wardrobe"
+      : undefined;
 if (linux) app.commandLine.appendSwitch("ozone-platform", "x11");
 const profile = process.env.HUAPET_PROFILE || "Pajamas";
 if (profile && /^[a-zA-Z0-9_-]{1,32}$/.test(profile)) {
@@ -637,7 +643,7 @@ async function execute(
   if (c.op === "state")
     return {
       state: isStage ? stageState(snapshot()) : snapshot(),
-      openWardrobe: !isStage && openWardrobe,
+      startPage: isStage ? undefined : startPage,
     };
   if (c.op === "recover") return { error: recoverPet() || undefined };
   if (
@@ -1014,7 +1020,7 @@ async function start() {
   ]);
   visibility();
   if (
-    openWardrobe ||
+    startPage ||
     !db.get("introduced", false) ||
     db.get("reopenAfterUpdate", false)
   ) {

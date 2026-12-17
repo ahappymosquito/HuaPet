@@ -28,11 +28,11 @@ Windows x64 执行 `npm run release:full` 可制作完整安装包。日常发�
 
 ## 门牌和自动互动
 
-收件人在「配对 → 双人配对 → 我的门牌」选择 6、12 或 24 小时，寄件人在「互动」开启自动互动。两端间隔取较长的一个，第一封需等满间隔。寄件端离线、勿扰、锁屏或睡眠时可能跳过本轮。回礼仍由收件人手动决定。
+收件人在「配对 → 双人配对 → 自动来信」选择 6、12 或 24 小时，选中即保存，寄件人在「互动」开启自动互动。两端间隔取较长的一个，第一封需等满间隔。寄件端离线、勿扰、锁屏或睡眠时可能跳过本轮。回礼仍由收件人手动决定。
 
 ## 离屏预览
 
-开发版在构建后可用 `node_modules\electron\dist\electron.exe . --wardrobe` 从未运行状态直接进入装扮页。
+开发版在构建后可用 `node_modules\electron\dist\electron.exe . --wardrobe` 从未运行状态直接进入装扮页。改用 `--pair` 可直接打开双人配对页。
 
 预览短片需要可用的 FFmpeg。`npm run preview:wardrobe` 导出换装和动作短片，`npm run preview:visit` 展示双端串门，`npm run mobility` 覆盖拖动与行走。输出在 `release/资料/预览/`。
 

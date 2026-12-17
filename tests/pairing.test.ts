@@ -1,4 +1,4 @@
-// 验证双人在线状态、消息与 Codex 提示的优先级、点击目标、个人设置、服装选择和首次接入。
+// 验证双人状态、配对流程、消息与 Codex 提示的优先级、点击目标、个人设置、服装选择和首次接入。
 import { stageNotice } from "../apps/desktop/attention";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -12,13 +12,15 @@ import { OutfitPicker } from "../apps/desktop/wardrobe";
 import { HookDemo, CodexSettings } from "../apps/desktop/pairing";
 import {
   Identity,
-  PairPresence,
   Mailbox,
   Personalization,
   peerName,
 } from "../apps/desktop/personal";
 
-test("双人侧栏只有当前配对双方连接时一起亮起，掉线或换人时一起变灰", (t) => {
+import { Pair } from "../apps/desktop/friends";
+import { PairPresence } from "../apps/desktop/teammates";
+
+test("自己始终在线，只有当前伙伴的实时连接能让石像亮起", (t) => {
   const db = new Local(":memory:");
   t.after(() => db.db.close());
   const base: Snapshot = {
@@ -34,9 +36,10 @@ test("双人侧栏只有当前配对双方连接时一起亮起，掉线或换�
       createElement(PairPresence, { s: { ...base, ...state }, toPair() {} }),
     );
   const waiting = render({});
-  assert.equal(waiting.match(/class="pair-avatar"/g)?.length, 2);
-  assert.match(waiting, /我 与 伙伴 · 待连接/);
-  assert.doesNotMatch(waiting, /另一半|data-online="true"/);
+  assert.match(waiting, /data-player="me" data-active="true"/);
+  assert.match(waiting, /data-player="partner" data-active="false"/);
+  assert.match(waiting, /待连接/);
+  assert.doesNotMatch(waiting, /另一半|lucide-heart/);
   const pair = "current";
   const duet = {
     type: "state" as const,
@@ -53,10 +56,17 @@ test("双人侧栏只有当前配对双方连接时一起亮起，掉线或换�
       profile: { name: "小明", status: "focus" },
       peerProfile: { name: "小云", status: "meeting" },
     });
-    assert.match(online, /data-online="true"/);
-    assert.match(online, /小明 与 小云 · 双方在线/);
-    assert.equal(online.match(/class="pair-avatar"/g)?.length, 2);
+    assert.match(online, /小明.*小云/);
+    assert.match(online, /team-pass/);
+    assert.equal(
+      online.match(/data-player="\w+" data-active="true"/g)?.length,
+      2,
+    );
   }
+  assert.doesNotMatch(
+    render({ ...ready, prefs: { ...base.prefs, reduced: true } }),
+    /team-pass/,
+  );
   for (const state of [
     { ...ready, push: false },
     { ...ready, duet: undefined },
@@ -65,15 +75,91 @@ test("双人侧栏只有当前配对双方连接时一起亮起，掉线或换�
     { ...ready, pair: undefined },
   ]) {
     const offline = render(state);
-    assert.match(offline, /data-online="false"/);
-    assert.doesNotMatch(offline, /双方在线/);
+    assert.doesNotMatch(offline, /team-pass/);
+    assert.match(offline, /data-player="me" data-active="true"/);
+    assert.match(offline, /data-player="partner" data-active="false"/);
   }
-  assert.match(render({ pair, push: true }), /伙伴离线/);
-  assert.match(render({ pair, push: false }), /连接已断开/);
+  assert.match(render({ pair, push: true }), /离线/);
+  assert.match(render({ pair, push: false, online: false }), /待确认/);
   assert.doesNotMatch(
     render({ peerProfile: { name: "旧伙伴", status: "unset" } }),
     /旧伙伴/,
   );
+});
+
+test("配对页按设备、邀请和在线状态选择下一步，位置授权只对当前伙伴可用", (t) => {
+  const db = new Local(":memory:");
+  t.after(() => db.db.close());
+  const base: Snapshot = {
+    pet: db.pet,
+    prefs: db.prefs,
+    mail: [],
+    pending: 0,
+    online: false,
+    actionsOnly: true,
+  };
+  const render = (state: Partial<Snapshot>) =>
+    renderToStaticMarkup(
+      createElement(Pair, {
+        s: { ...base, ...state },
+        run: async () => assert.fail("渲染时不得发出配对命令"),
+        page() {},
+      }),
+    );
+  const fresh = render({});
+  assert.match(fresh, /中转地址.*我的连接密钥.*type="password".*连接设备/);
+  assert.doesNotMatch(fresh, /邀请码|设备与连接管理/);
+  const account = { account: "local" };
+  assert.match(render(account), /正在确认配对/);
+  const synced = { ...account, lastSync: 1, online: true };
+  assert.match(render(synced), /我来邀请.*我有邀请码.*生成邀请码/);
+  assert.doesNotMatch(render({ ...synced, managed: true }), /生成邀请码/);
+  const paired = {
+    ...synced,
+    pair: "current",
+    peer: "remote",
+    messages: true,
+    push: true,
+  };
+  const waiting = render(paired);
+  assert.match(waiting, /伙伴离线.*给伙伴留言/);
+  assert.match(
+    waiting,
+    /<details class="fold team-devices"><summary>.*本机编号.*伙伴编号.*移除本机连接.*解除配对/,
+  );
+  assert.doesNotMatch(waiting, /连接密钥|生成邀请码|同步桌宠位置/);
+  const duet = {
+    type: "state" as const,
+    pair: paired.pair,
+    leader: false,
+    mode: "asked" as const,
+  };
+  for (const state of [
+    { ...paired, duet, push: false },
+    { ...paired, duet, pair: "new" },
+  ]) {
+    assert.doesNotMatch(render(state), /同意|拒绝|去互动/);
+  }
+  assert.match(render({ ...paired, push: false }), /正在重新连接/);
+  for (const [mode, label] of [
+    ["motion", "邀请同步"],
+    ["asked", "拒绝.*同意"],
+    ["asking", "取消邀请"],
+    ["linked", "停止同步"],
+  ] as const) {
+    const html = render({
+      ...paired,
+      managed: true,
+      duet: { ...duet, mode },
+      outing: { mode: "ask", peerMode: "off", now: 1, gifts: 0 },
+      door: { hours: 12, peerHours: 0, current: null, lastAuto: null },
+    });
+    assert.match(
+      html,
+      new RegExp("双方在线.*去互动.*" + label + ".*伙伴来串门.*自动来信"),
+    );
+    assert.doesNotMatch(html, /解除配对|给伙伴留言/);
+  }
 });
 
 test("审批、提问与来信同时到达时，显示内容和点击目标一致", () => {

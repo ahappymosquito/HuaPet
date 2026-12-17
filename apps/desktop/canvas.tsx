@@ -1,4 +1,4 @@
-// 绘制角色、关心气泡和任务提示，处理像素命中、单击、拖拽及独立预览。
+// 绘制角色、在线标记、关心气泡和任务提示，处理像素命中、单击、拖拽及独立预览。
 import type { Slot, LocalPet } from "./artwork";
 import React, { useEffect, useRef } from "react";
 import { Continuity } from "./continuity";
@@ -11,7 +11,7 @@ import { stepFor } from "./exchange";
 import { timeline, duration } from "./runtime";
 import { idleDeck, hintFor } from "./behavior";
 import { PetGesture, hitTarget, type Hits } from "./gesture";
-import { stageNotice } from "./attention";
+import { stageNotice, together } from "./attention";
 export function Portrait({ p }: { p: LocalPet }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const track = p.tracks?.idle;
@@ -206,9 +206,10 @@ export function Stage({
       if (visit.key && !body.asleep) bubble = visit.hint;
       const mailId = current && !current.exchange ? current.mailId : undefined;
       if (mailId && ms < 6100) bubble = "";
+      const live = latest.current.state;
       const alert =
         stage && !prefs.dnd
-          ? stageNotice(latest.current.state, mailId, ms)
+          ? stageNotice(live, mailId, ms, prefs.bubbles && together(live))
           : undefined;
       const notice =
         alert?.notice.urgent || (!visit.visitor && !current?.exchange)
@@ -221,6 +222,7 @@ export function Stage({
         (visit.key ||
           (current && !["wave", "code", "read", "idle"].includes(motion)));
       hits.current = paint(ctx, {
+        together: stage && together(live) && !visit.visitor,
         noticeTarget: alert?.target,
         visitor: visit.visitor,
         flow,

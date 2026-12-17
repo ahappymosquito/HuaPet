@@ -1,4 +1,4 @@
-// 管理桌宠自启、置顶、版本更新、天气关心、私信提醒、双端动作与位置授权，以及本机 Codex 联动。
+// 管理桌宠自启、置顶、版本更新、天气关心、私信提醒、在线轻互动和双端动作与位置授权，以及本机 Codex 联动。
 import { previewFor } from "./attention";
 import { showPopup } from "./popup";
 import {
@@ -608,6 +608,10 @@ async function execute(
     client.message(c.pair, c.text);
     return {};
   }
+  if (c.op === "codexManualApprovals") {
+    codex.setManualApprovals(c.enabled);
+    return {};
+  }
   if (c.op === "codexDisplay") {
     codex.setDisplay(c.display);
     return {};
@@ -826,6 +830,7 @@ function makeClient() {
     if (sync.duet?.mode === "asked" && sync.available) play({ motion: "wave" });
   };
   sync.onMove = (move) => {
+    if (move.type === "drag") return;
     if (
       locked ||
       hidden ||

@@ -1,4 +1,4 @@
-// 桌面与预览共用的舞台，按角色头顶定位消息气泡及点击区域，绘制动作、信物和任务提示。
+// 桌面与预览共用的舞台，按角色头顶定位消息气泡及点击区域，绘制在线心形标记、动作、信物和任务提示。
 import { drawCompanion, poseTransition } from "./companion";
 import { builtin } from "../../packages/protocol";
 import { pen, type Ink } from "../../packages/animals";
@@ -14,6 +14,7 @@ const smooth = (v: number) => unit(v) ** 2 * (3 - 2 * unit(v));
 type Load = (image: string) => HTMLImageElement | undefined;
 import type { Hits, Target } from "./gesture";
 type View = {
+  together?: boolean;
   noticeTarget?: Target;
   flow?: import("./continuity").Continuity;
   width: number;
@@ -499,6 +500,20 @@ export function paint(c: Ink, v: View) {
     c.textBaseline = "middle";
     c.fillText(notice.count > 99 ? "99+" : String(notice.count), x, y, 22);
     c.restore();
+  }
+  if (v.together) {
+    const x = Math.max(12, foot.x - size * 0.37),
+      y = Math.min(width - 12, foot.y - size * 0.14);
+    group(x, y, 0, () => {
+      const k = Math.min(1.15, Math.max(0.8, size / 148));
+      c.scale(k, k);
+      oval(0, 0, 9, 9, "#218468", 1.8, "#fffaf0");
+      path(
+        "M0 5C-1 4 -6 1 -6 -2C-6 -6 -2 -6 0 -3C2 -6 6 -6 6 -2C6 1 1 4 0 5Z",
+        "#fffaf0",
+        0,
+      );
+    });
   }
   if (v.unread) {
     const badge = {

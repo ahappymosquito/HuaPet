@@ -2,9 +2,9 @@
 
 **管理员部署一个中转并生成两把连接密钥，双方各用一把，无需注册。** 两个人的电脑各安装一次桌宠，共用同一个中转。已经有可用站点的用户可以直接跳到[部署后操作](#部署后操作)。
 
-## v0.5.1 正式版
+## v0.5.2 正式版
 
-下方脚本固定从 [v0.5.1 正式版](https://github.com/ahappymosquito/HuaPet/releases/tag/v0.5.1) 下载中转。已有 0.3.20、0.4.0 或 0.5.0 中转可直接配合 0.5.1 客户端使用，数据库版本仍为 5。更早版本先按[备份与升级](#备份与升级)升级，不要在同一数据目录重复安装。
+下方脚本固定从 [v0.5.2 正式版](https://github.com/ahappymosquito/HuaPet/releases/tag/v0.5.2) 下载中转。0.5.2 新增无坐标的拖动提醒和在线心跳检测。启用完整互动需同时更新中转和两端桌宠，数据库版本仍为 5。已有中转请先按[备份与升级](#备份与升级)升级，不要在同一数据目录重复安装。
 
 ## 0.3.20 起的永久信箱与双人动作
 
@@ -58,7 +58,7 @@
 适用 Debian 12 或 Ubuntu 24.04 x64，需 systemd、glibc、curl、tar、ss 和 apt。先将域名解析到服务器，确认 80、443 端口能从公网到达且无人占用。已有 Nginx、Caddy 配置时改用下一节。证书签发条件见 [Caddy 自动 HTTPS 文档](https://caddyserver.com/docs/automatic-https)。
 
 ```bash
-curl -fsSL https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.1/install.sh | sudo env HUAPET_DOMAIN=pet.example.com bash
+curl -fsSL https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.2/install.sh | sudo env HUAPET_DOMAIN=pet.example.com bash
 ```
 
 脚本会创建独立的 huapet 用户、应用目录、数据目录、中转与备份服务，并通过 apt 安装 Caddy。看到管理员初始化码先私下保存，再等 HTTPS 就绪。若签发证书失败，先检查已有服务，不要重复安装。
@@ -66,7 +66,7 @@ curl -fsSL https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.1/ins
 ### Linux 已有反代，或仅本机使用
 
 ```bash
-curl -fsSL https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.1/install.sh | sudo bash
+curl -fsSL https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.2/install.sh | sudo bash
 ```
 
 服务监听 `127.0.0.1:17861`。已有代理时用独立域名将整个站点反代至该端口，保留 Host、WebSocket Upgrade，将 X-Forwarded-For 设为实际客户端地址。参考 [Nginx 示例](../deploy/huapet.conf)，替换域名、证书和校验路径后再测试配置。后端端口保持本机可见。
@@ -76,12 +76,12 @@ curl -fsSL https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.1/ins
 打开 PowerShell，在部署中转的 Windows x64 电脑执行一次。
 
 ```powershell
-irm https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.1/install.ps1 | iex
+irm https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.2/install.ps1 | iex
 ```
 
 看到 `Local console` 后，在同一台机器打开 [本机后台](http://127.0.0.1:17861/)。程序安装到 `%LOCALAPPDATA%\HuaPetRelay`，通过当前用户启动目录中的 `HuaPet Relay.lnk` 随登录启动。关闭原安装终端不影响中转，注销当前用户后中转停止。长期无人值守建议用 Linux 系统服务。
 
-以上命令执行来自 GitHub 的安装脚本。可先在 [Releases](https://github.com/ahappymosquito/HuaPet/releases/tag/v0.5.1) 下载、阅读脚本并对照同一版本的 SHA256SUMS。脚本还会核对归档摘要。运行时和依赖已打包。仓库 deploy 目录下的 install 文件是模板，必须使用发布页的成品脚本。
+以上命令执行来自 GitHub 的安装脚本。可先在 [Releases](https://github.com/ahappymosquito/HuaPet/releases/tag/v0.5.2) 下载、阅读脚本并对照同一版本的 SHA256SUMS。脚本还会核对归档摘要。运行时和依赖已打包。仓库 deploy 目录下的 install 文件是模板，必须使用发布页的成品脚本。
 
 ## 部署后操作
 
@@ -106,11 +106,11 @@ Linux 主机执行
 sudo sh /opt/huapet/current/deploy/setup.sh
 ```
 
-Windows 在安装中转的同一个用户下执行。下文以 0.5.1 为例，使用其他版本时替换目录名。
+Windows 在安装中转的同一个用户下执行。下文以 0.5.2 为例，使用其他版本时替换目录名。
 
 ```powershell
 $root = Join-Path $env:LOCALAPPDATA 'HuaPetRelay'
-$dir = Join-Path $root '0.5.1'
+$dir = Join-Path $root '0.5.2'
 $env:HUAPET_DATA = Join-Path $root 'data'
 & "$dir\node.exe" "$dir\dist\relay\setup.cjs"
 ```
@@ -150,7 +150,7 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:17861:127.0.0.1:17861 user@serve
 
 ### 不占用现有账户的自检
 
-本仓库提供 [verify-relay.cjs](../deploy/verify-relay.cjs)。0.5.1 的中转包已包含此文件，在解压后的 deploy 目录内执行。无参数时只读检查本机三个接口，也可以传入 HTTPS 根地址。加 `--rehearse` 和应用目录会在临时数据目录启动独立中转，验证注册、两端连接、双向 WebSocket、心意与回礼、后台记录和快照完整性，结束后清理临时数据。演练不接入现有站点，不能代替跨机器或公网验收。
+本仓库提供 [verify-relay.cjs](../deploy/verify-relay.cjs)。0.5.2 的中转包已包含此文件，在解压后的 deploy 目录内执行。无参数时只读检查本机三个接口，也可以传入 HTTPS 根地址。加 `--rehearse` 和应用目录会在临时数据目录启动独立中转，验证注册、两端连接、双向 WebSocket、心意与回礼、后台记录和快照完整性，结束后清理临时数据。演练不接入现有站点，不能代替跨机器或公网验收。
 
 ```bash
 /opt/huapet/current/node ./verify-relay.cjs
@@ -158,7 +158,7 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:17861:127.0.0.1:17861 user@serve
 ```
 
 ```powershell
-$dir = Join-Path $env:LOCALAPPDATA 'HuaPetRelay\0.5.1'
+$dir = Join-Path $env:LOCALAPPDATA 'HuaPetRelay\0.5.2'
 & "$dir\node.exe" .\verify-relay.cjs
 & "$dir\node.exe" .\verify-relay.cjs --rehearse $dir
 ```
@@ -191,7 +191,7 @@ Windows 默认没有定时备份。使用相同用户和正确的应用版本目
 
 ```powershell
 $root = Join-Path $env:LOCALAPPDATA 'HuaPetRelay'
-$dir = Join-Path $root '0.5.1'
+$dir = Join-Path $root '0.5.2'
 $env:HUAPET_DATA = Join-Path $root 'data'
 & "$dir\node.exe" "$dir\dist\relay\backup.cjs"
 if ($LASTEXITCODE) { throw '备份失败' }

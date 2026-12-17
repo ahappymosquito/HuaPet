@@ -1,4 +1,4 @@
-// 配对页的首次经典噜噜演示、Codex 连接状态与审核帮助，装扮页复用试穿控件。
+// 配对页的首次经典噜噜演示、Codex 连接状态、人工审批提醒和审核帮助，装扮页复用试穿控件。
 import React, { useEffect, useState } from "react";
 import {
   Check,
@@ -200,7 +200,7 @@ export function CodexSettings({ state, run }: { state: CodexState; run: Run }) {
       <label className="row">
         <span>
           桌宠任务提示
-          <small>需要输入或审批时优先显示「等你回复」或「请确认审批」。</small>
+          <small>需要你回复时优先提醒。</small>
         </span>
         <select
           value={state.display ?? "status"}
@@ -212,6 +212,21 @@ export function CodexSettings({ state, run }: { state: CodexState; run: Run }) {
           <option value="count">仅数量</option>
           <option value="off">关闭提示</option>
         </select>
+      </label>
+      <label className="row">
+        <span>
+          手动审批提醒
+          <small>
+            使用「帮我审批」时保持关闭。若由你手动审批，开启后也会提醒未注明审核人的请求。
+          </small>
+        </span>
+        <input
+          type="checkbox"
+          checked={!!state.manualApprovals}
+          onChange={(e) =>
+            run({ op: "codexManualApprovals", enabled: e.target.checked })
+          }
+        />
       </label>
       {state.tasks.length > 0 && (
         <section>

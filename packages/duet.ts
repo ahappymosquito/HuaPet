@@ -1,4 +1,4 @@
-// 两端共用的动作白名单、位置授权与相对坐标协议，仅供实时连接使用。
+// 两端共用的动作白名单、无坐标拖动提示、位置授权与相对坐标协议，仅供实时连接使用。
 import { z } from "zod";
 export const tricks = {
   wave: "挥爪",
@@ -45,6 +45,7 @@ export const motion = z.enum([
 ] as const);
 export const move = z.discriminatedUnion("type", [
   z.object({ type: z.literal("act"), motion }).strict(),
+  z.object({ type: z.literal("drag") }).strict(),
   z
     .object({ type: z.literal("walk"), distance: z.number().min(-4).max(4) })
     .strict(),

@@ -1,4 +1,4 @@
-// Filter Codex lifecycle and question events and send only metadata to the local HuaPet pipe.
+// Filter automatic reviews and Codex lifecycle and question events and send only metadata to the local HuaPet pipe.
 using System;
 using System.IO;
 using System.IO.Pipes;
@@ -11,6 +11,8 @@ using System.Text.RegularExpressions;
 internal sealed class CodexEvent
 {
     [DataMember] public string hook_event_name { get; set; }
+    [DataMember] public string approvals_reviewer { get; set; }
+    [DataMember] public string permission_mode { get; set; }
     [DataMember] public string tool_name { get; set; }
     [DataMember] public string session_id { get; set; }
     [DataMember] public string turn_id { get; set; }
@@ -47,6 +49,8 @@ internal static class HuaPetHook
                 var reader = new DataContractJsonSerializer(typeof(CodexEvent));
                 var e = (CodexEvent)reader.ReadObject(data);
                 if (e == null || !String.IsNullOrEmpty(e.agent_id) || !String.IsNullOrEmpty(e.agent_type)) return;
+                var approval = e.hook_event_name == "PermissionRequest";
+                if (approval && (e.approvals_reviewer == "auto_review" || e.permission_mode == "dontAsk" || e.permission_mode == "bypassPermissions")) return;
                 switch (e.hook_event_name)
                 {
                     case "SessionEnd": break;
@@ -67,10 +71,11 @@ internal static class HuaPetHook
                 }
                 if (!ValidId(e.session_id)) return;
                 var packet = String.Format(System.Globalization.CultureInfo.InvariantCulture,
-                    "{{\"event\":\"{0}\",\"session\":\"{1}\",\"at\":{2},\"reply\":{3}{4}}}",
+                    "{{\"event\":\"{0}\",\"session\":\"{1}\",\"at\":{2},\"reply\":{3}{4}{5}}}",
                     e.hook_event_name, e.session_id, at,
                     String.IsNullOrEmpty(e.last_assistant_message) ? "false" : "true",
-                    ValidId(e.turn_id) ? ",\"turn\":\"" + e.turn_id + "\"" : "");
+                    ValidId(e.turn_id) ? ",\"turn\":\"" + e.turn_id + "\"" : "",
+                    approval && e.approvals_reviewer == "user" ? ",\"manual\":true" : "");
                 var bytes = Encoding.UTF8.GetBytes(packet);
                 using (var pipe = new NamedPipeClientStream(".", "huapet-" + channel, PipeDirection.Out))
                 {

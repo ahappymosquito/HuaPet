@@ -1,4 +1,4 @@
-// 通过 Windows 管道或 Linux 本机套接字接入 Codex Hook，管理本机提醒偏好，区分唤起应用和显式跳转任务。
+// 通过 Windows 管道或 Linux 本机套接字接入 Codex Hook，过滤非人工审批并管理本机提醒，区分唤起应用和显式跳转任务。
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { homedir } from "node:os";
@@ -28,6 +28,7 @@ export class CodexController {
   private checked = false;
   private changing = false;
   private mode: TaskDisplay;
+  private manualApprovals: boolean;
   private legacy = false;
   private enabled = false;
   private installed?: string;
@@ -38,6 +39,7 @@ export class CodexController {
     private host: Host,
   ) {
     const channel = db.get("codexPipe", "") || randomUUID();
+    this.manualApprovals = db.get("codexManualApprovals", false);
     this.mode = db.get<TaskDisplay>("codexDisplay", "status");
     db.set("codexPipe", channel);
     this.installed = db.get("codexHooks", "") || undefined;
@@ -51,6 +53,13 @@ export class CodexController {
           this.checked = true;
           return;
         }
+        // PermissionRequest 发生在审核前，未标明审核人时不推断用户正在等待。
+        if (
+          e.event === "PermissionRequest" &&
+          !e.manual &&
+          !this.manualApprovals
+        )
+          return;
         this.last = Date.now();
         this.note = undefined;
         const status = this.board.receive(e);
@@ -79,6 +88,7 @@ export class CodexController {
       linux: process.platform === "linux",
       enabled: this.enabled,
       display: this.mode,
+      manualApprovals: this.manualApprovals,
       listening: this.bridge.listening,
       installed: this.installed,
       runtime: this.installed ? this.bridge.runtime : undefined,
@@ -127,6 +137,12 @@ export class CodexController {
     this.enabled = false;
     this.last = undefined;
     this.board.clear();
+  }
+  setManualApprovals(enabled: boolean) {
+    this.manualApprovals = enabled;
+    this.db.set("codexManualApprovals", enabled);
+    if (!enabled) this.board.clearWaiting();
+    this.host.notify();
   }
   setDisplay(mode: TaskDisplay) {
     this.db.set("codexDisplay", mode);

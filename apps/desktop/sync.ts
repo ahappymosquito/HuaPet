@@ -1,4 +1,4 @@
-// 主进程中转客户端。同步动作、位置授权、配对资料、永久消息与心意，先对账再重发，串门仅实时生效。
+// 主进程中转客户端。同步在线互动、动作、位置授权、配对资料、永久消息与心意，先对账再重发，串门仅实时生效。
 import WebSocket from "ws";
 import {
   downstream,
@@ -61,6 +61,23 @@ export class Sync {
   socket?: WebSocket;
   duet?: DuetState;
   private joined?: string;
+  private activity?: Snapshot["peerActivity"];
+  private hideActivity?: NodeJS.Timeout;
+  private clearActivity() {
+    clearTimeout(this.hideActivity);
+    this.activity = undefined;
+  }
+  private showActivity(activity: "pat" | "drag") {
+    if (this.db.prefs.dnd || this.busy()) return;
+    this.clearActivity();
+    this.activity = activity;
+    this.hideActivity = setTimeout(() => {
+      this.activity = undefined;
+      if (!this.closed) this.notify();
+    }, 3600);
+    this.hideActivity.unref();
+    this.notify();
+  }
   onMove?: (m: Move) => void;
   onMode?: (initialPosition: boolean) => void;
   private transmit(msg: z.infer<typeof upstream>) {
@@ -71,6 +88,7 @@ export class Sync {
   }
   private join() {
     if (this.joined === this.pair) return;
+    this.clearActivity();
     this.duet = undefined;
     this.joined = undefined;
     if (this.pair && this.transmit({ type: "hello", pair: this.pair }))
@@ -110,13 +128,19 @@ export class Sync {
     if (data.type === "state") {
       const before = this.duet;
       this.duet = data.mode ? data : undefined;
+      if (!this.duet) this.clearActivity();
       this.onMode?.(before?.mode === "asking" && data.mode === "linked");
       this.notify();
     } else if (
       this.duet &&
       (data.move.type !== "place" || this.duet.mode === "linked")
-    )
-      this.onMove?.(data.move);
+    ) {
+      const move = data.move;
+      if (move.type === "drag") this.showActivity("drag");
+      else if (move.type === "act" && move.motion === "pat")
+        this.showActivity("pat");
+      this.onMove?.(move);
+    }
   }
   running?: Promise<void>;
   again = false;
@@ -203,6 +227,10 @@ export class Sync {
     return {
       pet: this.db.pet,
       duet: this.duet,
+      peerActivity:
+        this.duet?.pair === this.pair && !this.db.prefs.dnd
+          ? this.activity
+          : undefined,
       profile: this.db.profile,
       peerProfile:
         this.db.get<Profile | null>("peerProfile", null) ?? undefined,
@@ -307,6 +335,7 @@ export class Sync {
     ws.on("close", () => {
       clearInterval(this.heartbeat);
       this.socket = undefined;
+      this.clearActivity();
       this.duet = undefined;
       this.joined = undefined;
       if (!this.closed) this.notify();
@@ -319,6 +348,7 @@ export class Sync {
   }
   stop() {
     this.closed = true;
+    this.clearActivity();
     this.duet = undefined;
     this.joined = undefined;
     clearTimeout(this.retry);

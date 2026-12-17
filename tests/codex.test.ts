@@ -112,6 +112,31 @@ test("一键接入优先复用 Node，缺失时实际运行独立 EXE，重复�
   };
   await send({ ...ask, tool_name: "Bash" });
   assert.equal(controller.state.tasks[0]?.status, "working");
+  await send({
+    ...event,
+    hook_event_name: "PermissionRequest",
+    tool_name: "Bash",
+    approvals_reviewer: "auto_review",
+  });
+  assert.equal(
+    controller.state.tasks[0]?.status,
+    "working",
+    "EXE 自动审核不应要求用户确认",
+  );
+  const permission = {
+    ...event,
+    hook_event_name: "PermissionRequest",
+    tool_name: "Bash",
+  };
+  await send(permission);
+  assert.equal(controller.state.tasks[0]?.status, "working");
+  controller.setManualApprovals(true);
+  await send({ ...permission, approvals_reviewer: "auto_review" });
+  assert.equal(controller.state.tasks[0]?.status, "working");
+  await send(permission);
+  assert.equal(controller.state.tasks[0]?.status, "waiting");
+  controller.setManualApprovals(false);
+  assert.equal(controller.state.tasks[0]?.status, "working");
   await send(ask);
   assert.equal(controller.state.tasks[0]?.status, "input");
   await send({ ...ask, hook_event_name: "PostToolUse" });
@@ -442,6 +467,28 @@ test("项目 Hook 自检不创建任务，转发的四种模拟事件与演示�
       !pre.test("Bash") &&
       !pre.test("other_request_user_input"),
   );
+  for (const reviewer of ["auto_review", undefined]) {
+    const child = spawn(process.execPath, [join(dir, "huapet-codex-v1.cjs")], {
+      windowsHide: true,
+    });
+    child.stdin.end(
+      JSON.stringify({
+        hook_event_name: "PermissionRequest",
+        permission_mode: "default",
+        tool_name: "Bash",
+        approvals_reviewer: reviewer,
+        session_id: "thr_example",
+        turn_id: "first",
+      }),
+    );
+    await once(child, "close");
+    assert.equal(
+      controller.state.tasks.length,
+      0,
+      "自动或未指明审核人时不应弹出审批",
+    );
+    assert.equal(scenes.length, 0);
+  }
   for (const { event, status } of hookScenes) {
     assert.ok(config.hooks[event].length);
     const child = spawn(process.execPath, [join(dir, "huapet-codex-v1.cjs")], {
@@ -450,6 +497,7 @@ test("项目 Hook 自检不创建任务，转发的四种模拟事件与演示�
     child.stdin.end(
       JSON.stringify({
         hook_event_name: event,
+        approvals_reviewer: "user",
         tool_name: "request_user_input",
         tool_input: { question: "private" },
         session_id: "thr_example",

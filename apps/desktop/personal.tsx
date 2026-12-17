@@ -1,4 +1,5 @@
 // 侧栏身份与手动状态、实时桌宠设置、配对信箱中的永久私信和快捷表情。
+import { presenceLabel } from "./attention";
 import React, { useEffect, useRef, useState } from "react";
 import { ChevronDown, Send, Settings2, Mail, Pencil } from "lucide-react";
 import {
@@ -251,7 +252,12 @@ export function Mailbox({
       <div className="row">
         <div>
           <h2>{s.pair ? peerName(s) : "爪印信箱"}</h2>
-          {status && <small>{status}</small>}
+          {s.pair && (
+            <small>
+              {presenceLabel(s)}
+              {status && " · " + status}
+            </small>
+          )}
         </div>
         <small>{s.pending ? s.pending + " 条待发送" : "永久保存"}</small>
       </div>

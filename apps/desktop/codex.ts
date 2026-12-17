@@ -1,4 +1,4 @@
-// 检测本机 Node.js，登记生命周期与提问规则，管理跨平台转发、接收和自检。
+// 检测本机 Node.js，登记生命周期与提问规则，过滤自动审批并管理跨平台转发与自检。
 import { createServer, type Server } from "node:net";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -77,7 +77,16 @@ export function hookSource(pipe: string, legacy = false) {
           "    const name = e.hook_event_name;",
           "    if (Object.hasOwn(tools, name) && (typeof e.tool_name !== 'string' || !new RegExp(tools[name]).test(e.tool_name))) return;",
         ]),
-    "    const packet = JSON.stringify({ event:e.hook_event_name, session:e.session_id, turn:e.turn_id ?? undefined, at, reply:!!e.last_assistant_message });",
+    ...(legacy
+      ? [
+          "    const packet = JSON.stringify({ event:e.hook_event_name, session:e.session_id, turn:e.turn_id ?? undefined, at, reply:!!e.last_assistant_message });",
+        ]
+      : [
+          "    const approval = name === 'PermissionRequest';",
+          "    if (approval && (e.approvals_reviewer === 'auto_review' || ['dontAsk', 'bypassPermissions'].includes(e.permission_mode))) return;",
+          "    const manual = approval && e.approvals_reviewer === 'user' ? true : undefined;",
+          "    const packet = JSON.stringify({ event:e.hook_event_name, session:e.session_id, turn:e.turn_id ?? undefined, at, manual, reply:!!e.last_assistant_message });",
+        ]),
     "    if (packet.length > 1024) return;",
     "    const socket = net.createConnection(" + JSON.stringify(pipe) + ");",
     "    socket.on('error', () => socket.destroy());",

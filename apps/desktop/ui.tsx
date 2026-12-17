@@ -1,4 +1,5 @@
 // HuaPet 小窝与舞台入口，连接资料、设置、正式版更新、天气关心、配对向导和双人信箱。
+import { presenceLabel, together } from "./attention";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -721,7 +722,7 @@ function Pair({ s, run }: { s: Snapshot; run: Run }) {
               <h3>一起动一动</h3>
               <p>
                 {s.duet
-                  ? "动作已同步 · 两边都能带着对方散步、做动作。"
+                  ? "双方在线 · 摸头、拖动会提醒对方。同步位置需单独同意。"
                   : "双方都打开新版桌宠后，自动同步散步与小动作。"}
               </p>
               {s.pair && s.duet && (
@@ -1008,9 +1009,16 @@ function App() {
           })}
         </nav>
         <footer>
-          <button onClick={() => page(4, true)}>
-            <span className={s.pair ? "dot online" : "dot"} />
-            <span title={peerName(s)}>{peerName(s)}</span>
+          <button
+            onClick={() => page(4, true)}
+            title={s.pair ? peerName(s) + " · " + presenceLabel(s) : "待配对"}
+          >
+            <span
+              role="img"
+              aria-label={presenceLabel(s)}
+              className={together(s) ? "dot online" : "dot"}
+            />
+            <span>{peerName(s)}</span>
           </button>
           <UpdateButton status={update} run={run} compact />
         </footer>

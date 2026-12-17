@@ -1,4 +1,4 @@
-// 桌面窗口共享的即时设置、天气关心、更新状态、身份、永久信箱、Codex 联动和装扮命令，不含中转凭据。
+// 桌面窗口共享的即时设置、天气关心、在线互动、更新状态、身份、永久信箱、Codex 联动和装扮命令，不含中转凭据。
 import { targets } from "./gesture";
 import { displayModes } from "./tasks";
 import { slotNames, outfits, type LocalPet, type Slot } from "./artwork";
@@ -221,6 +221,7 @@ export const command = z.discriminatedUnion("op", [
     fps: z.number().positive().max(24),
     draft: z.string().optional(),
   }),
+  z.object({ op: z.literal("codexManualApprovals"), enabled: z.boolean() }),
   z.object({
     op: z.literal("codexDisplay"),
     display: z.enum(displayModes),
@@ -295,6 +296,7 @@ export type Snapshot = {
   messages?: boolean;
   intro?: boolean;
   duet?: DuetState;
+  peerActivity?: "pat" | "drag";
   desktopSize?: number;
   outing?: OutingState;
   demo?: boolean;

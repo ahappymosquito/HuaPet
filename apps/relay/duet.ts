@@ -1,4 +1,4 @@
-﻿// 在线双人动作转发。仅同一配对的活跃连接可协商位置，断线后立即撤销，不落库。
+﻿// 双人心跳检测与在线动作转发。仅同一配对的活跃连接可协商位置，断线后立即撤销，不落库。
 import { randomUUID } from "node:crypto";
 import type { WebSocket } from "ws";
 import { upstream, type DuetState } from "../../packages/duet";
@@ -55,7 +55,24 @@ export class Duets {
       else this.publish(room);
       room = undefined;
     };
-    ws.once("close", leave);
+    // 断网或休眠时可能收不到 close，主动探测以免另一端一直显示在线。
+    let alive = true;
+    ws.on("pong", () => {
+      alive = true;
+    });
+    const heartbeat = setInterval(() => {
+      if (!alive || ws.readyState !== 1) {
+        ws.terminate();
+        return;
+      }
+      alive = false;
+      ws.ping();
+    }, 30000);
+    heartbeat.unref();
+    ws.once("close", () => {
+      clearInterval(heartbeat);
+      leave();
+    });
     let start = 0,
       count = 0;
     ws.on("message", (buf, binary) => {

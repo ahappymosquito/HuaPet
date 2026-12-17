@@ -30,8 +30,24 @@ test("审批、提问与来信同时到达时，显示内容和点击目标一�
       listening: true,
       tasks: [{ status, key: 1, at: 1 }],
     };
-    const shown = stageNotice({ preview, duet, codex }, "letter", 1500);
+    const shown = stageNotice(
+      { preview, duet, codex, peerActivity: "drag" },
+      "letter",
+      1500,
+    );
     assert.equal(shown?.target, "codex");
+    const active = {
+      preview,
+      duet: { ...duet, mode: "motion" as const },
+      codex: { ...codex, tasks: [] },
+      peerActivity: "pat" as const,
+    };
+    assert.equal(stageNotice(active, "letter", 1500)?.target, "badge");
+    assert.equal(
+      stageNotice(active, undefined, 0)?.notice.label,
+      "对方摸了摸我",
+    );
+    assert.equal(stageNotice(active, undefined, 0, false), undefined);
     assert.equal(
       shown?.notice.label,
       status === "waiting" ? "请确认审批" : "等你回复",

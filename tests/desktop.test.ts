@@ -60,6 +60,7 @@ test("菜单临时获得焦点，点击外部失焦、隐藏或选中菜单项�
   }
 });
 function fixture() {
+  const moves: unknown[] = [];
   const db = new Local(":memory:");
   const frames: { window: Area; body: BodyFrame }[] = [];
   const mouse = { x: 400, y: 250 };
@@ -70,6 +71,7 @@ function fixture() {
       primary: () => area,
       area: (p) => (p.x < 0 ? left : area),
       cursor: () => ({ ...mouse }),
+      sync: (move) => moves.push(move),
       place: (window, body) => frames.push({ window, body }),
       intercept: (value) => {
         on = value;
@@ -78,7 +80,7 @@ function fixture() {
     0,
   );
   desk.publish();
-  return { db, frames, mouse, desk, hit: () => on };
+  return { db, frames, mouse, desk, moves, hit: () => on };
 }
 test("置顶不会抢焦点或盖住菜单，本体打开小窝，提示和红爪印分别打开 Codex 和信箱", () => {
   const calls: string[] = [];
@@ -232,7 +234,7 @@ test("正常甩出沿惯性运动，撞墙、落地回弹并在工作区内停�
   }
 });
 test("拖动捕获在空白区保持，跨屏轻放原位、取消甩动和空中抢停", () => {
-  const { db, desk, mouse, frames, hit } = fixture();
+  const { db, desk, mouse, frames, moves, hit } = fixture();
   Object.assign(mouse, desk.body.point);
   desk.press(10);
   desk.drag();
@@ -259,6 +261,10 @@ test("拖动捕获在空白区保持，跨屏轻放原位、取消甩动和空�
   mouse.x += 120;
   desk.tick(1110);
   desk.drop(true, 1120);
+  assert.deepEqual(
+    moves.filter((m: any) => m.type === "drag"),
+    [{ type: "drag" }, { type: "drag" }],
+  );
   assert.equal(desk.body.phase, "still");
   db.db.close();
 });

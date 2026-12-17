@@ -1,4 +1,4 @@
-// 管理桌宠运动与拖放，按各自工作区换算双端落点，避免远端动作回传。
+// 管理桌宠运动与拖放，只在手动松开时通知对方，按各自工作区换算双端落点，避免远端动作回传。
 import {
   Body,
   desktopSize,
@@ -115,7 +115,7 @@ export class Desktop {
       y: fraction(point.y, b.top, b.bottom),
     });
   }
-  follow(move: Exclude<Move, { type: "act" }>, now: number) {
+  follow(move: Exclude<Move, { type: "act" | "drag" }>, now: number) {
     if (
       this.pressed ||
       this.hidden ||
@@ -204,6 +204,7 @@ export class Desktop {
     this.pressed = undefined;
     const b = this.body;
     if (b.phase === "held" && !cancel) {
+      this.host.sync?.({ type: "drag" });
       this.sendLanding = true;
       const p = this.host.cursor();
       this.fit(p);

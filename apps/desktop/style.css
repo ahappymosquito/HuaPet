@@ -265,7 +265,8 @@ footer .update-icon:disabled {
   border-radius: 50%;
   background: var(--muted);
 }
-.online {
+.dot.online {
+  box-shadow: 0 0 0 3px oklch(65% 0.12 163 / 15%);
   background: oklch(55% 0.12 163);
 }
 main {

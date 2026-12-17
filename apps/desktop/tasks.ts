@@ -1,4 +1,4 @@
-// 汇总本机 Hook 状态并自动收起中断提示，按优先级生成桌宠提示，并为显式选择的任务提供链接。
+// 汇总本机 Hook 和人工审批状态并自动收起中断提示，按优先级生成桌宠提示，并为显式选择的任务提供链接。
 import { z } from "zod";
 export const lifecycleEvents = [
   "UserPromptSubmit",
@@ -22,6 +22,7 @@ export const signal = z
     turn: id.optional(),
     at: z.int().nonnegative(),
     reply: z.boolean(),
+    manual: z.literal(true).optional(),
   })
   .strict()
   .refine((e) => e.event === "SessionEnd" || !!e.turn);
@@ -68,6 +69,7 @@ export type Task = {
 };
 export type CodexState = {
   display?: TaskDisplay;
+  manualApprovals?: boolean;
   runtime?: import("./codex").Runtime;
   linux?: boolean;
   enabled: boolean;
@@ -127,6 +129,10 @@ export class TaskBoard {
             a.key - b.key,
         )
     );
+  }
+  clearWaiting() {
+    for (const task of this.sessions.values())
+      if (task.status === "waiting") task.status = "working";
   }
   ignore(key: number) {
     for (const item of this.sessions.values())

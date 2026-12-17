@@ -643,6 +643,18 @@ test("实时动作只发给另一端，位置需接收方同意，断线或停�
   const place = { type: "place", x: 0.4, y: 0.75 } as const;
   const malicious = (move: unknown) =>
     a.socket!.send(JSON.stringify({ type: "move", pair, move }));
+  const { together } = await import("../apps/desktop/attention");
+  assert.equal(together(a.state()), true);
+  malicious({ type: "drag", x: 0.4, y: 0.7 });
+  a.move({ type: "drag" });
+  await wait(() => b.state().peerActivity === "drag");
+  assert.deepEqual(seen, [["b", { type: "drag" }]]);
+  assert.equal(a.state().peerActivity, undefined);
+  b.move({ type: "act", motion: "pat" });
+  await wait(() => a.state().peerActivity === "pat");
+  seen.splice(0);
+  await delay(3700);
+  assert.equal(b.state().peerActivity, undefined);
   malicious(place);
   malicious({ ...place, x: -1 });
   malicious({ type: "act", motion: "wave", prompt: "hidden" });
@@ -650,6 +662,7 @@ test("实时动作只发给另一端，位置需接收方同意，断线或停�
   a.move(walk);
   await wait(() => seen.length > 0);
   assert.deepEqual(seen, [["b", walk]]);
+  assert.equal(b.state().peerActivity, undefined);
   a.control("ask");
   await wait(() => b.duet?.mode === "asked" && a.duet?.mode === "asking");
   const old = b.duet?.request;
@@ -680,6 +693,8 @@ test("实时动作只发给另一端，位置需接收方同意，断线或停�
   await wait(() => a.duet?.mode === "linked");
   b.stop();
   await wait(() => !a.duet);
+  assert.equal(together(a.state()), false);
+  assert.equal(a.state().peerActivity, undefined);
 });
 test("私信先挥手，再按本机偏好显示短预览，已读和勿扰不泄露正文", async (t) => {
   const { a, b, pair, clips } = await setup(t, false);

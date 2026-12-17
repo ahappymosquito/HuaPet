@@ -586,17 +586,18 @@ function Pair({ s, run }: { s: Snapshot; run: Run }) {
       {!s.account ? (
         <>
           <p>
-            在浏览器打开下方中转地址，登录情侣账户。两人各选一个位置，申请自己的连接密钥，15
-            分钟内有效。连接后自动配对。
+            向管理员领取 A 或 B 端密钥，两人各用一把。核对中转地址后粘贴自己的密钥，连接后自动配对，无需注册。
           </p>
           <label>
             中转地址
             <input value={url} onChange={(e) => setUrl(e.target.value)} />
           </label>
           <label>
-            连接密钥或旧版入驻码
+            本机连接密钥
             <input
               type="password"
+              autoComplete="off"
+              placeholder="粘贴 A 或 B 端密钥"
               value={value}
               onChange={(e) => set(e.target.value.trim())}
             />
@@ -615,7 +616,7 @@ function Pair({ s, run }: { s: Snapshot; run: Run }) {
       ) : (
         <>
           <p>
-            {s.managed ? "已连接情侣账户 · " : ""}本机编号　{s.account}
+            {s.managed ? "已连接双人中转 · " : ""}本机编号　{s.account}
           </p>
           <p>
             {s.server} · {s.push ? "推送已连接" : "推送重连中"} ·{" "}
@@ -662,7 +663,7 @@ function Pair({ s, run }: { s: Snapshot; run: Run }) {
               )}
               {s.managed ? (
                 <p>
-                  请在情侣后台管理两个位置的密钥。换机后可从这里移除旧连接。
+                  换机请向管理员领取本端新密钥。原情侣账户仍可在后台自行管理设备。
                 </p>
               ) : (
                 <>

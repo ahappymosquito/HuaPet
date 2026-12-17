@@ -1,4 +1,4 @@
-/* 双人信箱的响应式页面、设备状态、记录列表和一次性密钥弹窗。 */
+/* 双人中转的响应式配对列表、设备状态、旧版信箱和密钥弹窗。 */
 :root {
   color-scheme: light;
   --ink: #263f46;
@@ -254,7 +254,12 @@ dialog::backdrop {
 }
 dialog input {
   font-family: monospace;
-  margin: 18px 0;
+  margin: 8px 0 20px;
+}
+summary {
+  cursor: pointer;
+  padding: 12px 0;
+  font-weight: 600;
 }
 footer {
   text-align: center;

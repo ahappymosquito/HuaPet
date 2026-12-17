@@ -1,4 +1,4 @@
-// 只读检查指定中转，或在临时目录启动同版本中转并通过两个独立客户端验证寄信、回礼、备份。
+// 只读检查中转，或在临时目录演练管理员直发双密钥、旧版配对、双向寄信及备份。
 const assert = require("node:assert/strict");
 const { spawn, execFileSync } = require("node:child_process");
 const { randomBytes, randomUUID } = require("node:crypto");
@@ -95,6 +95,14 @@ async function rehearse() {
         setup,
       });
     const owner = await register("test-admin", ticket, true);
+    const keys = await call("/portal/pairs", owner.token, { name: "direct" });
+    assert.ok(keys.a && keys.b && keys.a !== keys.b);
+    const connect = (code) => call("/v1/device/bootstrap", null, { code });
+    const left = await connect(keys.a);
+    const right = await connect(keys.b);
+    assert.ok((await call("/v1/sync", left.token)).peer === right.id);
+    assert.ok((await call("/v1/sync", right.token)).peer === left.id);
+    console.log("OK administrator-issued A/B keys + mutual sync");
     const invite = await call("/portal/ticket", owner.token, {});
     const c = await register("test-couple", invite.code);
     const message = (ws) =>

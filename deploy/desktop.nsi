@@ -1,15 +1,15 @@
-; 按版本生成当前用户安装包，卸载仅移除分发文件并保留用户数据。
+; 生成当前用户的 HuaPet 安装包，卸载仅移除分发文件并保留用户数据。
 Unicode true
 RequestExecutionLevel user
-Name "花伴 · 睡衣小窝"
+Name "HuaPet"
 OutFile "..\release\版本存档\${VERSION}\HuaPet-Setup-x64-${VERSION}.exe"
 InstallDir "$LOCALAPPDATA\Programs\HuaPet-Pajamas"
 Icon "..\dist\icon.ico"
 UninstallIcon "..\dist\icon.ico"
 VIProductVersion "${VERSION}.0"
-VIAddVersionKey "ProductName" "花伴 · 睡衣小窝"
+VIAddVersionKey "ProductName" "HuaPet"
 VIAddVersionKey "CompanyName" "HuaPet"
-VIAddVersionKey "FileDescription" "花伴 · 睡衣小窝 安装程序"
+VIAddVersionKey "FileDescription" "HuaPet 安装程序"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" "HuaPet"
@@ -32,7 +32,7 @@ LoadLanguageFile "${NSISDIR}\Contrib\Language files\SimpChinese.nlf"
  FileClose $0
  Goto ready
  running:
- MessageBox MB_OK|MB_ICONSTOP "请先从托盘退出花伴，再重试。" /SD IDOK
+ MessageBox MB_OK|MB_ICONSTOP "请先从托盘退出 HuaPet，再重试。" /SD IDOK
  Abort
  ready:
 !macroend
@@ -46,9 +46,9 @@ Section
  SetOutPath "$INSTDIR"
  File /r "..\out\HuaPet-win32-x64\*"
  WriteUninstaller "$INSTDIR\Uninstall.exe"
- CreateShortCut "$SMPROGRAMS\花伴 · 睡衣小窝.lnk" "$INSTDIR\HuaPet.exe"
- CreateShortCut "$DESKTOP\花伴 · 睡衣小窝.lnk" "$INSTDIR\HuaPet.exe"
- WriteRegStr HKCU "${REG}" "DisplayName" "花伴 · 睡衣小窝"
+ CreateShortCut "$SMPROGRAMS\HuaPet.lnk" "$INSTDIR\HuaPet.exe"
+ CreateShortCut "$DESKTOP\HuaPet.lnk" "$INSTDIR\HuaPet.exe"
+ WriteRegStr HKCU "${REG}" "DisplayName" "HuaPet"
  WriteRegStr HKCU "${REG}" "DisplayVersion" "${VERSION}"
  WriteRegStr HKCU "${REG}" "Publisher" "HuaPet"
  WriteRegStr HKCU "${REG}" "DisplayIcon" "$INSTDIR\HuaPet.exe"
@@ -60,8 +60,8 @@ Section
  done:
 SectionEnd
 Section "Uninstall"
- Delete "$DESKTOP\花伴 · 睡衣小窝.lnk"
- Delete "$SMPROGRAMS\花伴 · 睡衣小窝.lnk"
+ Delete "$DESKTOP\HuaPet.lnk"
+ Delete "$SMPROGRAMS\HuaPet.lnk"
  DeleteRegKey HKCU "${REG}"
  !include "..\out\desktop-files.nsh"
  Delete "$INSTDIR\Uninstall.exe"

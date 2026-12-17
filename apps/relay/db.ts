@@ -1,4 +1,4 @@
-// 管理设备、配对资料、短消息与串门记录，串行写入 SQLite 并回收过期数据。
+// 管理中转账户、双端密钥、配对与信箱，原子升级 SQLite 并回收过期数据。
 import { DatabaseSync } from "node:sqlite";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync, rmSync } from "node:fs";
@@ -41,12 +41,26 @@ export class Store {
      SELECT m.user,m.pair,(SELECT id FROM versions WHERE owner=m.user AND pair=m.pair AND revoked=0 ORDER BY rowid DESC LIMIT 1)
      FROM members m;
    CREATE TABLE IF NOT EXISTS accounts(name TEXT PRIMARY KEY, salt TEXT NOT NULL, verifier TEXT NOT NULL, pair TEXT UNIQUE, a TEXT UNIQUE, b TEXT UNIQUE, disabled INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
-   CREATE UNIQUE INDEX IF NOT EXISTS single_admin ON accounts((1)) WHERE pair IS NULL;
    CREATE TABLE IF NOT EXISTS site(id INTEGER PRIMARY KEY CHECK(id=1), registration INTEGER NOT NULL DEFAULT 0, capacity INTEGER NOT NULL DEFAULT 20, setup TEXT, expires INTEGER);
    INSERT OR IGNORE INTO site(id) VALUES(1);
    CREATE TABLE IF NOT EXISTS tickets(digest TEXT PRIMARY KEY, expires INTEGER NOT NULL);
    CREATE TABLE IF NOT EXISTS websessions(digest TEXT PRIMARY KEY,name TEXT NOT NULL REFERENCES accounts(name),expires INTEGER NOT NULL);
-   PRAGMA user_version=3;`);
+   `);
+    this.tx(() => {
+      if (
+        !this.one(
+          "SELECT 1 FROM pragma_table_info('accounts') WHERE name='admin_until'",
+        )
+      ) {
+        this.db.exec(`
+          ALTER TABLE accounts ADD COLUMN admin_until INTEGER;
+          ALTER TABLE accounts ADD COLUMN key_only INTEGER NOT NULL DEFAULT 0;
+          DROP INDEX IF EXISTS single_admin;
+          CREATE UNIQUE INDEX single_admin ON accounts((1)) WHERE pair IS NULL AND admin_until IS NULL;
+          PRAGMA user_version=4;
+        `);
+      }
+    });
   }
   tx<T>(fn: () => T) {
     this.db.exec("BEGIN IMMEDIATE");
@@ -94,21 +108,18 @@ export class Store {
       lastAuto: last?.created ?? null,
     };
   }
-  issue(owner = randomUUID() as string) {
+  issue(owner = randomUUID() as string, expires = Date.now() + 15 * 60000) {
     const value = secret();
-    this.tx(() => {
+    const replace = () => {
       this.run(
         "DELETE FROM codes WHERE owner=? OR expires<=?",
         owner,
         Date.now(),
       );
-      this.run(
-        "INSERT INTO codes VALUES(?,?,?)",
-        hash(value),
-        owner,
-        Date.now() + 15 * 60000,
-      );
-    });
+      this.run("INSERT INTO codes VALUES(?,?,?)", hash(value), owner, expires);
+    };
+    if (this.db.isTransaction) replace();
+    else this.tx(replace);
     return value;
   }
   collect() {

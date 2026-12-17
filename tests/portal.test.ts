@@ -1,4 +1,4 @@
-// 通过真实 Fastify 路由验证首次设置、两端接入、记录边界、密钥轮换和停用。
+// 通过真实 Fastify 路由验证管理员直发双密钥、权限期限、旧账户隔离与换机。
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { Store, secret, hash } from "../apps/relay/db";
 import { createRelay } from "../apps/relay/server";
+import { testAdmin } from "../apps/relay/setup";
 import { Local } from "../apps/desktop/local";
 import { page } from "../packages/protocol";
 
@@ -62,6 +63,62 @@ async function fixture(t: TestContext) {
     connect,
   };
 }
+test("直发两把独立密钥，自动配对、单端换机及撤销，旧账户不可接管", async (t) => {
+  const { s, admin, couple, call, connect, password } = await fixture(t);
+  const owner = await admin(),
+    legacy = await couple(owner);
+  const name = "lulu-test",
+    device = { name, slot: "a", action: "issue" };
+  await call("/portal/pairs", undefined, { name }, 401);
+  await call("/portal/pairs", legacy, { name }, 403);
+  await call("/portal/device", owner, { ...device, name: "pair1" }, 404);
+  const keys = await call("/portal/pairs", owner, { name });
+  assert.notEqual(keys.a, keys.b);
+  assert.ok(keys.expires > Date.now() + 23 * 3600000);
+  await call("/portal/pairs", owner, { name }, 409);
+  await call("/portal/login", undefined, { name, password }, 401);
+  assert.equal(
+    s.one("SELECT count(*) n FROM codes WHERE digest IN (?,?)", keys.a, keys.b)
+      ?.n,
+    0,
+  );
+  const a = await connect(keys.a),
+    b = await connect(keys.b);
+  await connect(keys.a, 400);
+  assert.equal((await call("/v1/sync", a.token)).peer, b.id);
+  assert.equal((await call("/v1/sync", b.token)).peer, a.id);
+  const home = await call("/portal/home", owner);
+  const pair = home.accounts.find((x: { name: string }) => x.name === name);
+  assert.ok(pair.direct && pair.linkedA && pair.linkedB);
+  assert.ok(!JSON.stringify(home).includes(keys.a));
+  const stale = await call("/portal/device", owner, device);
+  const replacement = await call("/portal/device", owner, device);
+  await connect(stale.code, 400);
+  await call("/v1/sync", a.token);
+  const moved = await connect(replacement.code);
+  assert.equal(moved.id, a.id);
+  await call("/v1/sync", a.token, undefined, 401);
+  await call("/portal/device", owner, { ...device, action: "revoke" });
+  await call("/v1/sync", moved.token, undefined, 401);
+  await call("/v1/sync", b.token);
+  await call("/portal/access", owner, { name, disabled: true });
+  await call("/portal/device", owner, device, 404);
+  await call("/v1/sync", b.token, undefined, 401);
+  await call("/portal/settings", owner, { open: false, capacity: 2 });
+  await call("/portal/pairs", owner, { name: "over-limit" }, 409);
+});
+test("临时管理员过期后登录与已有会话均失效，保留原管理员", async (t) => {
+  const { admin, call, s } = await fixture(t);
+  await assert.rejects(testAdmin(s));
+  const owner = await admin();
+  const { name, password } = await testAdmin(s);
+  const { token } = await call("/portal/login", undefined, { name, password });
+  await call("/portal/pairs", token, { name: "our-test" });
+  s.run("UPDATE accounts SET admin_until=1 WHERE name=?", name);
+  await call("/portal/home", token, undefined, 401);
+  await call("/portal/login", undefined, { name, password }, 401);
+  assert.equal((await call("/portal/home", owner)).accounts.length, 1);
+});
 test("站点需终端初始化，默认邀请注册，支持限额、停用和恢复", async (t) => {
   const { api, call, ticket, admin, couple, create, password } =
     await fixture(t);

@@ -1,4 +1,4 @@
-// 桌面与预览共用的舞台，绘制角色动作、信物、气泡和分优先级的任务提示。
+// 桌面与预览共用的舞台，按角色头顶定位消息气泡，绘制动作、信物和任务提示。
 import { drawCompanion, poseTransition } from "./companion";
 import { builtin } from "../../packages/protocol";
 import { pen, type Ink } from "../../packages/animals";
@@ -180,6 +180,10 @@ export function drawActor(
       ? 0.012 * Math.sin((world.clock * Math.PI * 2) / 3000)
       : 0;
   const h = size / 256;
+  const tall = blend(
+    "tall",
+    1 + breath + (custom ? 0 : (f.sy - 1) * weight) - squash,
+  );
   const { oval } = pen(c);
   c.save();
   const altitude =
@@ -207,7 +211,7 @@ export function drawActor(
           squash * 0.62 -
           (baked ? 0 : 0.13) * (flow?.turn ?? 0),
       ),
-    h * blend("tall", 1 + breath + (custom ? 0 : (f.sy - 1) * weight) - squash),
+    h * tall,
   );
   if (m === "rope") {
     c.save();
@@ -234,7 +238,7 @@ export function drawActor(
       hh,
     );
     c.restore();
-    return;
+    return { x, top: y - p.anchor.y * hh * h * tall };
   }
   const key = chosen
     ? fallback(chosen)
@@ -334,6 +338,8 @@ export function drawActor(
   )
     props(c, m, ms / 1000, f.effect);
   c.restore();
+  // 噜噜的图集包含透明留白，头顶的小橘子约在脚底上方 0.85 个身位。
+  return { x, top: y - size * tall * (baked ? 0.85 : 0.98) };
 }
 export function paint(c: Ink, v: View) {
   const { width, size, body, scene, pet, ms, clock, reduced } = v;
@@ -357,12 +363,13 @@ export function paint(c: Ink, v: View) {
     step === "still" &&
     !body.asleep &&
     !reduced;
+  let head: ReturnType<typeof drawActor>;
   if (v.visitor && step === "still" && !body.asleep && !reduced) {
     const center = Math.max(size * 0.8, Math.min(width - size * 0.8, foot.x));
     const guest = pet.bindings?.arrive
       ? pet
       : builtin(pet.skin === "bun" ? "fox" : "bun");
-    drawActor(
+    const guestHead = drawActor(
       c,
       guest,
       "wave",
@@ -372,7 +379,7 @@ export function paint(c: Ink, v: View) {
       { ...v, flow: undefined, preview: "arrive" },
       1,
     );
-    drawActor(
+    const hostHead = drawActor(
       c,
       pet,
       "idle",
@@ -382,15 +389,26 @@ export function paint(c: Ink, v: View) {
       { ...v, flow: undefined, scene: undefined },
       -1,
     );
+    head = { x: center, top: Math.min(hostHead.top, guestHead.top) };
   } else if (interacting && scene?.exchange) {
     const out = scene.exchange === "out";
     // 本机选择来信方向，送出朝另一侧；不接收对方的坐标或贴图。
     const dir = out ? v.side : -v.side;
     const beat = stepFor(scene, ms);
-    drawActor(c, pet, beat.motion, beat.time, foot, size, v, dir, beat.length);
+    head = drawActor(
+      c,
+      pet,
+      beat.motion,
+      beat.time,
+      foot,
+      size,
+      v,
+      dir,
+      beat.length,
+    );
     drawParcel(c, scene.motion, out, ms, foot, size, dir, width);
   } else {
-    drawActor(
+    head = drawActor(
       c,
       pet,
       active,
@@ -433,18 +451,17 @@ export function paint(c: Ink, v: View) {
     !body.asleep && (body.phase === "still" || body.phase === "walk")
       ? v.notice
       : undefined;
+  const gap = Math.max(6, Math.min(14, size * 0.065));
+  const above = head.top - gap - 21;
   const text =
-    notice?.label ||
-    (body.phase === "still" && foot.y > size + 42 ? v.hint : "");
+    notice?.label || (body.phase === "still" && above >= 18 ? v.hint : "");
   if (text) {
     c.save();
     c.font = 'bold 13px "Microsoft YaHei UI", sans-serif';
     const w = Math.min(width - 12, c.measureText(text).width + 26);
-    const x = Math.min(width - w / 2 - 5, Math.max(w / 2 + 5, foot.x));
-    const below = notice?.label && foot.y < size + 42 && foot.y + 52 < width;
-    const y = below
-      ? foot.y + 33
-      : Math.max(20, foot.y - size * (interacting ? 1.32 : 1.37) - 21);
+    const x = Math.min(width - w / 2 - 5, Math.max(w / 2 + 5, head.x));
+    const below = above < 18 && foot.y + gap + 39 <= width;
+    const y = below ? foot.y + gap + 21 : Math.max(18, above);
     const urgent = notice?.label && notice.urgent;
     const fill = urgent ? "#fff1df" : notice?.label ? "#effbf4" : "#fffef8";
     const edge = urgent ? "#a33b1a" : notice?.label ? "#295d4c" : "#6e4240";

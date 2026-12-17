@@ -1,4 +1,4 @@
-// 花伴网页后台。登录态只保留在当前页面，用户内容通过文本节点显示。
+// HuaPet 中转后台。管理员直发、重签和撤销设备密钥，旧情侣账户可继续登录。
 const $ = (id) => document.getElementById(id),
   content = $("content"),
   nav = $("nav");
@@ -94,9 +94,11 @@ function entry(mode) {
   const setup = mode === "setup",
     login = mode === "login";
   title(
-    "花伴中转",
-    setup ? "设置站点管理员" : "两个人的来信",
-    setup ? "初始化后，可邀请第一对情侣。" : "一个情侣账户，连接两只桌宠。",
+    "HuaPet 中转",
+    setup ? "设置站点管理员" : "双人配对管理",
+    setup
+      ? "初始化后，直接为两台电脑生成密钥。"
+      : "管理员在这里发放密钥。收到密钥后，在桌宠的「配对」页连接即可。",
   );
   const fields = [
     field("账户名", "text", "name", {
@@ -129,12 +131,7 @@ function entry(mode) {
       await home();
     }),
   );
-  if (setup)
-    box.append(
-      note(
-        "请使用安装终端显示的初始化码，有效期 30 分钟。管理员与情侣账户分开使用。",
-      ),
-    );
+  if (setup) box.append(note("请使用安装终端显示的初始化码，有效期 30 分钟。"));
   else
     box.append(
       button(
@@ -149,35 +146,80 @@ function entry(mode) {
     );
   content.replaceChildren(box);
 }
-function showSecret(label, text, value) {
-  $("value").value = value;
+function showSecret(label, text, value, second) {
+  const box = $("keys");
+  box.replaceChildren();
+  for (const [index, key] of (second ? [value, second] : [value]).entries()) {
+    const caption = second ? (index ? "B 端密钥" : "A 端密钥") : label;
+    const input = el("input");
+    input.readOnly = true;
+    input.value = key;
+    input.setAttribute("aria-label", caption);
+    const copy = button("复制", async () => {
+      try {
+        await navigator.clipboard.writeText(key);
+        copy.textContent = "已复制";
+      } catch {
+        input.select();
+        copy.textContent = "请手动复制";
+      }
+    });
+    box.append(row(el("b", "", caption), copy), input);
+  }
   $("keyTitle").textContent = label;
   $("hint").textContent = text;
-  $("copy").textContent = "复制";
   $("secret").showModal();
 }
 $("secret").onclose = () => {
-  $("value").value = "";
+  $("keys").replaceChildren();
 };
 $("done").onclick = () => $("secret").close();
-$("copy").onclick = async () => {
-  try {
-    await navigator.clipboard.writeText($("value").value);
-    $("copy").textContent = "已复制";
-  } catch {
-    $("value").select();
-    $("copy").textContent = "请手动复制";
-  }
-};
+function deviceActions(a, slot) {
+  const label = slot.toUpperCase() + " 端";
+  const linked = slot === "a" ? a.linkedA : a.linkedB;
+  const request = (action) => api("device", { name: a.name, slot, action });
+  return actions(
+    el("small", "", label + (linked ? "已绑定" : "待连接")),
+    button(
+      "重发",
+      async () => {
+        if (
+          !confirm(
+            "重发 " +
+              label +
+              " 密钥？旧密钥立即失效，原设备将在新密钥兑换后下线。",
+          )
+        )
+          return;
+        const result = await request("issue");
+        showSecret(
+          a.name + " · " + label,
+          "仅显示一次，请在 " + date(result.expires) + " 前兑换。",
+          result.code,
+        );
+      },
+      "light",
+    ),
+    button(
+      "撤销",
+      async () => {
+        if (!confirm("让 " + label + " 下线并作废其未使用密钥？")) return;
+        await request("revoke");
+        await home();
+      },
+      "warn",
+    ),
+  );
+}
 function admin(s) {
   title(
     "站点管理",
-    "情侣账户",
+    "双人配对",
     s.accounts.length +
       " / " +
       s.capacity +
-      " 对已注册 · " +
-      (s.open ? "开放注册" : "仅限邀请"),
+      " 对已创建" +
+      (s.adminUntil ? " · 测试管理员有效至 " + date(s.adminUntil) : ""),
   );
   const open = el("input");
   open.type = "checkbox";
@@ -202,15 +244,25 @@ function admin(s) {
   );
   const list = el("div");
   if (!s.accounts.length)
-    list.append(
-      el("p", "empty", "还没有情侣账户。生成一枚邀请码，邀请第一对。"),
-    );
+    list.append(el("p", "empty", "还没有配对，先为两台电脑生成密钥。"));
   for (const a of s.accounts) {
     list.append(
       el(
         "div",
         "item",
-        el("span", "", a.name, el("small", "", "注册于 " + date(a.created))),
+        el(
+          "span",
+          "",
+          a.name,
+          el(
+            "small",
+            "",
+            (a.direct ? "管理员发放 · " : "情侣账户 · ") + date(a.created),
+          ),
+        ),
+        ...(a.direct && !a.disabled
+          ? [deviceActions(a, "a"), deviceActions(a, "b")]
+          : []),
         el(
           "b",
           "status" + (a.disabled ? "" : " yes"),
@@ -237,32 +289,68 @@ function admin(s) {
     );
   }
   content.replaceChildren(
-    el("article", "", head("注册设置"), settings),
     el(
       "article",
       "",
-      head("邀请一对情侣"),
-      note(
-        "一枚邀请码可注册一个情侣账户，有效期 24 小时。关闭公开注册后，已发出的邀请仍可使用。",
-      ),
-      button(
-        "生成邀请码",
-        async () =>
+      head("新建配对"),
+      form(
+        "生成 A、B 两把密钥",
+        [
+          field("配对代号", "text", "name", {
+            placeholder: "例如 lulu-01",
+            pattern: "[a-zA-Z0-9_\\-]{3,32}",
+            title: "3–32 位英文字母、数字、_ 或 -",
+            autocomplete: "off",
+          }),
+        ],
+        async (data) => {
+          const keys = await api("pairs", data);
           showSecret(
-            "情侣邀请码",
-            "请私下交给两人中的一位，在登录页选择注册。",
-            (await api("ticket", {})).code,
-          ),
-        "light",
+            "分开发给两个人",
+            "密钥仅显示一次，请在 " + date(keys.expires) + " 前分别兑换。",
+            keys.a,
+            keys.b,
+          );
+          await home();
+        },
       ),
-      note("自己使用时，也请先生成邀请码，再退出管理账户注册。"),
+    ),
+    el(
+      "article",
+      "",
+      head("两台电脑怎么连"),
+      note("1. 分别私发 A、B 密钥，每人一把。"),
+      note("2. 打开 HuaPet → 配对，确认中转地址为 " + location.origin + "。"),
+      note(
+        "3. 各自粘贴密钥并连接。24 小时内可用一次，连接后无需每天重新输入。",
+      ),
     ),
     el(
       "article",
       "wide",
-      head("账户列表"),
-      note("停用的账户仍占名额。互动明细仅在对应情侣账户下展示。"),
+      row(head("配对列表"), button("刷新状态", home, "light")),
+      note("丢失密钥可以单独重发。撤销会断开对应设备，停用会断开双方。"),
       list,
+    ),
+    el(
+      "details",
+      "wide",
+      el("summary", "", "高级设置 · 配对上限和旧版注册"),
+      el(
+        "article",
+        "",
+        settings,
+        button(
+          "生成旧版情侣邀请码",
+          async () =>
+            showSecret(
+              "情侣邀请码",
+              "24 小时内可使用一次，用于注册旧版情侣账户。",
+              (await api("ticket", {})).code,
+            ),
+          "light",
+        ),
+      ),
     ),
   );
 }

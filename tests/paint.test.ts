@@ -102,6 +102,27 @@ function render(scale = 1) {
   };
   return { view, frame };
 }
+test("三套噜噜在各尺寸下的气泡尖端与头顶保持一小段留白", () => {
+  const { view, frame } = render();
+  for (const outfit of outfits)
+    for (const size of [80, 146, 180, 208, 240]) {
+      view.pet = { ...builtin("citrus"), outfit };
+      view.size = size;
+      view.notice = undefined;
+      const solo = Buffer.from(frame(0));
+      const first = solo.findIndex((v, i) => i % 4 === 3 && v > 90);
+      const top = Math.floor(first / (320 * 4));
+      view.notice = { count: 1, label: "处理中", urgent: false };
+      const withLabel = frame(0);
+      let last = top - 1;
+      while (last >= 0 && withLabel[(last * 320 + 160) * 4 + 3] < 90) last--;
+      const gap = top - last - 1;
+      assert.ok(
+        gap >= 3 && gap <= size * 0.105 + 2,
+        `${outfit} ${size} gap=${gap}`,
+      );
+    }
+});
 test("关闭普通气泡仍能看到任务文字，靠上时放到脚下，睡眠中隐藏", () => {
   const { view, frame } = render();
   view.body.foot = { x: 80, y: 162 };

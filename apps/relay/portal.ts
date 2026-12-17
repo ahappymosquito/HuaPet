@@ -1,4 +1,4 @@
-// 管理情侣设备和网站注册策略，后台互动统计及历史排除私人短消息。
+// 管理后台登录、管理员直发双端密钥及兼容的情侣账户，互动统计排除私人短消息。
 import { randomUUID, scrypt, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -27,7 +27,7 @@ const authLimit = {
   config: { rateLimit: { max: 10, timeWindow: "1 minute" } },
 };
 let pending = 0;
-async function derive(text: string, salt: string) {
+export async function derive(text: string, salt: string) {
   requireThat(pending < 2, 429);
   pending++;
   try {
@@ -79,12 +79,21 @@ export function registerPortal(
     )!;
   const count = () =>
     s.one("SELECT COUNT(*) n FROM accounts WHERE pair IS NOT NULL")!.n;
+  const createPair = () => {
+    const pair = randomUUID(),
+      a = randomUUID(),
+      b = randomUUID();
+    s.run("INSERT INTO members VALUES(?,?),(?,?)", a, pair, b, pair);
+    s.run("INSERT INTO doors(user,pair) VALUES(?,?),(?,?)", a, pair, b, pair);
+    return { pair, a, b };
+  };
   const session = (req: FastifyRequest, role?: "admin" | "couple") => {
     const auth = req.headers.authorization;
     requireThat(auth?.startsWith("Bearer "), 401);
     const row = s.one(
-      "SELECT a.name,a.pair,a.a,a.b,w.digest FROM websessions w JOIN accounts a ON w.name=a.name WHERE w.digest=? AND w.expires>? AND a.disabled=0",
+      "SELECT a.name,a.pair,a.a,a.b,w.digest,a.admin_until FROM websessions w JOIN accounts a ON w.name=a.name WHERE w.digest=? AND w.expires>? AND a.disabled=0 AND a.key_only=0 AND (a.admin_until IS NULL OR a.admin_until>?)",
       hash(auth!.slice(7)),
+      Date.now(),
       Date.now(),
     );
     requireThat(row, 401);
@@ -153,20 +162,12 @@ export function registerPortal(
       verifier = (await derive(data.password, salt)).toString("hex");
     return s.tx(() => {
       validate();
-      const pair = data.setup ? null : randomUUID(),
-        a = pair ? randomUUID() : null,
-        b = pair ? randomUUID() : null;
+      const { pair, a, b } = data.setup
+        ? { pair: null, a: null, b: null }
+        : createPair();
       if (pair && a && b) {
         if (data.ticket)
           s.run("DELETE FROM tickets WHERE digest=?", hash(data.ticket));
-        s.run("INSERT INTO members VALUES(?,?),(?,?)", a, pair, b, pair);
-        s.run(
-          "INSERT INTO doors(user,pair) VALUES(?,?),(?,?)",
-          a,
-          pair,
-          b,
-          pair,
-        );
       } else s.run("UPDATE site SET setup=NULL,expires=NULL WHERE id=1");
       s.run(
         "INSERT INTO accounts(name,salt,verifier,pair,a,b,created) VALUES(?,?,?,?,?,?,?)",
@@ -184,7 +185,7 @@ export function registerPortal(
   app.post("/portal/login", authLimit, async (req) => {
     const data = credentials.strict().parse(req.body);
     const row = s.one(
-      "SELECT salt,verifier FROM accounts WHERE name=?",
+      "SELECT salt,verifier FROM accounts WHERE name=? AND key_only=0",
       data.name,
     );
     const actual = await derive(data.password, row?.salt ?? secret());
@@ -192,9 +193,10 @@ export function registerPortal(
       row &&
         timingSafeEqual(actual, Buffer.from(row.verifier, "hex")) &&
         s.one(
-          "SELECT 1 FROM accounts WHERE name=? AND disabled=0 AND verifier=?",
+          "SELECT 1 FROM accounts WHERE name=? AND disabled=0 AND verifier=? AND (admin_until IS NULL OR admin_until>?)",
           data.name,
           row.verifier,
+          Date.now(),
         ),
       401,
     );
@@ -244,11 +246,15 @@ export function registerPortal(
       return {
         name: me.name,
         admin: true,
+        adminUntil: me.admin_until,
         open: !!cfg.registration,
         capacity: cfg.capacity,
         accounts: s.db
           .prepare(
-            "SELECT name,created,disabled FROM accounts WHERE pair IS NOT NULL ORDER BY created DESC",
+            `SELECT name,created,disabled,key_only AS direct,
+            EXISTS(SELECT 1 FROM users WHERE id=a AND session IS NOT NULL) AS linkedA,
+            EXISTS(SELECT 1 FROM users WHERE id=b AND session IS NOT NULL) AS linkedB
+            FROM accounts WHERE pair IS NOT NULL ORDER BY created DESC`,
           )
           .all(),
       };
@@ -295,15 +301,13 @@ export function registerPortal(
       );
     return {
       more: rows.length > 30,
-      items: rows
-        .slice(0, 30)
-        .map((row) => ({
-          ...row,
-          kind: wishes[row.kind as keyof typeof wishes],
-          answer: row.answer
-            ? responses[row.answer as keyof typeof responses]
-            : null,
-        })),
+      items: rows.slice(0, 30).map((row) => ({
+        ...row,
+        kind: wishes[row.kind as keyof typeof wishes],
+        answer: row.answer
+          ? responses[row.answer as keyof typeof responses]
+          : null,
+      })),
     };
   });
   app.post("/portal/key", authLimit, async (req) => {
@@ -333,6 +337,49 @@ export function registerPortal(
       Number(data.open),
       data.capacity,
     );
+    return { ok: true };
+  });
+  // 管理员直发的配对没有网页登录凭据。原情侣账户仍由本人管理，管理员不能接管。
+  app.post("/portal/pairs", authLimit, async (req) => {
+    session(req, "admin");
+    const data = z.object({ name }).strict().parse(req.body);
+    return s.tx(() => {
+      requireThat(count() < settings().capacity, 409);
+      requireThat(
+        !s.one("SELECT 1 FROM accounts WHERE name=?", data.name),
+        409,
+      );
+      const { pair, a, b } = createPair();
+      const expires = Date.now() + 24 * hour;
+      s.run(
+        "INSERT INTO accounts(name,salt,verifier,pair,a,b,created,key_only) VALUES(?,'','',?,?,?,?,1)",
+        data.name,
+        pair,
+        a,
+        b,
+        Date.now(),
+      );
+      return { a: s.issue(a, expires), b: s.issue(b, expires), expires };
+    });
+  });
+  app.post("/portal/device", authLimit, async (req) => {
+    session(req, "admin");
+    const data = slot
+      .extend({ name, action: z.enum(["issue", "revoke"]) })
+      .strict()
+      .parse(req.body);
+    const target = s.one(
+      "SELECT a,b FROM accounts WHERE name=? AND key_only=1 AND disabled=0",
+      data.name,
+    );
+    requireThat(target, 404);
+    const id = target[data.slot];
+    if (data.action === "issue") {
+      const expires = Date.now() + 24 * hour;
+      return { code: s.issue(id, expires), expires };
+    }
+    s.tx(() => revoke(id));
+    close(id);
     return { ok: true };
   });
   app.post("/portal/ticket", authLimit, async (req) => {

@@ -1,10 +1,10 @@
 <!doctype html>
-<!-- 花伴中转的登录、情侣收信箱和管理员页面，静态资源均来自本机。 -->
+<!-- HuaPet 中转的管理员、双端密钥和旧版信箱页面。 -->
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>花伴 · 双人信箱</title>
+    <title>HuaPet · 双人中转</title>
     <link rel="stylesheet" href="/panel.css" />
     <script defer src="/panel.js"></script>
   </head>
@@ -24,7 +24,7 @@
             d="M20 17Q9 9 16 7Q19 6 20 9Q21 6 24 7Q31 9 20 17"
             fill="#ff987b"
           /></svg
-        >花伴 <small>双人信箱</small>
+        >HuaPet <small>双人中转</small>
       </div>
       <nav id="nav"></nav>
     </header>
@@ -96,10 +96,9 @@
     <dialog id="secret">
       <h2 id="keyTitle"></h2>
       <p id="hint"></p>
-      <input readonly aria-label="一次性密钥" id="value" />
+      <div id="keys"></div>
       <div class="actions">
-        <button id="copy">复制</button
-        ><button class="light" id="done">已保存，关闭</button>
+        <button class="light" id="done">已保存，关闭</button>
       </div>
     </dialog>
   </body>

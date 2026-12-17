@@ -1,4 +1,4 @@
-// 校验便携包和独立 Hook，按版本存档并在首次打包时准备本地启动目录。
+// 核对便携包、独立 Hook 与签名更新内容，按版本归档并准备本地启动目录。
 import { createHash } from "node:crypto";
 import {
   copyFileSync,
@@ -95,6 +95,21 @@ assert.ok(
 assert.equal(JSON.parse(readFileSync(root + "/package.json")).version, version);
 const archive = join("release", "版本存档", version);
 mkdirSync(archive, { recursive: true });
+const { unpack, bundleFiles, packageName } = await tsImport(
+  "../apps/desktop/upgrade.ts",
+  import.meta.url,
+);
+const update = readFileSync(join("release", "updates", packageName));
+const signed = unpack(update, publicKey);
+assert.equal(signed.version, version);
+for (const f of bundleFiles)
+  assert.ok(
+    Buffer.from(signed.files[f], "base64").equals(
+      readFileSync(join(root, "dist", f)),
+    ),
+    f,
+  );
+writeFileSync(join(archive, packageName), update);
 const hash = createHash("sha256").update(readFileSync(path)).digest("hex");
 copyFileSync(path, join(archive, name));
 writeFileSync(join(archive, name + ".sha256"), hash + "  " + name + "\n");

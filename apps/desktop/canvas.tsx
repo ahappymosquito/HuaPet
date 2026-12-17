@@ -1,4 +1,4 @@
-// 绘制桌宠、私信提示和位置邀请，处理像素命中、单击和拖拽及独立预览。
+// 绘制桌宠及优先级最高的提示，处理像素命中、单击和拖拽及独立预览。
 import type { Slot, LocalPet } from "./artwork";
 import React, { useEffect, useRef } from "react";
 import { Continuity } from "./continuity";
@@ -11,8 +11,7 @@ import { stepFor } from "./exchange";
 import { timeline, duration } from "./runtime";
 import { idleDeck, hintFor } from "./behavior";
 import { PetGesture, hitTarget, type Hits } from "./gesture";
-import { messageHint } from "./attention";
-import { taskNotice } from "./tasks";
+import { stageNotice } from "./attention";
 export function Portrait({ p }: { p: LocalPet }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const track = p.tracks?.idle;
@@ -206,23 +205,23 @@ export function Stage({
       const visit = journey(stage ? latest.current.state.outing : undefined);
       if (visit.key && !body.asleep) bubble = visit.hint;
       const mailId = current && !current.exchange ? current.mailId : undefined;
-      const invite = latest.current.state.duet?.mode === "asked";
-      const alert = invite
-        ? { label: "同步位置吗？点我", count: 1, urgent: true }
-        : messageHint(latest.current.state.preview, mailId, ms);
       if (mailId && ms < 6100) bubble = "";
+      const alert =
+        stage && !prefs.dnd
+          ? stageNotice(latest.current.state, mailId, ms)
+          : undefined;
       const notice =
-        stage && !prefs.dnd && !visit.visitor && !current?.exchange
-          ? (alert ?? taskNotice(latest.current.state.codex))
+        alert?.notice.urgent || (!visit.visitor && !current?.exchange)
+          ? alert?.notice
           : undefined;
       const keepBubble =
-        !alert &&
+        alert?.target === "codex" &&
         bubble &&
         !notice?.urgent &&
         (visit.key ||
           (current && !["wave", "code", "read", "idle"].includes(motion)));
       hits.current = paint(ctx, {
-        noticeTarget: invite ? "invite" : alert ? "badge" : "codex",
+        noticeTarget: alert?.target,
         visitor: visit.visitor,
         flow,
         width,

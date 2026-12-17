@@ -1,4 +1,5 @@
-// 用静态渲染和内存数据库验证身份、即时设置、永久信箱、首次演示和 Codex 接入向导。
+// 验证双人消息与 Codex 提示的优先级、点击目标、个人设置和首次接入。
+import { stageNotice } from "../apps/desktop/attention";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
@@ -15,6 +16,41 @@ import {
   peerName,
 } from "../apps/desktop/personal";
 
+test("审批、提问与来信同时到达时，显示内容和点击目标一致", () => {
+  const preview = { id: "letter", label: "点我查看" };
+  const duet = {
+    pair: "pair",
+    type: "state" as const,
+    mode: "asked" as const,
+    leader: false,
+  };
+  for (const status of ["waiting", "input"] as const) {
+    const codex = {
+      enabled: true,
+      listening: true,
+      tasks: [{ status, key: 1, at: 1 }],
+    };
+    const shown = stageNotice({ preview, duet, codex }, "letter", 1500);
+    assert.equal(shown?.target, "codex");
+    assert.equal(
+      shown?.notice.label,
+      status === "waiting" ? "请确认审批" : "等你回复",
+    );
+    assert.equal(
+      stageNotice(
+        { preview, duet, codex: { ...codex, display: "off" } },
+        "letter",
+        1500,
+      )?.target,
+      "invite",
+    );
+    assert.equal(
+      stageNotice({ preview, codex: { ...codex, tasks: [] } }, "letter", 1500)
+        ?.target,
+      "badge",
+    );
+  }
+});
 test("三款缩略图都能单独选中，首次演示只展示经典噜噜", (t) => {
   const db = new Local(":memory:");
   t.after(() => db.db.close());

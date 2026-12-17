@@ -1,4 +1,4 @@
-// 制作带 Node 的独立中转包，将脚本与校验清单归入同版本的桌面分发目录。
+// 制作带 Node 的中转包，统一生成中转、桌面安装包及签名更新文件的校验清单。
 import { execFileSync } from "node:child_process";
 import {
   cpSync,
@@ -138,6 +138,8 @@ for (const os of ["linux", "win32"]) {
   record(script);
   console.log("Packaged", name, digest);
 }
+if (existsSync(join(outputDir, "HuaPet-Pajamas.hpu")))
+  record("HuaPet-Pajamas.hpu");
 for (const f of [
   "HuaPet-Setup-x64-" + version + ".exe",
   "HuaPet-win32-x64-" + version + ".zip",

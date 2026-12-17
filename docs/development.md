@@ -1,0 +1,67 @@
+# 开发与打包
+
+## 本地开发
+
+使用 Node.js 24 LTS 或更新的兼容版本和 npm。Windows x64 开发构建和测试通过系统 .NET Framework 的 `csc.exe` 编译 `apps/hook/HuaPetHook.cs`。独立转发器随安装包及便携包提供，并嵌入签名更新包的 `program.cjs`。启用时使用花伴资料目录中的固定路径，已手动修改的副本不会被覆盖。仓库锁定 Electron、React、TypeScript、Canvas 2D、Fastify、Zod 和 Sharp 的依赖，数据库使用 Node 内置 SQLite。
+
+```powershell
+npm ci
+npm run check
+npm test
+npm run build
+npm start
+```
+
+双实例开发时先构建一次，在不同终端分别设置 `$env:HUAPET_PROFILE='A'` 和 `$env:HUAPET_PROFILE='B'`，然后各运行 `npx electron .`。本机中转用 `npm run relay`，构建后另开终端运行 `npm run setup` 获取首次初始化码，在后台创建管理员后为测试配对生成两把密钥。旧式设备仍可用 `npm run invite`。两台测试客户端都填入 `http://127.0.0.1:17861`。使用独立测试资料，勿混用线上账号。
+
+使用 `npm run test:loopback` 运行同机双进程 HTTPS / WSS 验收，需 Git for Windows 附带的 OpenSSL 或设置 `OPENSSL`。测试自动生成短期证书和独立测试账户，核对双向串门编号、重复回礼和普通收发。
+
+本地验收可运行 `npx --no-install tsx --test tests/relay.test.ts tests/visits.test.ts`。测试只连接临时回环端口，检查快照恢复前后的健康与就绪接口、两端同步、门牌限频、错过时段、回包丢失和旧资料升级。无需等待六小时或修改系统时间。中转首次打开旧库时新增门牌与自动来信记录表，按每人的最近一份有效共享初始化当前版本，默认拒收自动来信。升级前应保留数据库与素材的配套快照。
+
+Windows x64 执行 `npm run release` 生成桌面安装版、便携版、中转包、安装脚本和 SHA256SUMS，保存在原项目 `release/版本存档/<版本号>/`。第一次通过 `npm run verify` 校验便携包时，如本机还没有 `release/app`，会复制已验证的程序并生成固定启动入口。需要 NSIS 3 Unicode、完整版 7-Zip、Windows tar.exe，可用 MAKENSIS 和 SEVENZIP 指定编译器和 7z.exe。验证脚本逐文件比对 ZIP 以及从安装包离线解出的应用文件。下载异常时可用环境变量 `HUAPET_ELECTRON_ZIP` 指向已对照 Electron 官方清单检查过的归档所在目录。
+
+## 门牌和自动互动
+
+收件人在「配对 → 双人配对 → 我的门牌」选择 6、12 或 24 小时，寄件人在「互动」开启自动互动。两端间隔取较长的一个，第一封需等满间隔。寄件端离线、勿扰、锁屏或睡眠时可能跳过本轮。回礼仍由收件人手动决定。
+
+## 离屏预览
+
+需要可用的 FFmpeg。`npm run preview:wardrobe` 导出换装和动作短片，`npm run preview:visit` 展示双端串门，`npm run mobility` 覆盖拖动与行走。输出在 `release/资料/预览/`。
+
+## 自定义动作
+
+现在就能在「装扮 → 导入」使用 PNG、WebP 或 `.petpack`。单张图片只显示一帧。想自己做动画，建议每帧画在 192 × 208 的透明画布内，脚底对齐，按动作从左到右排成横条。准备待机 `idle`，还可以加行走 `walk`、挥爪 `wave` 和开心 `happy`。打包后导入，调整脚底位置，再点「保存到本机」。
+
+已有 Codex 图集时用专用入口直接导入原图。工作、等待、查看回复、出门、到访和回家都能单独替换。详见[帧尺寸、横条替换和四轨打包方法](pet-authoring.md)。
+
+### 透明 WebM 转宠物包
+
+在开发机安装带 `libvpx-vp9` 的 FFmpeg 和 ffprobe 后执行以下示例。按顺序提供输出文件、名字、待机、行走、挥爪和开心短片。只有待机必填，中间缺少的轨道用 `-` 跳过。
+
+```powershell
+npm run webm -- ./orange.petpack 橘子 ./idle.webm - ./wave.webm
+```
+
+用自己的透明 VP9 WebM，每段需有时长和 Alpha 标记，最长 8 秒、10 MiB，最长边 4096、最多 800 万像素。转换器最多按 12 fps 抽取 24 帧，根据横向轨道的宽度预算缩小单帧，按原时长循环。已有输出文件不会被覆盖。生成后在「装扮」导入宠物包并调整脚底锚点。转换只在本机执行，原视频和声音不会打包或上传。便携版直接导入转换后的包，无需 FFmpeg。
+
+### 宠物包格式
+
+`.petpack` 是 ZIP，根目录放 `manifest.json` 与引用到的 PNG/WebP。路径仅接受英文字母、数字、下划线和短横线组成的文件名或子目录，不要添加单独的目录条目。每条轨道横向等宽分帧。支持 idle、walk、happy、wave，缺少其他轨道时使用 idle。归档或图片不超过 10 MiB，归档展开上限 24 MiB、最多 32 项，重编码后的图片合计不超过 10 MiB。单图最长边 4096、最多 800 万像素，每条轨道最多 32 帧、24 fps。
+
+```json
+{
+  "schemaVersion": 1,
+  "displayName": "橘子",
+  "anchor": {"x": 0.5, "y": 0.94},
+  "tracks": {
+    "idle": {"image": "idle.webp", "frames": 1, "fps": 1},
+    "wave": {"image": "wave.png", "frames": 4, "fps": 8}
+  }
+}
+```
+
+## 更新包和启动入口
+
+构建机在 `%LOCALAPPDATA%\HuaPet-Build` 保存本地 Ed25519 签名私钥，需妥善保管，不随产品、仓库或更新源分发。后续在同一构建环境执行 `npm run build` 会写入新的签名包，并为已有的 `release/app` 暂存更新。更新生效需要完全退出花伴，再双击 `release\启动花伴.cmd`。源码启动脚本的 `--desktop` 构建不改便携版，分发时只同步 `release/updates/` 中经过验证的文件。更换签名密钥需要重新分发完整包。
+
+`npm run release` 会生成 Windows 安装包、便携包、签名更新、两个中转包、部署脚本和 SHA256SUMS。发布前用构建目录中的 `deploy/verify-relay.cjs --rehearse` 检查中转，并核对待上传文件。

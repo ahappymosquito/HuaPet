@@ -88,7 +88,15 @@ for (const os of ["linux", "win32"]) {
   if (!win) copyFileSync(join(root, "LICENSE"), ".tmp/node-license.txt");
   copyFileSync(join(root, "LICENSE"), join(root, "NODE-LICENSE.txt"));
   assert(existsSync(join(root, "node_modules/@img/sharp-" + os + "-x64")));
-  cpSync("dist/relay", join(root, "dist/relay"), { recursive: true });
+  // 仅从本轮入口和静态资源组装，避免 dist 残留已删除的文件。
+  mkdirSync(join(root, "dist/relay"), { recursive: true });
+  for (const entry of ["start", "enroll", "backup", "setup"]) {
+    const file = "dist/relay/" + entry + ".cjs";
+    copyFileSync(file, join(root, file));
+  }
+  cpSync("apps/relay/public", join(root, "dist/relay/public"), {
+    recursive: true,
+  });
   mkdirSync(join(root, "deploy"));
   for (const f of [
     "huapet.service",
@@ -131,15 +139,24 @@ for (const os of ["linux", "win32"]) {
   assert(text.includes(digest));
   writeFileSync(join(outputDir, script), text);
   record(script);
+  if (win && process.argv.includes("--rehearse")) {
+    execFileSync(
+      resolve(root, "node.exe"),
+      [resolve(root, "deploy/verify-relay.cjs"), "--rehearse", resolve(root)],
+      { stdio: "inherit", windowsHide: true, timeout: 90000 },
+    );
+  }
   console.log("Packaged", name, digest);
 }
-for (const file of ["HuaPet-Pajamas.hpu", "HuaPet-Pajamas-linux-x64.hpu"])
-  if (existsSync(join(outputDir, file))) record(file);
-for (const f of [
-  "HuaPet-Setup-x64-" + version + ".exe",
-  "HuaPet-win32-x64-" + version + ".zip",
-  "HuaPet-linux-x64-" + version + ".tar.gz",
-]) {
-  if (existsSync(join(outputDir, f + ".sha256"))) record(f);
+if (!process.argv.includes("--relay-only")) {
+  for (const file of ["HuaPet-Pajamas.hpu", "HuaPet-Pajamas-linux-x64.hpu"])
+    if (existsSync(join(outputDir, file))) record(file);
+  for (const f of [
+    "HuaPet-Setup-x64-" + version + ".exe",
+    "HuaPet-win32-x64-" + version + ".zip",
+    "HuaPet-linux-x64-" + version + ".tar.gz",
+  ]) {
+    if (existsSync(join(outputDir, f + ".sha256"))) record(f);
+  }
+  writeFileSync(join(outputDir, "SHA256SUMS"), output.join(""));
 }
-writeFileSync(join(outputDir, "SHA256SUMS"), output.join(""));

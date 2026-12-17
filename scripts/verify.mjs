@@ -110,6 +110,10 @@ for (const f of bundleFiles)
     f,
   );
 writeFileSync(join(archive, packageName), update);
+writeFileSync(
+  join(archive, packageName + ".sha256"),
+  createHash("sha256").update(update).digest("hex") + "  " + packageName + "\n",
+);
 const hash = createHash("sha256").update(readFileSync(path)).digest("hex");
 copyFileSync(path, join(archive, name));
 writeFileSync(join(archive, name + ".sha256"), hash + "  " + name + "\n");

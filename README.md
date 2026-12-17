@@ -4,7 +4,7 @@
 
 **给两地上班、都在用 Codex 的两个人，一对会互相串门的桌宠。**
 
-[下载 Windows 安装包](https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.2/HuaPet-Setup-x64-0.5.2.exe)　·　[下载 Linux 桌面包](https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.2/HuaPet-linux-x64-0.5.2.tar.gz)　·　[查看 v0.5.2 正式版](https://github.com/ahappymosquito/HuaPet/releases/tag/v0.5.2)　·　[接入 Codex](docs/codex-hooks.md)　·　[自建中转](docs/self-host.md)
+[下载 Windows 安装包](https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.2/HuaPet-Setup-x64-0.5.2.exe)　·　[下载 Linux 桌面包](https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.2/HuaPet-linux-x64-0.5.2.tar.gz)　·　[查看最新正式版](https://github.com/ahappymosquito/HuaPet/releases/latest)　·　[接入 Codex](docs/codex-hooks.md)　·　[自建中转](docs/self-host.md)
 
 <img src="docs/huapet.gif" width="660" alt="噜噜的三套装扮和待机表情，从左到右为经典橙裤、草莓裤、西瓜裤">
 
@@ -21,10 +21,12 @@
 | 第一次安装，Windows x64 | [HuaPet 安装包](https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.2/HuaPet-Setup-x64-0.5.2.exe) | 两台电脑各装一次。桌面快捷方式名为 HuaPet |
 | Linux x64 桌面 | [Linux 桌面包](https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.2/HuaPet-linux-x64-0.5.2.tar.gz) | 完整解压，运行 `HuaPet/HuaPet`。文件名带 Relay 的是中转服务 |
 | Windows 免安装使用 | [便携 ZIP](https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.2/HuaPet-win32-x64-0.5.2.zip) | 解压到固定的可写目录，运行 `HuaPet.exe` |
-| Windows 从 0.5.0、0.4.0 或 0.3.20 升级 | [签名更新包](https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.2/HuaPet-Pajamas.hpu) | 保留原文件名，按下方步骤导入 |
+| Windows 从 0.5.0、0.4.0 或 0.3.20 升级 | [签名更新包](https://github.com/ahappymosquito/HuaPet/releases/latest/download/HuaPet-Pajamas.hpu) | 保留原文件名，按下方步骤导入 |
 | 给两个人部署中转 | [管理员指南](docs/self-host.md) | 只需一台服务器。已拿到密钥的用户跳过这一步 |
 
-桌宠自带运行环境，无需另装 Node.js。Windows 安装程序未做 Authenticode 签名。可用 [SHA256SUMS](https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.2/SHA256SUMS) 核对文件。旧公开版 0.3.0 请使用完整安装包，首次切换资料目录时可能需要重发设备密钥。
+小版本可能只提供应用更新包。首次安装请用表中的完整包，再到「设置 → 软件更新」检查最新版。已安装 0.5.1 及以上版本可直接点小窝左下角的下载图标。
+
+桌宠自带运行环境，无需另装 Node.js。Windows 安装程序未做 Authenticode 签名。可用 [SHA256SUMS](https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.2/SHA256SUMS) 核对表中的完整安装包。应用更新包使用对应发布页的 SHA256SUMS。旧公开版 0.3.0 请使用完整安装包，首次切换资料目录时可能需要重发设备密钥。
 
 ### 在 Linux 上启动
 
@@ -45,7 +47,7 @@ tar -xzf HuaPet-linux-x64-0.5.2.tar.gz
 
 ### Windows 0.5.0 及更早版本首次升级
 
-1. 下载 [HuaPet-Pajamas.hpu](https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.2/HuaPet-Pajamas.hpu)，放在单独的文件夹里。旧客户端需要先手动升级一次到支持一键更新的版本。
+1. 下载 [HuaPet-Pajamas.hpu](https://github.com/ahappymosquito/HuaPet/releases/latest/download/HuaPet-Pajamas.hpu)，放在单独的文件夹里。旧客户端需要先手动升级一次到支持一键更新的版本。
 2. 打开 **设置 → 软件更新 → 选择更新目录**，选中该文件夹。较早版本的设置页叫「偏好」。
 3. 点 **立即检查更新**，验签通过后点 **重启并启用**。两台电脑各操作一次。0.3.20、0.4.0 和 0.5.0 的连接和信件会保留。
 

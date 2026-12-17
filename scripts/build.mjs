@@ -5,6 +5,7 @@ const signing = process.platform === "win32" ? await import("./signing.mjs") : u
 const publicKey = signing?.publicKey ?? "";
 const version = JSON.parse(readFileSync("package.json")).version;
 const desktopOnly = process.argv.includes("--desktop");
+const includeRelay = !desktopOnly || process.argv.includes("--with-relay");
 import { build } from "esbuild";
 import { mkdir, writeFile, copyFile, cp } from "node:fs/promises";
 import { createCanvas, Path2D } from "@napi-rs/canvas";
@@ -49,7 +50,7 @@ await Promise.all([
     jsx: "automatic",
     define: { "process.env.NODE_ENV": '"production"' },
   }),
-  !desktopOnly &&
+  includeRelay &&
     build({
       ...common,
       entryPoints: [
@@ -63,7 +64,7 @@ await Promise.all([
       packages: "external",
       outExtension: { ".js": ".cjs" },
     }),
-  !desktopOnly &&
+  includeRelay &&
     cp("apps/relay/public", "dist/relay/public", { recursive: true }),
   copyFile("apps/desktop/index.html", "dist/index.html"),
   copyFile("apps/desktop/style.css", "dist/style.css"),

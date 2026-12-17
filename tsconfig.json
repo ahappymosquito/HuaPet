@@ -14,6 +14,7 @@
     "apps",
     "packages",
     "tests",
+    "scripts/release*.ts",
     "scripts/preview.ts",
     "scripts/pet-example.ts",
     "scripts/wardrobe-preview.ts",

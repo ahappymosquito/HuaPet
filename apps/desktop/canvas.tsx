@@ -1,8 +1,8 @@
-// 绘制角色、在线标记、关心气泡和任务提示，处理像素命中、单击、拖拽及独立预览。
+// 绘制角色、平滑选角待机与角色切换、在线标记、关心气泡和任务提示，处理像素命中、单击、拖拽及独立预览。
 import type { Slot, LocalPet } from "./artwork";
 import React, { useEffect, useRef } from "react";
 import { Continuity } from "./continuity";
-import { drawCompanion } from "./companion";
+import { castingPose, drawCompanion } from "./companion";
 import type { Snapshot, Scene } from "./model";
 import type { BodyFrame } from "./physics";
 import { paint } from "./paint";
@@ -12,17 +12,108 @@ import { timeline, duration } from "./runtime";
 import { idleDeck, hintFor } from "./behavior";
 import { PetGesture, hitTarget, type Hits } from "./gesture";
 import { stageNotice, together } from "./attention";
-export function Portrait({ p }: { p: LocalPet }) {
+type Casting = "selected" | "waiting";
+
+export function paintPortrait(
+  canvas: HTMLCanvasElement,
+  p: LocalPet,
+  casting?: Casting,
+  frame = 0,
+  previous?: HTMLCanvasElement,
+) {
+  const ctx = canvas.getContext("2d")!;
+  canvas.width = canvas.height = 256;
+  // 播放状态由装扮页统一决定，和桌宠一样按应用偏好播放。
+  const animate = !!casting && (p.skin === "citrus" || p.skin === "plum");
+  const start = performance.now();
+  let raf = 0,
+    last = -Infinity;
+  function draw(now: number) {
+    if (animate) {
+      raf = requestAnimationFrame(draw);
+      if (document.hidden || now - last < 1000 / 60 - 1) return;
+      if (now - last < 40) last += 1000 / 60;
+      else last = now;
+    }
+    const pose = animate
+      ? castingPose(
+          Math.max(0, now - start),
+          p.skin === "plum" ? "plum" : (p.outfit ?? "berry"),
+          casting === "selected",
+        )
+      : undefined;
+    ctx.clearRect(0, 0, 256, 256);
+    ctx.save();
+    if (pose) {
+      ctx.translate(128, 222);
+      ctx.rotate(pose.tilt);
+      ctx.scale(1, pose.breath);
+      ctx.translate(-128, -222);
+    }
+    drawCompanion(
+      ctx,
+      p.skin,
+      "rest",
+      0,
+      0,
+      1,
+      pose?.frame ?? frame,
+      p.outfit,
+      p.skirt,
+    );
+    ctx.restore();
+    // 切换角色、衣服或重播时从上一张实际画面过渡，透明边缘按同一权重相加。
+    if (previous) {
+      const fade = Math.max(0, 1 - (now - start) / 180);
+      if (fade) {
+        ctx.save();
+        ctx.globalCompositeOperation = "destination-in";
+        ctx.globalAlpha = 1 - fade;
+        ctx.fillRect(0, 0, 256, 256);
+        ctx.globalCompositeOperation = "lighter";
+        ctx.globalAlpha = fade;
+        ctx.drawImage(previous, 0, 0, 256, 256);
+        ctx.restore();
+      } else previous = undefined;
+    }
+  }
+  draw(start);
+  return () => {
+    if (animate) cancelAnimationFrame(raf);
+  };
+}
+
+export function Portrait({
+  p,
+  casting,
+  frame = 0,
+  replay = 0,
+}: {
+  p: LocalPet;
+  casting?: Casting;
+  frame?: number;
+  replay?: number;
+}) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const rendered = useRef(false);
   const track = p.tracks?.idle;
   useEffect(() => {
-    const canvas = ref.current!,
-      ctx = canvas.getContext("2d")!;
+    const canvas = ref.current!;
     if (!track) {
-      canvas.width = canvas.height = 256;
-      drawCompanion(ctx, p.skin, "rest", 0, 0, 1, 0, p.outfit);
-      return;
+      let previous: HTMLCanvasElement | undefined;
+      if (
+        casting &&
+        rendered.current &&
+        (p.skin === "plum" || p.skin === "citrus")
+      ) {
+        previous = document.createElement("canvas");
+        previous.width = previous.height = 256;
+        previous.getContext("2d")!.drawImage(canvas, 0, 0);
+      }
+      rendered.current = true;
+      return paintPortrait(canvas, p, casting, frame, previous);
     }
+    const ctx = canvas.getContext("2d")!;
     const img = new Image();
     img.onload = () => {
       canvas.width = img.naturalWidth / track.frames;
@@ -33,7 +124,16 @@ export function Portrait({ p }: { p: LocalPet }) {
     return () => {
       img.onload = null;
     };
-  }, [track?.image, track?.frames, p.skin, p.outfit]);
+  }, [
+    track?.image,
+    track?.frames,
+    p.skin,
+    p.outfit,
+    p.skirt,
+    casting,
+    frame,
+    replay,
+  ]);
   return <canvas className="portrait" ref={ref} aria-label={p.displayName} />;
 }
 export function Stage({

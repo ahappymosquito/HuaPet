@@ -17,11 +17,10 @@ import { join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { Readable } from "node:stream";
 import assert from "node:assert/strict";
-import { build } from "esbuild";
-import { publicKey, signUpdate } from "./signing.mjs";
+import { linuxBundle } from "./linux-bundle.mjs";
+import { signUpdate } from "./signing.mjs";
 import { runtime as nodeVersion, hashes } from "./node-runtime.mjs";
 import * as tar from "tar";
-import { tsImport } from "tsx/esm/api";
 
 const json = (path) => JSON.parse(readFileSync(path, "utf8"));
 const { version } = json("package.json");
@@ -79,60 +78,8 @@ execFileSync(
   ],
   { stdio: "inherit" },
 );
-const { bundleFiles } = await tsImport(
-  "../apps/desktop/upgrade.ts",
-  import.meta.url,
-);
-const files = ["main.cjs", ...bundleFiles];
-for (const f of files) copyFileSync(join("dist", f), join(root, "dist", f));
-// 仅替换 Linux 主进程的导入入口，图像原生库只在独立的 Node 中加载。
-const target = join(root, "dist");
-const common = {
-  bundle: true,
-  minify: true,
-  platform: "node",
-  format: "cjs",
-  external: ["electron", "sharp", "koffi"],
-};
-const define = {
-  DESKTOP_VERSION: JSON.stringify(version),
-  UPDATE_KEY: JSON.stringify(publicKey),
-  HOOK_EXE: '""',
-};
-await build({
-  ...common,
-  entryPoints: ["apps/desktop/boot.ts"],
-  outfile: join(target, "main.cjs"),
-  define,
-});
-await build({
-  ...common,
-  entryPoints: ["apps/desktop/linux-decode.ts"],
-  outfile: join(target, "decode.cjs"),
-});
-const result = await build({
-  ...common,
-  entryPoints: ["apps/desktop/main.ts"],
-  outfile: join(target, "program.cjs"),
-  define,
-  metafile: true,
-  plugins: [
-    {
-      name: "linux-art",
-      setup(builder) {
-        builder.onResolve({ filter: /\/(import-art|petpack)$/ }, (args) => {
-          if (args.importer.endsWith("main.ts"))
-            return { path: resolve("apps/desktop/linux-art.ts") };
-        });
-      },
-    },
-  ],
-});
-assert(
-  !Object.values(result.metafile.outputs).some((out) =>
-    out.imports.some((i) => i.path === "sharp"),
-  ),
-);
+const target=join(root,"dist");
+const files=await linuxBundle(target,version);
 const node = ".tmp/node-linux-x64-" + nodeVersion + ".tgz";
 if (!existsSync(node))
   execFileSync(

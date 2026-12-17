@@ -1,4 +1,4 @@
-// 客户端与中转共享的配对资料、永久私信、心意、串门和同步数据契约。
+// 客户端与中转共享的角色默认名、配对资料、永久私信、心意、串门和同步数据契约。
 import { z } from "zod";
 export const wishes = {
   heart: "送爱心",
@@ -61,7 +61,7 @@ export const companions = {
   fox: "橘子",
   bun: "雪团",
   citrus: "噜噜",
-  plum: "噜妹",
+  plum: "撸妹",
 } as const;
 export const skin = z.enum(["fox", "bun", "citrus", "plum", "custom"]);
 export const pet = z

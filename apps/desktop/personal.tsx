@@ -1,4 +1,4 @@
-// 侧栏身份与手动状态、实时桌宠设置、配对信箱中的永久私信和快捷表情。
+// 侧栏身份、实时桌宠设置、配对信箱中的永久私信和快捷表情。
 import { presenceLabel } from "./attention";
 import React, { useEffect, useRef, useState } from "react";
 import { ChevronDown, Send, Settings2, Mail, Pencil } from "lucide-react";
@@ -16,7 +16,7 @@ type Props = {
   run: (command: Command, message?: string) => ReturnType<Bridge["run"]>;
 };
 export function peerName(s: Snapshot) {
-  return s.pair ? s.peerProfile?.name || "另一半" : "待配对";
+  return s.pair ? s.peerProfile?.name || "伙伴" : "待配对";
 }
 export function peerStatus(s: Snapshot) {
   return s.peerProfile && s.peerProfile.status !== "unset"

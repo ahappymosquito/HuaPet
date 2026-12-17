@@ -1,5 +1,6 @@
-// HuaPet 小窝与舞台入口，连接资料、设置、正式版更新、天气关心、配对向导和双人信箱。
-import { presenceLabel, together } from "./attention";
+// HuaPet 小窝、装扮与舞台入口，连接双人状态、设置、正式版更新、天气关心、配对与 Codex 联动、信箱。
+import { Pair } from "./friends";
+import { PairPresence } from "./teammates";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -9,7 +10,6 @@ import {
   Send,
   Users,
   PawPrint,
-  Upload,
   ArrowRight,
   RefreshCw,
   Heart,
@@ -18,11 +18,11 @@ import {
 } from "lucide-react";
 import { dress, prepareTransition } from "./companion";
 import { routines } from "./exchange";
-import { Stage, Portrait } from "./canvas";
+import { Stage } from "./canvas";
 import { UpdateButton } from "./update-button";
 import { WeatherCard, WeatherSettings } from "./weather-panel";
-import { wardrobe } from "./artwork";
-import { CodexSettings, HookDemo, OutfitPicker } from "./pairing";
+import { Wardrobe } from "./wardrobe";
+import { CodexSettings } from "./pairing";
 import {
   Identity,
   Personalization,
@@ -31,21 +31,7 @@ import {
   peerStatus,
 } from "./personal";
 import { journey, modes } from "./journey";
-import {
-  slots,
-  slotNames,
-  fallback,
-  type LocalPet,
-  type Slot,
-} from "./artwork";
-import {
-  builtin,
-  wishes,
-  responses,
-  defaultServer,
-  type Door,
-  type Pet,
-} from "../../packages/protocol";
+import { wishes, responses } from "../../packages/protocol";
 import {
   tricks,
   groups,
@@ -223,296 +209,7 @@ function UpdateSettings({
     </section>
   );
 }
-function Editor({ s, run }: { s: Snapshot; run: Run }) {
-  const [p, set] = useState(s.pet);
-  const [custom, keep] = useState<LocalPet | undefined>(
-    s.pet.skin === "custom" ? s.pet : undefined,
-  );
-  const [draft, remember] = useState<string>();
-  const [slot, pickSlot] = useState<Slot>("idle");
-  const [frames, setFrames] = useState(4),
-    [fps, setFps] = useState(8);
-  const applyArt = async (action: "atlas" | "strip" | "reset") => {
-    const result = await run({
-      op: "art",
-      action,
-      skin: p.skin,
-      slot,
-      frames: action === "strip" ? frames : 1,
-      fps: action === "strip" ? fps : 1,
-      draft,
-    });
-    if (!result.imported) return;
-    const next =
-      action === "atlas"
-        ? result.imported
-        : {
-            ...result.imported,
-            anchor: p.anchor,
-            displayName: p.displayName,
-            outfit: p.outfit,
-          };
-    if (next.skin === "custom") keep(next);
-    set(next);
-    remember(result.draft);
-  };
-  const choose = (e: React.PointerEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget
-      .querySelector("canvas")!
-      .getBoundingClientRect();
-    const unit = (v: number) => Math.max(0, Math.min(1, v));
-    set({
-      ...p,
-      anchor: {
-        x: unit((e.clientX - rect.left) / rect.width),
-        y: unit((e.clientY - rect.top) / rect.height),
-      },
-    });
-  };
-  return (
-    <>
-      <h2>换个模样</h2>
-      <p>选择噜噜或噜妹，分别在自己的电脑上保存。也可以导入图片和宠物包。</p>
-      <div className="line choices">
-        {[
-          builtin("citrus"),
-          builtin("plum"),
-          builtin("fox"),
-          builtin("bun"),
-          ...(custom ? [custom] : []),
-        ].map((item) => (
-          <button
-            key={item.skin}
-            aria-pressed={item.skin === p.skin}
-            onClick={() => {
-              if (item.skin === p.skin) return;
-              set(item.skin === s.pet.skin ? s.pet : item);
-              remember(undefined);
-              keep(s.pet.skin === "custom" ? s.pet : undefined);
-            }}
-          >
-            <Portrait p={item.skin === p.skin ? p : item} />
-            {item.displayName}
-          </button>
-        ))}
-        <button
-          onClick={async () => {
-            const { imported, draft } = await run({ op: "import" });
-            if (imported) {
-              remember(draft);
-              keep(imported);
-              set(imported);
-            }
-          }}
-        >
-          <Upload />
-          导入
-        </button>
-      </div>
-      {p.skin === "citrus" && (
-        <section className="art-tools">
-          <h3>噜噜的内裤 · 点击试穿</h3>
-          <OutfitPicker
-            value={p.outfit ?? "berry"}
-            choose={(id) => set({ ...p, outfit: id })}
-          />
-          <small>
-            {wardrobe[p.outfit ?? "berry"].detail}
-            。切换款式会保留当前预览动作，已绑定的横条优先。
-          </small>
-        </section>
-      )}
-      <div className="art-tools">
-        <div className="line">
-          <button onClick={() => applyArt("atlas")}>
-            <Upload />
-            导入 Codex 图集
-          </button>
-          <small>
-            {p.atlas
-              ? p.atlas.version === 1
-                ? "v1 · 57 帧"
-                : "v2 · 73 帧 · 支持注视"
-              : "透明 PNG / WebP · 1536 × 1872 或 2288"}
-          </small>
-        </div>
-        <div className="line">
-          <div className="art-preview">
-            <Stage
-              key={slot + (draft ?? "") + p.skin + (p.outfit ?? "")}
-              state={{ ...s, pet: p }}
-              preview={slot}
-            />
-          </div>
-          <div>
-            <div className="line">
-              <label>
-                预览动作
-                <select
-                  value={slot}
-                  onChange={(e) => pickSlot(e.target.value as Slot)}
-                >
-                  {slotNames.map((k) => (
-                    <option value={k} key={k}>
-                      {slots[k]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                帧数
-                <input
-                  type="number"
-                  min="1"
-                  max="32"
-                  value={frames}
-                  onChange={(e) => setFrames(+e.target.value)}
-                />
-              </label>
-              <label>
-                帧率
-                <input
-                  type="number"
-                  min="0.1"
-                  max="24"
-                  step="0.1"
-                  value={fps}
-                  onChange={(e) => setFps(+e.target.value)}
-                />
-              </label>
-            </div>
-            <small>
-              {p.bindings?.[slot]
-                ? "独立横条 · " + p.bindings[slot].frames + " 帧"
-                : p.atlas && slotNames.indexOf(slot) < 9
-                  ? "使用图集"
-                  : p.skin === "custom"
-                    ? "回退到 " +
-                      (p.tracks?.[fallback(slot)] ? fallback(slot) : "idle")
-                    : "内置角色"}
-            </small>
-            <div className="line">
-              <button
-                disabled={
-                  !(
-                    Number.isInteger(frames) &&
-                    frames >= 1 &&
-                    frames <= 32 &&
-                    fps > 0 &&
-                    fps <= 24
-                  )
-                }
-                onClick={() => applyArt("strip")}
-              >
-                替换为横条
-              </button>
-              {p.bindings?.[slot] && (
-                <button onClick={() => applyArt("reset")}>恢复默认</button>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-      <div className="line editor">
-        <div
-          className="anchor"
-          onPointerDown={(e) => {
-            e.currentTarget.setPointerCapture(e.pointerId);
-            choose(e);
-          }}
-          onPointerMove={(e) => {
-            if (e.buttons) choose(e);
-          }}
-        >
-          <div className="frame">
-            <Portrait p={p} />
-            <svg aria-hidden="true">
-              <circle
-                cx={p.anchor.x * 100 + "%"}
-                cy={p.anchor.y * 100 + "%"}
-                r="5"
-                fill="currentColor"
-                stroke="white"
-                strokeWidth="2"
-              />
-            </svg>
-          </div>
-        </div>
-        <div>
-          <label>
-            宠物名字
-            <input
-              value={p.displayName}
-              maxLength={18}
-              onChange={(e) => set({ ...p, displayName: e.target.value })}
-            />
-          </label>
-          <p>在预览上点选或拖动脚底位置。</p>
-          <small>
-            横向 {Math.round(p.anchor.x * 100)}% · 纵向{" "}
-            {Math.round(p.anchor.y * 100)}%
-          </small>
-        </div>
-      </div>
-      <button
-        className="primary"
-        disabled={!p.displayName.trim()}
-        onClick={() =>
-          run(
-            {
-              op: "save",
-              outfit: p.outfit,
-              draft,
-              name: p.displayName,
-              skin: p.skin,
-              anchor: p.anchor,
-            },
-            "已保存到本机",
-          ).then((r) => {
-            if (!r.error) remember(undefined);
-          })
-        }
-      >
-        保存到本机
-      </button>
-    </>
-  );
-}
 const intervals = [6, 12, 24] as const;
-function DoorSign({ pair, door, run }: { pair: string; door: Door; run: Run }) {
-  const [hours, setHours] = useState(door.hours);
-  return (
-    <>
-      <h2>我的门牌</h2>
-      <p>
-        对方只会看到你选择的收信频率。手动来信照常接收，桌面是否播放由本机设置决定。
-      </p>
-      <div className="row">
-        <label className="line">
-          自动来信
-          <select
-            value={hours}
-            onChange={(e) => setHours(Number(e.target.value) as Door["hours"])}
-          >
-            <option value={0}>不接收</option>
-            {intervals.map((h) => (
-              <option key={h} value={h}>
-                每 {h} 小时最多一次
-              </option>
-            ))}
-          </select>
-        </label>
-        <button
-          className="primary"
-          disabled={hours === door.hours}
-          onClick={() => run({ op: "door", pair, hours }, "已更新门牌")}
-        >
-          更新门牌
-        </button>
-      </div>
-    </>
-  );
-}
 function Visits({
   s,
   run,
@@ -662,236 +359,11 @@ function OutingControls({ s, run }: { s: Snapshot; run: Run }) {
     </section>
   );
 }
-function Pair({ s, run }: { s: Snapshot; run: Run }) {
-  const [url, setUrl] = useState(defaultServer),
-    [value, set] = useState(""),
-    [invite, show] = useState("");
-  return (
-    <>
-      <h2>
-        {s.peer
-          ? peerName(s) + (peerStatus(s) ? " · " + peerStatus(s) : "")
-          : s.account
-            ? "邀请另一半"
-            : "连接私人中转"}
-      </h2>
-      {!s.account ? (
-        <>
-          <p>
-            向管理员领取 A 或 B
-            端密钥，两人各用一把。核对中转地址后粘贴自己的密钥，连接后自动配对，无需注册。
-          </p>
-          <label>
-            中转地址
-            <input value={url} onChange={(e) => setUrl(e.target.value)} />
-          </label>
-          <label>
-            本机连接密钥
-            <input
-              type="password"
-              autoComplete="off"
-              placeholder="粘贴 A 或 B 端密钥"
-              value={value}
-              onChange={(e) => set(e.target.value.trim())}
-            />
-          </label>
-          <button
-            className="primary"
-            disabled={value.length < 16}
-            onClick={async () => {
-              await run({ op: "enter", url, code: value });
-              set("");
-            }}
-          >
-            连接设备
-          </button>
-        </>
-      ) : (
-        <>
-          <p>
-            {s.managed ? "已连接双人中转 · " : ""}本机编号　{s.account}
-          </p>
-          <p>
-            {s.server} · {s.push ? "推送已连接" : "推送重连中"} ·{" "}
-            {s.lastSync
-              ? "最近同步 " + new Date(s.lastSync).toLocaleTimeString()
-              : "等待首次同步"}
-          </p>
-          {s.peer ? (
-            <>
-              <h3>一起动一动</h3>
-              <p>
-                {s.duet
-                  ? "双方在线 · 摸头、拖动会提醒对方。同步位置需单独同意。"
-                  : "双方都打开新版桌宠后，自动同步散步与小动作。"}
-              </p>
-              {s.pair && s.duet && (
-                <>
-                  <div className="line">
-                    {s.duet.mode === "asked" ? (
-                      <>
-                        <strong>对方想同步桌宠位置</strong>
-                        <button
-                          className="primary"
-                          onClick={() =>
-                            run({
-                              op: "duet",
-                              action: "accept",
-                              pair: s.pair!,
-                              request: s.duet?.request,
-                            })
-                          }
-                        >
-                          同意
-                        </button>
-                        <button
-                          onClick={() =>
-                            run({
-                              op: "duet",
-                              action: "decline",
-                              pair: s.pair!,
-                              request: s.duet?.request,
-                            })
-                          }
-                        >
-                          暂不同步
-                        </button>
-                      </>
-                    ) : (
-                      <button
-                        onClick={() =>
-                          run({
-                            op: "duet",
-                            action: s.duet?.mode === "motion" ? "ask" : "stop",
-                            pair: s.pair!,
-                          })
-                        }
-                      >
-                        {s.duet.mode === "linked"
-                          ? "停止位置同步"
-                          : s.duet.mode === "asking"
-                            ? "等待对方同意 · 取消邀请"
-                            : "让噜噜问问对方，是否同步位置"}
-                      </button>
-                    )}
-                  </div>
-                  <small>
-                    双方同意后，按各自屏幕比例同步落点。任一方可随时停止，断线后需重新邀请。
-                  </small>
-                </>
-              )}
-              <details>
-                <summary>对方设备编号</summary>
-                <small>{s.peer}</small>
-              </details>
-              {s.outing && s.pair && (
-                <>
-                  <h3>好友串门 · 我的接待方式</h3>
-                  <div className="line">
-                    {entries(modes).map(([mode, label]) => (
-                      <button
-                        key={mode}
-                        aria-pressed={s.outing!.mode === mode}
-                        onClick={() =>
-                          run({ op: "outing", body: { pair: s.pair!, mode } })
-                        }
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                  <p>
-                    仅影响实时串门。关闭会送走当前访客。勿扰、锁屏、全屏、睡眠和减少动态时暂停自动接待。
-                  </p>
-                </>
-              )}
-              {s.door && s.pair ? (
-                <DoorSign
-                  key={s.pair + s.door.hours}
-                  pair={s.pair}
-                  door={s.door}
-                  run={run}
-                />
-              ) : (
-                <p>当前中转未提供门牌，仍可手动互动。</p>
-              )}
-              {s.managed ? (
-                <p>
-                  换机请向管理员领取本端新密钥。原情侣账户仍可在后台自行管理设备。
-                </p>
-              ) : (
-                <>
-                  {" "}
-                  <p>
-                    解除后双方会停止投递并清理配对信件和素材缓存。对方已经另存的副本无法收回。
-                  </p>
-                  <button
-                    className="danger"
-                    onClick={() =>
-                      confirm("解除这段配对，并清除双方的配对信件和共享？") &&
-                      run({ op: "unlink" }, "已解除配对")
-                    }
-                  >
-                    解除配对
-                  </button>
-                </>
-              )}
-            </>
-          ) : (
-            <>
-              <p>
-                把邀请码私下交给另一台已入驻的设备。邀请码 10
-                分钟内有效，只能用一次。
-              </p>
-              <button
-                onClick={async () =>
-                  show((await run({ op: "invite" })).code ?? "")
-                }
-              >
-                生成邀请码
-              </button>
-              {invite && (
-                <input
-                  value={invite}
-                  readOnly
-                  onFocus={(e) => e.target.select()}
-                />
-              )}
-              <label>
-                或输入对方的邀请码
-                <input
-                  value={value}
-                  onChange={(e) => set(e.target.value.trim())}
-                />
-              </label>
-              <button
-                className="primary"
-                disabled={value.length < 16}
-                onClick={() => run({ op: "bind", code: value }, "配对成功")}
-              >
-                确认配对
-              </button>
-            </>
-          )}
-          <button
-            onClick={() =>
-              confirm(
-                "移除本机连接、同步信件和待发记录？保留桌宠和对方的数据。要作废凭据，请在后台撤销设备。",
-              ) && run({ op: "forget" }, "已移除本机连接")
-            }
-          >
-            移除本机连接
-          </button>
-        </>
-      )}
-    </>
-  );
-}
 function App() {
   const [s, set] = useState<Snapshot>(),
     [scene, play] = useState<Scene>(),
     [tab, go] = useState(0),
-    [friends, showFriends] = useState(false),
+    [friends, showFriends] = useState(true),
     [groupIndex, pickGroup] = useState(0),
     [note, tell] = useState(""),
     [busy, lock] = useState(false);
@@ -938,6 +410,8 @@ function App() {
       if (id) void window.pet.run({ op: "open", id });
     });
     void window.pet.run({ op: "state" }).then((r) => {
+      if (r.startPage === "wardrobe") go(1);
+      if (r.startPage === "pair") go(4);
       if (r.state) set(r.state);
       else tell(r.error || "无法加载");
     });
@@ -955,6 +429,11 @@ function App() {
       c.op === "upgrade" ||
       c.op === "preferences" ||
       c.op === "profile" ||
+      (c.op === "backdrop" && c.action === "read") ||
+      c.op === "save" ||
+      c.op === "selectPet" ||
+      c.op === "outfit" ||
+      c.op === "skirt" ||
       c.op === "introSeen" ||
       c.op === "open" ||
       c.op === "message"
@@ -974,9 +453,10 @@ function App() {
     }
   };
   const unread = s.mail.filter((m) => !m.seen).length;
-  const page = (i: number, friendLink = false) => {
-    showFriends(friendLink);
+  const page = (i: number) => {
+    showFriends(true);
     go(i);
+    document.querySelector("main")?.scrollTo(0, 0);
     open("");
     tell("");
   };
@@ -1009,23 +489,27 @@ function App() {
           })}
         </nav>
         <footer>
-          <button
-            onClick={() => page(4, true)}
-            title={s.pair ? peerName(s) + " · " + presenceLabel(s) : "待配对"}
-          >
-            <span
-              role="img"
-              aria-label={presenceLabel(s)}
-              className={together(s) ? "dot online" : "dot"}
-            />
-            <span>{peerName(s)}</span>
-          </button>
           <UpdateButton status={update} run={run} compact />
+          <PairPresence s={s} toPair={() => page(4)} />
         </footer>
       </aside>
       <main>
         <div className="top">
-          <strong>{tabs[tab]}</strong>
+          {tab === 4 && s.codex ? (
+            <div className="pair-switch" role="group" aria-label="配对与联动">
+              <button aria-pressed={friends} onClick={() => showFriends(true)}>
+                双人配对
+              </button>
+              <button
+                aria-pressed={!friends}
+                onClick={() => showFriends(false)}
+              >
+                Codex 联动
+              </button>
+            </div>
+          ) : (
+            <strong>{tabs[tab]}</strong>
+          )}
           {tab === 0 && (
             <button
               disabled={busy}
@@ -1146,7 +630,7 @@ function App() {
               )}
             </>
           )}
-          {tab === 1 && <Editor s={s} run={run} />}
+          {tab === 1 && <Wardrobe s={s} run={run} />}
           {tab === 5 && (
             <>
               <Personalization s={s} run={run} />
@@ -1246,7 +730,7 @@ function App() {
                       </small>
                     </div>
                     {!s.pair ? (
-                      <button className="primary" onClick={() => page(4, true)}>
+                      <button className="primary" onClick={() => page(4)}>
                         去配对
                       </button>
                     ) : !s.actionsOnly && !s.shared ? (
@@ -1316,7 +800,7 @@ function App() {
                 run={run}
                 focus={focus}
                 opened={opened}
-                toPair={() => page(4, true)}
+                toPair={() => page(4)}
               />
               {visibleMail &&
                 scene?.exchange &&
@@ -1437,35 +921,11 @@ function App() {
           )}
           {tab === 4 && (
             <>
-              {s.codex && (
-                <div
-                  className="line pair-switch"
-                  role="group"
-                  aria-label="配对方式"
-                >
-                  <button
-                    aria-pressed={!friends}
-                    onClick={() => showFriends(false)}
-                  >
-                    Codex 联动
-                  </button>
-                  <button
-                    aria-pressed={friends}
-                    onClick={() => showFriends(true)}
-                  >
-                    <Users />
-                    双人配对
-                  </button>
-                </div>
-              )}
               {s.codex && !friends && (
-                <>
-                  <HookDemo s={s} run={run} />
-                  <CodexSettings state={s.codex} run={run} />
-                </>
+                <CodexSettings s={s} state={s.codex} run={run} />
               )}
               <div hidden={!!s.codex && !friends}>
-                <Pair s={s} run={run} />
+                <Pair s={s} run={run} page={page} />
               </div>
             </>
           )}
@@ -1480,7 +940,7 @@ atlas.src = "costume.png";
 void atlas
   .decode()
   .then(() => {
-    prepareTransition(document.createElement("canvas"));
+    prepareTransition(() => document.createElement("canvas"));
     dress(atlas);
     createRoot(document.getElementById("root")!).render(<App />);
   })

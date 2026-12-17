@@ -1,4 +1,4 @@
-// 验证双人消息与 Codex 提示的优先级、点击目标、个人设置和首次接入。
+// 验证角色名与双人状态、配对流程、消息与 Codex 提示的优先级、点击目标、个人设置、服装选择和首次接入。
 import { stageNotice } from "../apps/desktop/attention";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -8,13 +8,173 @@ import { builtin } from "../packages/protocol";
 import { outfits, wardrobe } from "../apps/desktop/artwork";
 import { Local } from "../apps/desktop/local";
 import { command, type Snapshot } from "../apps/desktop/model";
-import { HookDemo, CodexSettings, OutfitPicker } from "../apps/desktop/pairing";
+import { OutfitPicker } from "../apps/desktop/wardrobe";
+import { HookDemo, CodexSettings } from "../apps/desktop/pairing";
 import {
   Identity,
   Mailbox,
   Personalization,
   peerName,
 } from "../apps/desktop/personal";
+
+import { Pair } from "../apps/desktop/friends";
+import { PairPresence } from "../apps/desktop/teammates";
+
+test("自己始终在线，只有当前伙伴的实时连接能让石像亮起", (t) => {
+  const db = new Local(":memory:");
+  t.after(() => db.db.close());
+  const base: Snapshot = {
+    pet: db.pet,
+    prefs: db.prefs,
+    mail: [],
+    pending: 0,
+    online: true,
+    actionsOnly: true,
+  };
+  const render = (state: Partial<Snapshot>) =>
+    renderToStaticMarkup(
+      createElement(PairPresence, { s: { ...base, ...state }, toPair() {} }),
+    );
+  const waiting = render({});
+  assert.match(waiting, /data-player="me" data-active="true"/);
+  assert.match(waiting, /data-player="partner" data-active="false"/);
+  assert.match(
+    waiting,
+    /data-skin="citrus".*噜噜.*data-skin="plum".*撸妹.*待连接/,
+  );
+  assert.equal(waiting.match(/class="portrait"/g)?.length, 2);
+  db.savePet({ ...db.localPet, displayName: "大橘" });
+  db.selectPet("plum");
+  db.savePet({ ...db.localPet, displayName: "小花" });
+  const swapped = render({ pet: db.localPet, closet: db.closet });
+  assert.match(
+    swapped,
+    /data-active="true"[^>]+data-skin="plum".*小花.*data-active="false"[^>]+data-skin="citrus".*大橘/,
+  );
+  db.selectPet("citrus");
+  assert.match(render({ pet: db.localPet, closet: db.closet }), /大橘.*小花/);
+  assert.doesNotMatch(waiting, /另一半|lucide-heart/);
+  const pair = "current";
+  const duet = {
+    type: "state" as const,
+    pair,
+    mode: "motion" as const,
+    leader: true,
+  };
+  const ready = { pair, push: true, duet };
+  assert.equal(peerName({ ...base, pair }), "伙伴");
+  for (const mode of ["motion", "asking", "asked", "linked"] as const) {
+    const online = render({
+      ...ready,
+      duet: { ...duet, mode },
+      profile: { name: "小明", status: "focus" },
+      peerProfile: { name: "小云", status: "meeting" },
+    });
+    assert.match(online, /小明.*小云/);
+    assert.match(online, /team-pass/);
+    assert.equal(
+      online.match(/data-player="\w+" data-active="true"/g)?.length,
+      2,
+    );
+  }
+  assert.doesNotMatch(
+    render({ ...ready, prefs: { ...base.prefs, reduced: true } }),
+    /team-pass/,
+  );
+  for (const state of [
+    { ...ready, push: false },
+    { ...ready, duet: undefined },
+    { ...ready, duet: { ...duet, mode: undefined } },
+    { ...ready, pair: "new" },
+    { ...ready, pair: undefined },
+  ]) {
+    const offline = render(state);
+    assert.doesNotMatch(offline, /team-pass/);
+    assert.match(offline, /data-player="me" data-active="true"/);
+    assert.match(offline, /data-player="partner" data-active="false"/);
+  }
+  assert.match(render({ pair, push: true }), /离线/);
+  assert.match(render({ pair, push: false, online: false }), /待确认/);
+  assert.doesNotMatch(
+    render({ peerProfile: { name: "旧伙伴", status: "unset" } }),
+    /旧伙伴/,
+  );
+});
+
+test("配对页按设备、邀请和在线状态选择下一步，位置授权只对当前伙伴可用", (t) => {
+  const db = new Local(":memory:");
+  t.after(() => db.db.close());
+  const base: Snapshot = {
+    pet: db.pet,
+    prefs: db.prefs,
+    mail: [],
+    pending: 0,
+    online: false,
+    actionsOnly: true,
+  };
+  const render = (state: Partial<Snapshot>) =>
+    renderToStaticMarkup(
+      createElement(Pair, {
+        s: { ...base, ...state },
+        run: async () => assert.fail("渲染时不得发出配对命令"),
+        page() {},
+      }),
+    );
+  const fresh = render({});
+  assert.match(fresh, /中转地址.*我的连接密钥.*type="password".*连接设备/);
+  assert.doesNotMatch(fresh, /邀请码|设备与连接管理/);
+  const account = { account: "local" };
+  assert.match(render(account), /正在确认配对/);
+  const synced = { ...account, lastSync: 1, online: true };
+  assert.match(render(synced), /我来邀请.*我有邀请码.*生成邀请码/);
+  assert.doesNotMatch(render({ ...synced, managed: true }), /生成邀请码/);
+  const paired = {
+    ...synced,
+    pair: "current",
+    peer: "remote",
+    messages: true,
+    push: true,
+  };
+  const waiting = render(paired);
+  assert.match(waiting, /伙伴离线.*给伙伴留言/);
+  assert.match(
+    waiting,
+    /<details class="fold team-devices"><summary>.*本机编号.*伙伴编号.*移除本机连接.*解除配对/,
+  );
+  assert.doesNotMatch(waiting, /连接密钥|生成邀请码|同步桌宠位置/);
+  const duet = {
+    type: "state" as const,
+    pair: paired.pair,
+    leader: false,
+    mode: "asked" as const,
+  };
+  for (const state of [
+    { ...paired, duet, push: false },
+    { ...paired, duet, pair: "new" },
+  ]) {
+    assert.doesNotMatch(render(state), /同意|拒绝|去互动/);
+  }
+  assert.match(render({ ...paired, push: false }), /正在重新连接/);
+  for (const [mode, label] of [
+    ["motion", "邀请同步"],
+    ["asked", "拒绝.*同意"],
+    ["asking", "取消邀请"],
+    ["linked", "停止同步"],
+  ] as const) {
+    const html = render({
+      ...paired,
+      managed: true,
+      duet: { ...duet, mode },
+      outing: { mode: "ask", peerMode: "off", now: 1, gifts: 0 },
+      door: { hours: 12, peerHours: 0, current: null, lastAuto: null },
+    });
+    assert.match(
+      html,
+      new RegExp("双方在线.*去互动.*" + label + ".*伙伴来串门.*自动来信"),
+    );
+    assert.doesNotMatch(html, /解除配对|给伙伴留言/);
+  }
+});
 
 test("审批、提问与来信同时到达时，显示内容和点击目标一致", () => {
   const preview = { id: "letter", label: "点我查看" };
@@ -67,7 +227,7 @@ test("审批、提问与来信同时到达时，显示内容和点击目标一�
     );
   }
 });
-test("三款缩略图都能单独选中，首次演示只展示经典噜噜", (t) => {
+test("三款缩略图都能单独选中，Codex 演示随当前角色切换且可重播", (t) => {
   const db = new Local(":memory:");
   t.after(() => db.db.close());
   const s: Snapshot = {
@@ -94,20 +254,12 @@ test("三款缩略图都能单独选中，首次演示只展示经典噜噜", (t
   const demo = renderToStaticMarkup(
     createElement(HookDemo, { s: { ...s, intro: true }, run }),
   );
-  assert.ok(demo.includes("经典噜噜演示"));
+  assert.match(demo, /噜噜的任务演示.*跳过演示.*处理中/);
   assert.equal(demo.match(/<canvas/g)?.length, 1);
-  for (const label of [
-    "跳过演示",
-    "处理中",
-    "请确认审批",
-    "等你回复",
-    "有回复",
-  ])
-    assert.ok(demo.includes(label));
   const other = renderToStaticMarkup(
     createElement(HookDemo, { s: { ...s, pet: builtin("plum") }, run }),
   );
-  assert.equal(other, "");
+  assert.match(other, /撸妹的任务演示.*预览任务提醒/);
   assert.equal(peerName(s), "待配对");
   const settings = renderToStaticMarkup(
     createElement(Personalization, { s, run }),
@@ -172,11 +324,26 @@ test("本机试穿保留昵称、横条、设置和配对，其他角色不能�
   assert.throws(() => db.setOutfit("berry"), /选用噜噜/);
   assert.deepEqual(db.get("artwork", null), { ...art, outfit: "melon" });
 });
-test("未安装时提示两个范围和审核步骤，监听后可自检，显示真实事件时间", () => {
+test("未安装时提示两个范围和审核步骤，监听后可自检，显示真实事件时间", (t) => {
+  const db = new Local(":memory:");
+  t.after(() => db.db.close());
+  const s: Snapshot = {
+    pet: db.localPet,
+    prefs: db.prefs,
+    online: false,
+    actionsOnly: true,
+    mail: [],
+    pending: 0,
+  };
   const run = async () => assert.fail("查看指引不应修改 Hook");
-  const render = (installed?: string, runtime: "node" | "exe" = "node") =>
+  const render = (
+    installed?: string,
+    runtime: "node" | "exe" = "node",
+    overrides: Partial<NonNullable<Snapshot["codex"]>> = {},
+  ) =>
     renderToStaticMarkup(
       createElement(CodexSettings, {
+        s,
         state: {
           enabled: !!installed,
           listening: !!installed,
@@ -184,6 +351,7 @@ test("未安装时提示两个范围和审核步骤，监听后可自检，显�
           runtime,
           tasks: [],
           last: installed ? 1 : undefined,
+          ...overrides,
         },
         run,
       }),
@@ -193,10 +361,26 @@ test("未安装时提示两个范围和审核步骤，监听后可自检，显�
     "仅接入指定项目",
     "一键接入 Codex",
     "/hooks",
-    "尚未收到真实事件",
+    "连接本机 Codex",
   ])
     assert.ok(initial.includes(label));
-  assert.match(initial, /<button disabled="">本机自检/);
+  assert.doesNotMatch(initial, /本机自检|移除花伴 Hook|暂停联动/);
+  const pending = render("project", "node", { last: undefined });
+  assert.match(pending, /等待首次任务.*hook-help" open=""/);
+  assert.match(
+    render("project", "node", { enabled: false, listening: false }),
+    /联动已暂停.*恢复联动/,
+  );
+  assert.match(
+    render("project", "node", { listening: false }),
+    /本机通道未连接.*重新接入并自检/,
+  );
+  assert.match(
+    render("project", "node", {
+      tasks: [{ status: "waiting", key: 2, at: 99 }],
+    }),
+    /本机任务.*任务 2 · 请确认审批.*忽略本轮/,
+  );
   const live = render("project/.codex/hooks.json");
   for (const label of ["简短状态", "仅数量", "关闭提示", "打开 Codex"])
     assert.ok(live.includes(label));

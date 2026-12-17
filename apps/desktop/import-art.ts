@@ -1,8 +1,32 @@
-// 仅在主进程解码并清洗用户图集与动作横条，不扩展中转数据格式。
+// 在本机解码并清洗舞台背景、用户图集与动作横条，不扩展中转数据格式。
 import sharp from "sharp";
 import { builtin, maxFile } from "../../packages/protocol";
 import { rows, type LocalPet, type Slot } from "./artwork";
 const bad = () => Error("请提供 10 MiB 内的单页透明 PNG 或 WebP");
+export async function importBackdrop(data: Buffer) {
+  if (data.length > maxFile) throw Error("背景图片不能超过 10 MiB");
+  try {
+    const image = sharp(data, {
+      limitInputPixels: 32000000,
+      failOn: "warning",
+    }).timeout({ seconds: 5 });
+    const meta = await image.metadata();
+    if (
+      !["png", "jpeg", "webp"].includes(meta.format) ||
+      (meta.pages ?? 1) !== 1
+    )
+      throw Error();
+    const clean = await image
+      .autoOrient()
+      .resize(1760, 880, { fit: "cover" })
+      .flatten({ background: "#191831" })
+      .webp({ quality: 88 })
+      .toBuffer();
+    return clean.toString("base64");
+  } catch {
+    throw Error("请选择有效的 JPG、PNG 或 WebP 静态背景图，最多 3200 万像素");
+  }
+}
 async function source(data: Buffer) {
   if (data.length > maxFile) throw bad();
   const image = sharp(data, {

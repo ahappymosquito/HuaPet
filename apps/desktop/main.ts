@@ -1,4 +1,4 @@
-// 管理桌宠自启、置顶、版本更新、天气关心、私信提醒、在线轻互动和双端动作与位置授权，以及本机 Codex 联动。
+// 管理开发版启动页、本机选角、命名与装扮、桌宠自启、置顶、版本更新、天气关心、私信提醒、在线轻互动和双端动作与位置授权，以及本机 Codex 联动。
 import { previewFor } from "./attention";
 import { showPopup } from "./popup";
 import {
@@ -16,18 +16,11 @@ import {
 } from "electron";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import type { LocalPet, Art } from "./artwork";
-import { bindStrip, importAtlas } from "./import-art";
+import { bindStrip, importAtlas, importBackdrop } from "./import-art";
 import { pathToFileURL } from "node:url";
 import { mkdirSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
-import {
-  builtin,
-  maxFile,
-  code,
-  wishes,
-  type Pet,
-} from "../../packages/protocol";
+import { maxFile, code, wishes } from "../../packages/protocol";
 import { importFile } from "../../packages/petpack";
 import { command, tricks, groups, type Scene, type Bridge } from "./model";
 import { Desktop, tapAction } from "./desktop";
@@ -37,7 +30,6 @@ import {
   keepOnTop,
   notificationsBusy,
 } from "./visibility";
-import { currentOutfit } from "./artwork";
 import { Local } from "./local";
 import { desktopTarget } from "./upgrade";
 import { DesktopUpdates } from "./updates";
@@ -54,6 +46,13 @@ let codex: CodexController;
 declare const UPDATE_KEY: string, DESKTOP_VERSION: string;
 // X11 / XWayland 支持桌宠绝对定位、光标命中和跨屏拖动。
 const linux = process.platform === "linux";
+const startPage = app.isPackaged
+  ? undefined
+  : process.argv.includes("--pair")
+    ? "pair"
+    : process.argv.includes("--wardrobe")
+      ? "wardrobe"
+      : undefined;
 if (linux) app.commandLine.appendSwitch("ozone-platform", "x11");
 const profile = process.env.HUAPET_PROFILE || "Pajamas";
 if (profile && /^[a-zA-Z0-9_-]{1,32}$/.test(profile)) {
@@ -69,27 +68,7 @@ let panel: BrowserWindow,
 let desk: Desktop,
   locked = false,
   hidden = false,
-  quitting = false,
-  imported: { pet: LocalPet; draft: string } | undefined;
-function draftPet(pet: LocalPet) {
-  imported = { pet, draft: randomUUID() };
-  return { imported: pet, draft: imported.draft };
-}
-function localPet() {
-  const pet = { ...db.pet, ...db.get<Art>("artwork", {}) };
-  if (pet.skin === "citrus") pet.outfit = currentOutfit(pet.outfit);
-  return pet;
-}
-function editing(skin: Pet["skin"], draft?: string): LocalPet {
-  if (draft && draft !== imported?.draft) throw Error("试装已更新，请重新导入");
-  const pet = draft
-    ? imported!.pet
-    : db.pet.skin === skin
-      ? localPet()
-      : builtin(skin === "custom" ? "fox" : skin);
-  if (pet.skin !== skin) throw Error("请重新导入");
-  return pet;
-}
+  quitting = false;
 const entry = join(__dirname, "index.html");
 const url = pathToFileURL(entry).href;
 function visibility(force = false) {
@@ -355,7 +334,8 @@ function snapshot() {
     weather: weather.state(),
     desktopSize: desk.body.size,
     intro: db.get("hookIntro", false),
-    pet: localPet(),
+    pet: db.localPet,
+    closet: db.closet,
     codex: codex.state,
     outing: currentTrip(),
     demo: !!demoAt && !client.pair,
@@ -620,8 +600,32 @@ async function execute(
     await codex.run(c);
     return {};
   }
-  if (c.op === "outfit") {
-    db.setOutfit(c.outfit);
+  // 背景只在打开装扮页或换图时读取，不随常规快照反复发送。
+  if (c.op === "backdrop") {
+    const key = "wardrobeBackdrop";
+    if (c.action === "read")
+      return { backdrop: db.get<string | null>(key, null) };
+    let backdrop = null;
+    if (c.action === "choose") {
+      const pick = await dialog.showOpenDialog(panel, {
+        title: "选择舞台背景",
+        properties: ["openFile"],
+        filters: [
+          { name: "背景图片", extensions: ["jpg", "jpeg", "png", "webp"] },
+        ],
+      });
+      const path = pick.filePaths[0];
+      if (!path) return {};
+      if ((await stat(path)).size > maxFile)
+        throw Error("背景图片不能超过 10 MiB");
+      backdrop = await importBackdrop(await readFile(path));
+    }
+    db.set(key, backdrop);
+    return { backdrop };
+  }
+  if (c.op === "outfit" || c.op === "skirt") {
+    if (c.op === "outfit") db.setOutfit(c.outfit);
+    else db.setSkirt(c.skirt);
     notify();
     return {};
   }
@@ -637,7 +641,10 @@ async function execute(
     return {};
   }
   if (c.op === "state")
-    return { state: isStage ? stageState(snapshot()) : snapshot() };
+    return {
+      state: isStage ? stageState(snapshot()) : snapshot(),
+      startPage: isStage ? undefined : startPage,
+    };
   if (c.op === "recover") return { error: recoverPet() || undefined };
   if (
     c.op === "press" ||
@@ -679,70 +686,69 @@ async function execute(
     app.quit();
     return {};
   }
-  if (c.op === "art") {
-    if (c.action === "reset") {
-      const p = editing(c.skin, c.draft),
-        bindings = { ...p.bindings };
+  if (
+    c.op === "selectPet" ||
+    c.op === "save" ||
+    c.op === "art" ||
+    c.op === "import"
+  ) {
+    if (c.op === "selectPet") db.selectPet(c.skin);
+    else if (c.op === "save") {
+      const p = db.localPet;
+      if (p.skin !== c.skin) throw Error("当前角色已切换");
+      db.savePet({
+        ...p,
+        anchor: c.anchor ?? p.anchor,
+        displayName: c.name ?? p.displayName,
+        outfit: c.outfit ?? p.outfit,
+      });
+      if (c.name && !c.anchor && !c.outfit) {
+        notify();
+        return {};
+      }
+    } else if (c.op === "art" && c.action === "reset") {
+      const p = db.localPet;
+      if (p.skin !== c.skin) throw Error("当前角色已切换");
+      const bindings = { ...p.bindings };
       delete bindings[c.slot];
-      return draftPet({ ...p, bindings });
-    }
-    const f = (
-      await dialog.showOpenDialog(panel, {
+      db.savePet({ ...p, bindings });
+    } else {
+      const pick = await dialog.showOpenDialog(panel, {
+        buttonLabel:
+          c.op === "art" && c.action === "strip"
+            ? "应用横条"
+            : db.pet.skin === "custom" || db.closet.names?.custom
+              ? "替换导入宠物"
+              : "导入并使用",
         properties: ["openFile"],
         filters: [
-          {
-            name: c.action === "atlas" ? "Codex 图集" : "动作横条",
-            extensions: ["png", "webp"],
-          },
+          c.op === "import"
+            ? {
+                name: "宠物图片或宠物包",
+                extensions: ["png", "webp", "petpack"],
+              }
+            : {
+                name: c.action === "atlas" ? "Codex 图集" : "动作横条",
+                extensions: ["png", "webp"],
+              },
         ],
-      })
-    ).filePaths[0];
-    if (!f) return {};
-    if ((await stat(f)).size > maxFile) throw Error("文件不能超过 10 MiB");
-    const data = await readFile(f);
-    return draftPet(
-      c.action === "atlas"
-        ? await importAtlas(data)
-        : await bindStrip(
-            editing(c.skin, c.draft),
-            c.slot,
-            data,
-            c.frames,
-            c.fps,
-          ),
-    );
-  }
-  if (c.op === "import") {
-    const pick = await dialog.showOpenDialog(panel, {
-      properties: ["openFile"],
-      filters: [
-        { name: "宠物图片或宠物包", extensions: ["png", "webp", "petpack"] },
-      ],
-    });
-    const f = pick.filePaths[0];
-    if (!f) return {};
-    if ((await stat(f)).size > maxFile) return { error: "文件不能超过 10 MiB" };
-    try {
-      return draftPet(
-        await importFile(await readFile(f), /\.petpack$/i.test(f)),
-      );
-    } catch {
-      return { error: "无法导入，请检查图片尺寸、格式或宠物包清单" };
-    }
-  }
-  if (c.op === "save") {
-    const { atlas, bindings, outfit, ...base } = editing(c.skin, c.draft);
-    const next = { ...base, anchor: c.anchor, displayName: c.name };
-    db.tx(() => {
-      if (JSON.stringify(next) !== JSON.stringify(db.pet)) db.setShared(null);
-      db.set("pet", next);
-      db.set("artwork", {
-        atlas,
-        bindings,
-        outfit: c.skin === "citrus" ? (c.outfit ?? outfit) : undefined,
       });
-    });
-    imported = undefined;
+      const f = pick.filePaths[0];
+      if (!f) return {};
+      if ((await stat(f)).size > maxFile) throw Error("文件不能超过 10 MiB");
+      const data = await readFile(f);
+      if (c.op === "import") {
+        const pet = await importFile(data, /\.petpack$/i.test(f)).catch(() => {
+          throw Error("无法导入，请检查图片尺寸、格式或宠物包清单");
+        });
+        db.savePet(pet);
+      } else if (c.action === "atlas") db.savePet(await importAtlas(data));
+      else {
+        const p = db.localPet;
+        if (p.skin !== c.skin) throw Error("当前角色已切换");
+        db.savePet(await bindStrip(p, c.slot, data, c.frames, c.fps));
+      }
+    }
     desk.refresh();
     visibility();
     play({ motion: "idle" });
@@ -1017,7 +1023,11 @@ async function start() {
     panel.loadFile(entry),
   ]);
   visibility();
-  if (!db.get("introduced", false) || db.get("reopenAfterUpdate", false)) {
+  if (
+    startPage ||
+    !db.get("introduced", false) ||
+    db.get("reopenAfterUpdate", false)
+  ) {
     db.set("reopenAfterUpdate", false);
     panel.show();
     db.set("introduced", true);

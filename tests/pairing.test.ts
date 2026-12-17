@@ -1,4 +1,4 @@
-// 验证双人消息与 Codex 提示的优先级、点击目标、个人设置、服装选择和首次接入。
+// 验证双人在线状态、消息与 Codex 提示的优先级、点击目标、个人设置、服装选择和首次接入。
 import { stageNotice } from "../apps/desktop/attention";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -12,10 +12,69 @@ import { OutfitPicker } from "../apps/desktop/wardrobe";
 import { HookDemo, CodexSettings } from "../apps/desktop/pairing";
 import {
   Identity,
+  PairPresence,
   Mailbox,
   Personalization,
   peerName,
 } from "../apps/desktop/personal";
+
+test("双人侧栏只有当前配对双方连接时一起亮起，掉线或换人时一起变灰", (t) => {
+  const db = new Local(":memory:");
+  t.after(() => db.db.close());
+  const base: Snapshot = {
+    pet: db.pet,
+    prefs: db.prefs,
+    mail: [],
+    pending: 0,
+    online: true,
+    actionsOnly: true,
+  };
+  const render = (state: Partial<Snapshot>) =>
+    renderToStaticMarkup(
+      createElement(PairPresence, { s: { ...base, ...state }, toPair() {} }),
+    );
+  const waiting = render({});
+  assert.equal(waiting.match(/class="pair-avatar"/g)?.length, 2);
+  assert.match(waiting, /我 与 伙伴 · 待连接/);
+  assert.doesNotMatch(waiting, /另一半|data-online="true"/);
+  const pair = "current";
+  const duet = {
+    type: "state" as const,
+    pair,
+    mode: "motion" as const,
+    leader: true,
+  };
+  const ready = { pair, push: true, duet };
+  assert.equal(peerName({ ...base, pair }), "伙伴");
+  for (const mode of ["motion", "asking", "asked", "linked"] as const) {
+    const online = render({
+      ...ready,
+      duet: { ...duet, mode },
+      profile: { name: "小明", status: "focus" },
+      peerProfile: { name: "小云", status: "meeting" },
+    });
+    assert.match(online, /data-online="true"/);
+    assert.match(online, /小明 与 小云 · 双方在线/);
+    assert.equal(online.match(/class="pair-avatar"/g)?.length, 2);
+  }
+  for (const state of [
+    { ...ready, push: false },
+    { ...ready, duet: undefined },
+    { ...ready, duet: { ...duet, mode: undefined } },
+    { ...ready, pair: "new" },
+    { ...ready, pair: undefined },
+  ]) {
+    const offline = render(state);
+    assert.match(offline, /data-online="false"/);
+    assert.doesNotMatch(offline, /双方在线/);
+  }
+  assert.match(render({ pair, push: true }), /伙伴离线/);
+  assert.match(render({ pair, push: false }), /连接已断开/);
+  assert.doesNotMatch(
+    render({ peerProfile: { name: "旧伙伴", status: "unset" } }),
+    /旧伙伴/,
+  );
+});
 
 test("审批、提问与来信同时到达时，显示内容和点击目标一致", () => {
   const preview = { id: "letter", label: "点我查看" };

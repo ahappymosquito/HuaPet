@@ -1,7 +1,16 @@
-// 侧栏身份与手动状态、实时桌宠设置、配对信箱中的永久私信和快捷表情。
-import { presenceLabel } from "./attention";
+// 侧栏身份、双人在线状态、实时桌宠设置、配对信箱中的永久私信和快捷表情。
+import { presenceLabel, together } from "./attention";
 import React, { useEffect, useRef, useState } from "react";
-import { ChevronDown, Send, Settings2, Mail, Pencil } from "lucide-react";
+import {
+  ChevronDown,
+  Heart,
+  Send,
+  Settings2,
+  Mail,
+  Pencil,
+  UserRound,
+  UserRoundPlus,
+} from "lucide-react";
 import {
   messageLimit,
   countChars,
@@ -16,7 +25,55 @@ type Props = {
   run: (command: Command, message?: string) => ReturnType<Bridge["run"]>;
 };
 export function peerName(s: Snapshot) {
-  return s.pair ? s.peerProfile?.name || "另一半" : "待配对";
+  return s.pair ? s.peerProfile?.name || "伙伴" : "待配对";
+}
+export function PairPresence({
+  s,
+  toPair,
+}: {
+  s: Snapshot;
+  toPair: () => void;
+}) {
+  const online = together(s);
+  const me = s.profile?.name || "我";
+  const partner = s.pair ? peerName(s) : "伙伴";
+  const status = !s.pair
+    ? "待连接"
+    : online
+      ? "双方在线"
+      : s.push
+        ? "伙伴离线"
+        : "连接已断开";
+  const label = "双人配对 · " + me + " 与 " + partner + " · " + status;
+  return (
+    <button
+      type="button"
+      className="pair-presence"
+      data-online={online}
+      onClick={toPair}
+      title={label}
+      aria-label={label}
+    >
+      <span className="pair-member">
+        <span className="pair-avatar" aria-hidden="true">
+          <UserRound />
+        </span>
+        <span className="pair-name">{me}</span>
+      </span>
+      <span className="pair-link" aria-hidden="true">
+        <Heart />
+      </span>
+      <span className="pair-member">
+        <span className="pair-avatar" aria-hidden="true">
+          {s.pair ? <UserRound /> : <UserRoundPlus />}
+        </span>
+        <span className="pair-name">{partner}</span>
+      </span>
+      <span className="pair-status" aria-live="polite">
+        {status}
+      </span>
+    </button>
+  );
 }
 export function peerStatus(s: Snapshot) {
   return s.peerProfile && s.peerProfile.status !== "unset"

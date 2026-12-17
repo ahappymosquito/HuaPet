@@ -1,5 +1,5 @@
-// HuaPet 小窝、装扮与舞台入口，连接资料、设置、正式版更新、天气关心、配对向导和双人信箱。
-import { presenceLabel, together } from "./attention";
+// HuaPet 小窝、装扮与舞台入口，连接双人状态、设置、正式版更新、天气关心、配对向导和信箱。
+import { together } from "./attention";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -24,6 +24,7 @@ import { Wardrobe } from "./wardrobe";
 import { CodexSettings, HookDemo } from "./pairing";
 import {
   Identity,
+  PairPresence,
   Personalization,
   Mailbox,
   peerName,
@@ -407,7 +408,7 @@ function Pair({ s, run }: { s: Snapshot; run: Run }) {
         {s.peer
           ? peerName(s) + (peerStatus(s) ? " · " + peerStatus(s) : "")
           : s.account
-            ? "邀请另一半"
+            ? "邀请伙伴"
             : "连接私人中转"}
       </h2>
       {!s.account ? (
@@ -456,7 +457,7 @@ function Pair({ s, run }: { s: Snapshot; run: Run }) {
             <>
               <h3>一起动一动</h3>
               <p>
-                {s.duet
+                {together(s)
                   ? "双方在线 · 摸头、拖动会提醒对方。同步位置需单独同意。"
                   : "双方都打开新版桌宠后，自动同步散步与小动作。"}
               </p>
@@ -750,18 +751,8 @@ function App() {
           })}
         </nav>
         <footer>
-          <button
-            onClick={() => page(4, true)}
-            title={s.pair ? peerName(s) + " · " + presenceLabel(s) : "待配对"}
-          >
-            <span
-              role="img"
-              aria-label={presenceLabel(s)}
-              className={together(s) ? "dot online" : "dot"}
-            />
-            <span>{peerName(s)}</span>
-          </button>
           <UpdateButton status={update} run={run} compact />
+          <PairPresence s={s} toPair={() => page(4, true)} />
         </footer>
       </aside>
       <main>

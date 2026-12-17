@@ -1,4 +1,4 @@
-/* HuaPet 双人桌宠的侧栏身份与更新入口、自定义布景与聚光灯选角、即时设置、天气关心、配对向导、信箱和透明舞台。 */
+/* HuaPet 侧栏身份、双人在线状态与更新入口、聚光灯选角、即时设置、天气关心、配对向导、信箱和透明舞台。 */
 :root {
   --sky: #db9161;
   --primary: #974124;
@@ -155,8 +155,7 @@ aside {
 .identity[open] summary {
   background: var(--tint);
 }
-.identity summary span,
-footer button span:last-child {
+.identity summary span {
   min-width: 0;
   flex: 1;
   overflow: hidden;
@@ -189,8 +188,7 @@ footer button span:last-child {
 .identity label {
   margin: 0 0 14px;
 }
-.identity select,
-footer button {
+.identity select {
   width: 100%;
 }
 .identity section button {
@@ -200,8 +198,7 @@ footer button {
   width: 100%;
 }
 .identity summary svg,
-.identity img,
-.dot {
+.identity img {
   flex-shrink: 0;
 }
 .identity small[role="alert"] {
@@ -215,8 +212,7 @@ nav {
   display: grid;
   gap: 7px;
 }
-nav button,
-footer button {
+nav button {
   justify-content: flex-start;
   gap: 12px;
   padding: 11px 16px;
@@ -232,13 +228,9 @@ nav b {
 footer {
   margin-top: auto;
   display: flex;
+  flex-direction: column;
   align-items: center;
   gap: 4px;
-}
-footer button:first-child {
-  flex: 1;
-  min-width: 0;
-  text-align: left;
 }
 footer .update-icon {
   width: 38px;
@@ -259,15 +251,123 @@ footer .update-icon:hover:not(:disabled) {
 footer .update-icon:disabled {
   opacity: 1;
 }
-.dot {
+.pair-presence {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 100%;
+  padding: 9px 0 5px;
+  gap: 3px 4px;
+  border-radius: 14px;
+}
+.pair-presence,
+.pair-presence:hover {
+  color: #69696c;
+}
+.pair-member {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.pair-avatar {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  color: #818185;
+  background: #eeedeb;
+  border: 1px solid #d5d4d2;
+  border-radius: 50%;
+}
+.pair-avatar svg {
+  width: 21px;
+  height: 21px;
+}
+.pair-avatar::after {
+  content: "";
+  position: absolute;
   width: 8px;
   height: 8px;
+  bottom: -1px;
+  right: -1px;
   border-radius: 50%;
-  background: var(--muted);
+  border: 2px solid #fff9ef;
+  background: #a8a8aa;
 }
-.dot.online {
-  box-shadow: 0 0 0 3px oklch(65% 0.12 163 / 15%);
-  background: oklch(55% 0.12 163);
+.pair-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.pair-link {
+  position: absolute;
+  top: 27px;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: calc(50% - 34px);
+  color: #a3a3a6;
+}
+.pair-link svg {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+.pair-link::before,
+.pair-link::after {
+  content: "";
+  flex: 1;
+  border-top: 1px dashed;
+}
+.pair-status {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  font-weight: 400;
+}
+.pair-presence[data-online="true"] {
+  color: var(--ink);
+}
+.pair-presence[data-online="true"] .pair-avatar {
+  color: #a4551e;
+  background: #ffe1af;
+  border-color: #edaf5f;
+  box-shadow: 0 0 10px #ef9c5340;
+}
+.pair-presence[data-online="true"] .pair-link + .pair-member .pair-avatar {
+  color: #ad4057;
+  background: #ffdae0;
+  border-color: #eb95a2;
+  box-shadow: 0 0 10px #ef637040;
+}
+.pair-presence[data-online="true"] .pair-avatar::after {
+  background: #169663;
+}
+.pair-presence[data-online="true"] .pair-link {
+  color: #dc4a63;
+}
+.pair-presence[data-online="true"] .pair-link::before,
+.pair-presence[data-online="true"] .pair-link::after {
+  border-top-style: solid;
+}
+.pair-presence[data-online="true"] .pair-status {
+  color: #18714e;
+}
+@media (max-height: 620px) {
+  nav {
+    margin-top: 16px;
+    gap: 4px;
+  }
+  nav button {
+    padding-block: 8px;
+  }
 }
 main {
   overflow: auto;

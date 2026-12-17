@@ -1,7 +1,15 @@
-// 侧栏身份、实时桌宠设置、配对信箱中的永久私信和快捷表情。
+// 侧栏身份、实时桌宠设置、配对信箱的留言编辑器、草稿快捷输入和发送。
 import { presenceLabel } from "./attention";
 import React, { useEffect, useRef, useState } from "react";
-import { ChevronDown, Send, Settings2, Mail, Pencil } from "lucide-react";
+import {
+  ChevronDown,
+  Send,
+  Settings2,
+  Mail,
+  Pencil,
+  SmilePlus,
+  X,
+} from "lucide-react";
 import {
   messageLimit,
   countChars,
@@ -221,8 +229,15 @@ export function Mailbox({
   focus,
   toPair,
   opened,
-}: Props & { focus: number; toPair: () => void; opened?: string }) {
+  closeReply,
+}: Props & {
+  focus: number;
+  toPair: () => void;
+  opened?: string;
+  closeReply?: () => void;
+}) {
   const [text, set] = useState("");
+  const [quick, showQuick] = useState(false);
   const editor = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (focus && editor.current) {
@@ -233,7 +248,15 @@ export function Mailbox({
   const selected = s.mail.find((m) => m.id === opened && m.incoming && m.text);
   const status = peerStatus(s);
   const sending = useRef(false);
-  const send = async (value: string, clear = false) => {
+  function insert(value: string) {
+    set((prev) =>
+      Array.from(prev + value)
+        .slice(0, messageLimit)
+        .join(""),
+    );
+    editor.current?.focus();
+  }
+  const send = async (value: string) => {
     if (!s.pair || !newMessage.safeParse(value).success || sending.current)
       return;
     sending.current = true;
@@ -242,14 +265,18 @@ export function Mailbox({
         { op: "message", pair: s.pair, text: value.trim() },
         s.online ? undefined : "已暂存，联网后投递",
       );
-      if (!result.error && clear) set((prev) => (prev === value ? "" : prev));
+      if (!result.error) {
+        set((prev) => (prev === value ? "" : prev));
+        showQuick(false);
+        if (selected) closeReply?.();
+      }
     } finally {
       sending.current = false;
     }
   };
   return (
     <section className="mail-head">
-      <div className="row">
+      <div className="mail-recipient">
         <div>
           <h2>{s.pair ? peerName(s) : "爪印信箱"}</h2>
           {s.pair && (
@@ -276,15 +303,31 @@ export function Mailbox({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            void send(text, true);
+            void send(text);
           }}
         >
-          {selected && <blockquote>{selected.text}</blockquote>}
-          <div className="line">
+          {selected && (
+            <blockquote>
+              <span>回复 · {selected.text}</span>
+              <button type="button" aria-label="取消回复" onClick={closeReply}>
+                <X />
+              </button>
+            </blockquote>
+          )}
+          <div className="line write-message">
+            <button
+              type="button"
+              aria-label="快捷回复"
+              title="快捷回复"
+              aria-expanded={quick}
+              onClick={() => showQuick(!quick)}
+            >
+              <SmilePlus />
+            </button>
             <input
               ref={editor}
               aria-label="给对方留一句话"
-              placeholder="忙完了，记得喝口水"
+              placeholder="写一句留言，回车发送"
               autoComplete="off"
               onKeyDown={(e) => {
                 if (
@@ -298,6 +341,9 @@ export function Mailbox({
                 set(Array.from(e.target.value).slice(0, messageLimit).join(""))
               }
             />
+            <small>
+              {countChars(text)} / {messageLimit}
+            </small>
             <button
               className="primary"
               disabled={!newMessage.safeParse(text).success}
@@ -306,29 +352,30 @@ export function Mailbox({
               发送
             </button>
           </div>
-          <div className="line quick" role="group" aria-label="快捷回复表情">
-            {emoji.map((value) => (
-              <button
-                type="button"
-                key={value}
-                aria-label={"发送" + value}
-                onClick={() => send(value)}
-              >
-                {value}
-              </button>
-            ))}
-            <small>
-              {countChars(text)} / {messageLimit}
-            </small>
+          <div hidden={!quick}>
+            <div className="line quick" role="group" aria-label="快捷回复表情">
+              {emoji.map((value) => (
+                <button
+                  type="button"
+                  key={value}
+                  aria-label={"插入" + value}
+                  onClick={() => insert(value)}
+                >
+                  {value}
+                </button>
+              ))}
+            </div>
+            <div className="line phrases" role="group" aria-label="快捷短句">
+              {replies.map((v) => (
+                <button type="button" key={v} onClick={() => insert(v)}>
+                  {v}
+                </button>
+              ))}
+            </div>
           </div>
-          <div className="line phrases" role="group" aria-label="快捷短句">
-            {replies.map((v) => (
-              <button type="button" key={v} onClick={() => send(v)}>
-                {v}
-              </button>
-            ))}
-          </div>
-          <small>回车发送，点击短句或表情直接发出。中转可读取正文。</small>
+          <small className="mail-disclosure">
+            留言保存在本机和中转，管理员可读取正文。
+          </small>
         </form>
       )}
     </section>

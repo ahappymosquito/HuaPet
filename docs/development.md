@@ -32,7 +32,7 @@ Windows x64 执行 `npm run release:full` 可制作完整安装包。日常发�
 
 ## 离屏预览
 
-开发版在构建后可用 `node_modules\electron\dist\electron.exe . --wardrobe` 从未运行状态直接进入装扮页。改用 `--pair` 可直接打开双人配对页。
+开发版在构建后可用 `node_modules\electron\dist\electron.exe . --wardrobe` 从未运行状态直接进入装扮页。改用 `--pair` 可直接打开双人配对页，`--interaction` 进入互动页。
 
 预览短片需要可用的 FFmpeg。`npm run preview:wardrobe` 导出换装和动作短片，`npm run preview:visit` 展示双端串门，`npm run mobility` 覆盖拖动与行走。输出在 `release/资料/预览/`。
 

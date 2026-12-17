@@ -1,5 +1,5 @@
-// 本机角色与备用角色的名字和装扮、动作槽位、Codex 图集时长和方向选帧。网络宠物包沿用四轨协议。
-import { builtin, type Pet } from "../../packages/protocol";
+// 本机角色与访客的装扮、动作槽位、Codex 图集时长和方向选帧。串门只交换内置编号。
+import { builtin, type Pet, type GuestLook } from "../../packages/protocol";
 export const slots = {
   idle: "待机",
   right: "向右走",
@@ -48,6 +48,15 @@ export type Art = {
   bindings?: Partial<Record<Slot, Strip>>;
 };
 export type LocalPet = Pet & Art;
+export function visitingLook(p: LocalPet): GuestLook | undefined {
+  if (p.skin === "plum")
+    return { skin: p.skin, skirt: p.skirt ?? "strawberry" };
+  if (p.skin === "citrus")
+    return { skin: p.skin, outfit: currentOutfit(p.outfit) };
+}
+export function guestPet(look: GuestLook): LocalPet {
+  return { ...builtin(look.skin), ...look };
+}
 export type Closet = Pick<Art, "outfit" | "skirt"> & {
   names?: Partial<Record<Pet["skin"], string>>;
 };

@@ -1,4 +1,4 @@
-// 离屏验证补帧图集、装扮配色、任务提醒与试穿、刷新节奏、动作连续性和信件。
+// 离屏验证补帧图集、访客与主人各自的装扮、任务提醒与试穿、刷新节奏、动作连续性和信件。
 import { hitTarget, type Hits } from "../apps/desktop/gesture";
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
@@ -155,6 +155,31 @@ function render(scale = 1) {
   };
   return { view, frame, hits: () => hits };
 }
+test("同为撸妹，访客换裙或换角只改变左侧，主人的装扮保持原样", () => {
+  const { frame, view } = render();
+  view.pet = { ...builtin("plum"), skirt: "snow" };
+  function halves(visitor: NonNullable<typeof view.visitor>) {
+    view.visitor = visitor;
+    const data = frame(1000);
+    const digest = (x: number) => {
+      const h = createHash("sha256");
+      for (let row = 0; row < 320; row++) {
+        const start = (row * 320 + x) * 4;
+        h.update(data.subarray(start, start + 150 * 4));
+      }
+      return h.digest("hex");
+    };
+    return [digest(0), digest(170)];
+  }
+  const [left, right] = halves({ ...builtin("plum"), skirt: "holly" });
+  for (const [guest, host] of [
+    halves({ ...builtin("plum"), skirt: "strawberry" }),
+    halves(builtin("citrus")),
+  ]) {
+    assert.notEqual(guest, left);
+    assert.equal(host, right);
+  }
+});
 test("高 DPI、边缘及下置提示点击区区分私信、Codex、位置邀请和本体", () => {
   const { frame, view, hits } = render(2);
   for (const y of [164, 292])

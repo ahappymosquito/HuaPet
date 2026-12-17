@@ -48,11 +48,13 @@ declare const UPDATE_KEY: string, DESKTOP_VERSION: string;
 const linux = process.platform === "linux";
 const startPage = app.isPackaged
   ? undefined
-  : process.argv.includes("--pair")
-    ? "pair"
-    : process.argv.includes("--wardrobe")
-      ? "wardrobe"
-      : undefined;
+  : process.argv.includes("--interaction")
+    ? "interaction"
+    : process.argv.includes("--pair")
+      ? "pair"
+      : process.argv.includes("--wardrobe")
+        ? "wardrobe"
+        : undefined;
 if (linux) app.commandLine.appendSwitch("ozone-platform", "x11");
 const profile = process.env.HUAPET_PROFILE || "Pajamas";
 if (profile && /^[a-zA-Z0-9_-]{1,32}$/.test(profile)) {

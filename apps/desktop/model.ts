@@ -1,4 +1,4 @@
-// 桌面窗口共享的启动页、即时设置、天气关心、在线互动、更新状态、身份、衣柜、永久信箱、Codex 联动和装扮命令，不含中转凭据。
+// 桌面窗口共享的启动页、即时设置、天气关心、在线互动、串门装扮、更新状态、身份、衣柜、永久信箱、Codex 联动和装扮命令，不含中转凭据。
 import { targets } from "./gesture";
 import { displayModes } from "./tasks";
 import {
@@ -336,7 +336,7 @@ export type Snapshot = {
   server?: string;
 };
 export type Interaction = Letter["kind"] | NonNullable<Letter["answer"]>;
-// 舞台只从本机 Snapshot 取角色，互动指令不能携带另一端的形象。
+// 信件使用本机角色。实时访客的内置装扮来自串门状态，不经过信件或动作指令。
 export type Scene =
   | {
       motion: Motion;
@@ -371,7 +371,7 @@ export type Bridge = {
     error?: string;
     code?: string;
     state?: Snapshot;
-    startPage?: "wardrobe" | "pair";
+    startPage?: "wardrobe" | "pair" | "interaction";
     backdrop?: string | null;
     update?: UpdateInfo;
   }>;

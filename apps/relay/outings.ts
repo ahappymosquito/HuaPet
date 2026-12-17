@@ -1,8 +1,9 @@
-// 一对好友同时只有一个短时邀请或到访。按编号校验角色、过期时间与终态，重复请求不重复结算。
+// 按串门编号保存发起时的内置装扮，校验访客、期限和终态，重复请求不重复结算。
 import {
   lifetime,
   outingDuration,
   outingRequest,
+  guestLook,
   type OutingState,
 } from "../../packages/protocol";
 import type { Store } from "./db";
@@ -23,10 +24,11 @@ export function readOuting(
   now = Date.now(),
 ): OutingState {
   const row = s.one(
-    "SELECT * FROM outings WHERE pair=? ORDER BY rowid DESC LIMIT 1",
+    "SELECT o.*,g.appearance FROM outings o LEFT JOIN outing_looks g ON g.id=o.id WHERE o.pair=? ORDER BY o.rowid DESC LIMIT 1",
     pair,
   );
   return {
+    guestLooks: true,
     now,
     mode: mode(s, u, pair),
     peerMode: mode(s, peer, pair),
@@ -35,6 +37,9 @@ export function readOuting(
         ? {
             id: row.id,
             host: row.guest !== u,
+            guest: row.appearance
+              ? guestLook.parse(JSON.parse(row.appearance))
+              : undefined,
             phase: row.phase,
             expires: row.expires,
           }
@@ -95,6 +100,12 @@ export function changeOuting(
         u,
         expires,
       );
+      if (b.guest)
+        s.run(
+          "INSERT INTO outing_looks(id,appearance) VALUES (?,?)",
+          b.id,
+          JSON.stringify(b.guest),
+        );
       return peer;
     }
     check(row && row.pair === pair, 403);

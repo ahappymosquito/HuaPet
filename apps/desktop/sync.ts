@@ -1,4 +1,4 @@
-// 主进程中转客户端。同步在线互动、动作、位置授权、配对资料、永久消息与心意，先对账再重发，串门仅实时生效。
+// 主进程同步在线互动、位置授权、配对资料、永久消息与心意，串门只发送发起时的内置角色和装扮编号。
 import WebSocket from "ws";
 import {
   downstream,
@@ -25,6 +25,7 @@ import {
   type Pet,
 } from "../../packages/protocol";
 import { Local } from "./local";
+import { visitingLook } from "./artwork";
 import type { Snapshot, Scene, Schedule } from "./model";
 
 export function origin(input: string) {
@@ -173,7 +174,12 @@ export class Sync {
     )
       throw Error("请先唤醒桌宠，退出全屏、勿扰或减少动态");
     try {
-      await this.request("outings", body);
+      if ("action" in body && body.action === "invite") {
+        const guest = this.outing.guestLooks
+          ? visitingLook(this.db.localPet)
+          : undefined;
+        await this.request("outings", { ...body, guest });
+      } else await this.request("outings", body);
     } finally {
       await this.sync();
     }

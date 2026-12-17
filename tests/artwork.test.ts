@@ -1,4 +1,5 @@
-// 使用合成的带颜色标记的透明帧，验证图集清洗、方向、覆盖顺序与离屏舞台。
+// 使用合成的透明帧和独立访客验证图集清洗、方向、覆盖顺序与离屏舞台。
+import { builtin } from "../packages/protocol";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import sharp from "sharp";
@@ -124,7 +125,7 @@ test("舞台按方向和事件选帧，跳跃不叠加位移，低动态回到�
   v.reduced = true;
   assert.equal(sample()[0], 10);
   v.reduced = false;
-  v.visitor = true;
+  v.visitor = builtin("bun");
   v.scene = undefined;
   assert.equal(sample(214, 240)[0], 10);
   assert.ok(sample(106, 240)[3] > 0);

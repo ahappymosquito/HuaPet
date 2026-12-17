@@ -1,4 +1,4 @@
-// 绘制角色、平滑选角待机与角色切换、在线标记、关心气泡和任务提示，处理像素命中、单击、拖拽及独立预览。
+// 绘制主人和串门访客、选角待机、气泡和任务提示，处理像素命中、单击、拖拽及独立预览。
 import type { Slot, LocalPet } from "./artwork";
 import React, { useEffect, useRef } from "react";
 import { Continuity } from "./continuity";
@@ -6,7 +6,7 @@ import { castingPose, drawCompanion } from "./companion";
 import type { Snapshot, Scene } from "./model";
 import type { BodyFrame } from "./physics";
 import { paint } from "./paint";
-import { journey } from "./journey";
+import { journey, visitActors } from "./journey";
 import { stepFor } from "./exchange";
 import { timeline, duration } from "./runtime";
 import { idleDeck, hintFor } from "./behavior";
@@ -324,12 +324,11 @@ export function Stage({
       hits.current = paint(ctx, {
         together: stage && together(live) && !visit.visitor,
         noticeTarget: alert?.target,
-        visitor: visit.visitor,
         flow,
         width,
         size,
         body: { ...body, cursor: pointer.current },
-        pet,
+        ...(visit.visitor ? visitActors(live) : { pet }),
         scene: current,
         preview,
         notice:

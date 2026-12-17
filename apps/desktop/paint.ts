@@ -1,6 +1,5 @@
-// 桌面与预览共用的舞台，按角色头顶定位消息气泡及点击区域，绘制双人在线标记、动作、信物和任务提示。
+// 桌面与预览共用的舞台，分别绘制访客和主人，按角色头顶定位消息、信物和任务提示。
 import { drawCompanion, poseTransition } from "./companion";
-import { builtin } from "../../packages/protocol";
 import { pen, type Ink } from "../../packages/animals";
 import { pickFrame, fallback, type LocalPet, type Slot } from "./artwork";
 import { movement, timeline, duration } from "./runtime";
@@ -23,7 +22,7 @@ type View = {
   pet: LocalPet;
   preview?: Slot;
   notice?: ReturnType<typeof import("./tasks").taskNotice>;
-  visitor?: boolean;
+  visitor?: LocalPet;
   scene?: Scene;
   ms: number;
   clock: number;
@@ -371,12 +370,9 @@ export function paint(c: Ink, v: View) {
   let head: ReturnType<typeof drawActor>;
   if (v.visitor && step === "still" && !body.asleep && !reduced) {
     const center = Math.max(size * 0.8, Math.min(width - size * 0.8, foot.x));
-    const guest = pet.bindings?.arrive
-      ? pet
-      : builtin(pet.skin === "bun" ? "fox" : "bun");
     const guestHead = drawActor(
       c,
-      guest,
+      v.visitor,
       "wave",
       clock,
       { x: center - size * 0.37, y: foot.y },

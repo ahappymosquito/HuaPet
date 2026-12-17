@@ -1,5 +1,20 @@
-// 设置页与托盘共用串门权限、阶段提示及离线演示时间线。
+// 串门权限、阶段提示与离线演示时间线。按邀请记录区分访客和主人的角色。
 import type { OutingState, outingAction } from "../../packages/protocol";
+import { castPet, guestPet, type LocalPet } from "./artwork";
+import type { Snapshot } from "./model";
+
+export function visitActors(
+  s: Pick<Snapshot, "pet" | "closet" | "outing" | "demo">,
+): { pet: LocalPet; visitor?: LocalPet } {
+  const current = s.outing?.current;
+  if (!current?.host || current.phase !== "away") return { pet: s.pet };
+  const other = () => castPet(s, s.pet.skin === "plum" ? "citrus" : "plum");
+  if (s.demo) return { pet: other(), visitor: s.pet };
+  return {
+    pet: s.pet,
+    visitor: current.guest ? guestPet(current.guest) : other(),
+  };
+}
 export const modes = {
   off: "暂不接待",
   ask: "每次询问",

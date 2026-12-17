@@ -1,4 +1,6 @@
-// 验证角色名与双人状态、配对流程、消息与 Codex 提示的优先级、点击目标、个人设置、服装选择和首次接入。
+// 验证双人状态、互动与信箱、配对流程、消息与 Codex 提示、点击目标、个人设置、服装选择和首次接入。
+import { Inbox, filterMail } from "../apps/desktop/inbox";
+import { InteractionPage } from "../apps/desktop/interaction";
 import { stageNotice } from "../apps/desktop/attention";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -20,6 +22,83 @@ import {
 import { Pair } from "../apps/desktop/friends";
 import { PairPresence } from "../apps/desktop/teammates";
 
+test("互动页区分邀请和接待，信箱按类型和未读筛选，未读正文需点开", (t) => {
+  const db = new Local(":memory:");
+  t.after(() => db.db.close());
+  const letter = {
+    kind: "bell",
+    id: "a",
+    pair: "pair",
+    nonce: "n",
+    created: Date.now(),
+    incoming: true,
+    seen: false,
+    text: "下班记得买草莓",
+    answer: null,
+    asset: null,
+  } as const;
+  const s: Snapshot = {
+    pet: db.localPet,
+    prefs: db.prefs,
+    mail: [
+      letter,
+      { ...letter, id: "b", text: undefined, seen: true, kind: "flower" },
+    ],
+    pending: 0,
+    online: true,
+    actionsOnly: true,
+    pair: "pair",
+    peer: "p",
+    messages: true,
+    outing: {
+      mode: "ask",
+      peerMode: "ask",
+      now: Date.now(),
+      gifts: 0,
+      guestLooks: true,
+    },
+  };
+  const run = async () => ({ state: s });
+  const render = () =>
+    renderToStaticMarkup(createElement(InteractionPage, { s, run, page() {} }));
+  assert.match(render(), /去好友家串门.*预览送出.*预览接收.*送心意.*回礼预览/);
+  s.outing!.current = {
+    id: "v",
+    phase: "pending",
+    host: true,
+    guest: { skin: "plum", skirt: "holly" },
+    expires: Date.now() + 30000,
+  };
+  assert.match(render(), /好友想来串门.*撸妹.*请进.*婉拒/);
+  s.pet = builtin("plum");
+  assert.match(
+    renderToStaticMarkup(createElement(PairPresence, { s, toPair() {} })),
+    /data-skin="plum".*data-skin="plum"/,
+  );
+  const box = (opened: string) =>
+    renderToStaticMarkup(
+      createElement(Inbox, {
+        s,
+        run,
+        focus: 0,
+        opened,
+        open() {},
+        compose() {},
+        toPair() {},
+        clearScene() {},
+      }),
+    );
+  const closed = box("");
+  assert.match(closed, /全部.*未读.*留言.*心意.*今天.*新留言/);
+  assert.ok(!closed.includes(letter.text));
+  assert.ok(box("a").includes(letter.text));
+  assert.deepEqual(filterMail(s.mail, "留言", ""), [letter]);
+  assert.deepEqual(filterMail(s.mail, "心意", ""), [s.mail[1]]);
+  assert.deepEqual(filterMail(s.mail, "未读", ""), [letter]);
+  s.mail[0].seen = true;
+  assert.deepEqual(filterMail(s.mail, "未读", "a"), [letter]);
+  assert.deepEqual(filterMail(s.mail, "未读", ""), []);
+});
 test("自己始终在线，只有当前伙伴的实时连接能让石像亮起", (t) => {
   const db = new Local(":memory:");
   t.after(() => db.db.close());

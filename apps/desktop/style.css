@@ -1,4 +1,4 @@
-/* HuaPet 侧栏身份、双宠在线状态与更新入口、聚光灯选角、即时设置、天气关心、配对与 Codex 联动、信箱和透明舞台。 */
+/* HuaPet 侧栏身份、双宠在线状态与更新入口、聚光灯选角、即时设置、天气关心、配对与 Codex 联动、串门互动、分组信箱和透明舞台。 */
 :root {
   --sky: #db9161;
   --primary: #974124;
@@ -527,18 +527,6 @@ small {
   height: 100%;
   color: var(--red);
 }
-.editor,
-.share {
-  gap: 26px;
-  margin: 22px 0;
-}
-.share {
-  border-bottom: 1px solid var(--line);
-  padding-bottom: 18px;
-}
-.share button {
-  margin-left: auto;
-}
 .empty {
   text-align: center;
   padding: 70px 0;
@@ -546,21 +534,6 @@ small {
 }
 .empty h3 {
   margin: 12px;
-}
-article {
-  border-bottom: 1px solid var(--line);
-}
-.letter {
-  width: 100%;
-  justify-content: flex-start;
-  gap: 16px;
-  padding: 15px 10px;
-}
-.letter small {
-  margin-left: auto;
-}
-.answers {
-  padding: 10px 24px 18px;
 }
 output {
   position: fixed;
@@ -573,32 +546,166 @@ output {
   border-radius: 10px;
   pointer-events: none;
 }
+.visit-bar,
+.gift-send,
+.exchange-heading,
+.mail-recipient,
+.choice-tabs,
+.preview-switch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.visit-bar {
+  margin: -9px 0 14px;
+  min-height: 60px;
+}
+.visit-bar .portrait {
+  width: 60px;
+  height: 60px;
+}
+.visit-copy {
+  min-width: 0;
+  flex: 1;
+}
+.visit-copy strong {
+  font-size: 16px;
+}
+.visit-copy small,
+.gift-send .primary span,
+.mail-recipient h2,
+.letter-meta strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.visit-bar button {
+  padding: 7px 11px;
+  color: var(--primary);
+}
+.visit-bar .visit-action {
+  background: var(--tint);
+  border-color: #f4d3b9;
+}
+.visit-bar .visit-action:hover {
+  background: #ffe1c1;
+}
+.visit-bar .visit-settings {
+  padding: 8px;
+  color: var(--muted);
+}
+.exchange {
+  height: clamp(156px, 25vh, 218px);
+  border-radius: 16px;
+}
+.exchange .stage {
+  width: clamp(208px, 32vh, 278px);
+  height: clamp(208px, 32vh, 278px);
+  bottom: -24px;
+  pointer-events: none;
+}
 .exchange .greeting {
-  width: 56%;
-  top: 18%;
+  width: 55%;
+  top: 50%;
+  transform: translateY(-50%);
+  left: 4%;
 }
-.exchange .line button {
+.preview-switch {
+  gap: 0;
+}
+.preview-switch button {
+  padding: 5px 11px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.preview-switch button[aria-pressed="true"] {
   background: var(--paper);
-  padding: 6px 11px;
+  border-color: #edd5bf;
+  color: var(--primary);
 }
-.exchange .line button[aria-pressed="true"] {
-  color: white;
-  background: var(--primary);
+.exchange h2 {
+  margin: 10px 0 2px;
+  font-size: 24px;
 }
-.exchange p,
-.mailbox p {
-  overflow-wrap: anywhere;
+.exchange p {
+  margin: 0;
+  font-size: 15px;
 }
-.preview-note {
-  margin: 12px 0;
+.exchange-heading,
+.gift-send,
+.mail-recipient {
+  justify-content: space-between;
 }
-.reply-preview {
-  gap: 6px;
+.exchange-heading {
+  margin: 14px 0 12px;
+}
+.choice-tabs {
+  gap: 16px;
+}
+.choice-tabs button {
+  border: 0;
+  border-radius: 0;
+  padding: 5px 2px;
+  font-size: 15px;
+  color: var(--muted);
+  background: transparent;
+  border-bottom: 2px solid transparent;
+}
+.choice-tabs button:hover {
+  color: var(--primary);
+}
+.choice-tabs button[aria-pressed="true"] {
+  color: var(--primary);
+  border-bottom-color: var(--primary);
+  font-weight: 700;
+}
+.gift-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+.gift-grid[data-reply="true"] {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.gift-grid button {
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 2px;
+  border: 1px solid var(--line);
+  font-weight: 500;
+}
+.gift-grid button svg {
+  color: var(--primary);
+  width: 20px;
+  height: 20px;
+}
+.gift-grid button[aria-pressed="true"] {
+  color: var(--primary);
+  border-color: var(--sky);
+  font-weight: 700;
+}
+.gift-grid button[aria-pressed="true"] svg {
+  fill: #ffd6ac;
+}
+.gift-send {
   margin-top: 12px;
-  flex-wrap: wrap;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
 }
-.reply-preview button {
-  border-color: var(--line);
+.gift-send .primary {
+  min-width: 0;
+  max-width: 70%;
+}
+.gift-send .sample-mail {
+  font-size: 13px;
+  color: var(--muted);
+  padding: 6px;
+}
+.interactions .team-devices summary {
+  gap: 9px;
+}
+.interactions .team-devices summary small {
+  font-weight: 400;
 }
 @media (max-width: 820px) {
   .shell {
@@ -639,18 +746,6 @@ output {
 .updating input[placeholder] {
   flex: 1;
   min-width: 0;
-}
-.outing-card {
-  padding: 16px 18px;
-  margin-bottom: 16px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--paper);
-}
-.outing-card button {
-  background: var(--tint);
-  color: var(--primary);
-  margin: 6px 0;
 }
 .art-tools {
   margin-top: 18px;
@@ -1291,23 +1386,217 @@ output {
   margin: 6px 0 12px;
 }
 .mail-head {
-  padding: 0 0 16px;
-  border-bottom: 1px solid var(--line);
   overflow-wrap: anywhere;
 }
-.mail-head .row {
-  border: 0;
-  padding-bottom: 12px;
+.mail-recipient {
+  margin: 0 0 14px;
 }
-.phrases {
-  flex-wrap: wrap;
+.mail-recipient > div {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-width: 0;
+}
+.mail-recipient small {
+  font-size: 13px;
+  flex: none;
+}
+.mail-recipient h2 {
+  font-size: 20px;
+  max-width: 280px;
+}
+.write-message {
   gap: 6px;
-  margin: 4px 0 10px;
+  border: 1px solid #dec4af;
+  background: var(--paper);
+  padding: 5px;
+  border-radius: 14px;
+}
+.write-message:focus-within {
+  border-color: var(--sky);
+  box-shadow: 0 0 0 2px var(--tint);
+}
+.write-message input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  font-size: 15px;
+  outline: 0;
+}
+.write-message button:first-child {
+  padding: 8px;
+  color: var(--muted);
+}
+.write-message button:first-child svg {
+  width: 21px;
+  height: 21px;
+}
+.write-message button[aria-expanded="true"] {
+  color: var(--primary);
+  background: var(--tint);
+}
+.write-message .primary {
+  padding: 8px 15px;
+}
+.write-message small {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  margin-right: 8px;
+}
+.mail-disclosure {
+  font-size: 12px;
+  margin: 6px 0 14px;
+}
+.mail-head blockquote {
+  display: flex;
+  align-items: center;
+  margin: 0 0 8px;
+  background: var(--tint);
+  padding: 5px 12px;
+  border-radius: 10px;
+  gap: 10px;
+}
+.mail-head blockquote button {
+  margin-left: auto;
+  padding: 5px;
+}
+.quick,
+.phrases {
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 5px;
+}
+.quick button {
+  font-size: 20px;
+  padding: 2px 7px;
 }
 .phrases button {
+  padding: 4px 12px;
   font-size: 13px;
-  padding: 6px 12px;
-  border-radius: 18px;
+  background: var(--tint);
+}
+.mail-filters {
+  border-bottom: 1px solid var(--line);
+  gap: 24px;
+}
+.mail-filters button {
+  margin-bottom: -1px;
+  padding-bottom: 10px;
+}
+.mail-filters b {
+  font-size: 12px;
+  color: var(--red);
+}
+.mail-date {
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 500;
+  margin: 16px 0 5px;
+}
+.mail-item {
+  border-bottom: 1px solid var(--line);
+}
+.letter {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) 20px;
+  text-align: left;
+  gap: 14px;
+  padding: 14px 12px;
+  align-items: center;
+}
+.letter-copy {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+.mail-mark {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  background: #fff0de;
+  color: #a45124;
+  border-radius: 50%;
+}
+.mail-mark[data-note="true"] {
+  color: #366a62;
+  background: #e9f4ef;
+}
+.letter-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.letter-meta small {
+  flex-shrink: 0;
+  font-weight: 500;
+}
+.letter-meta time {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+.letter-body {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--ink);
+}
+.unread-tag {
+  color: var(--red);
+}
+.letter > svg {
+  color: var(--muted);
+  width: 16px;
+}
+.letter[aria-expanded="true"] > .lucide-chevron-down {
+  transform: rotate(180deg);
+}
+.mail-item[data-unread="true"] .letter-body {
+  font-weight: 650;
+}
+.mail-item[data-active="true"] {
+  background: var(--paper);
+}
+.answers {
+  padding: 0 12px 14px 64px;
+}
+.answers .line {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.answers button {
+  font-size: 13px;
+  color: var(--primary);
+  padding: 6px 11px;
+  border: 1px solid var(--line);
+}
+.replay {
+  position: relative;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  height: 122px;
+  margin-bottom: 10px;
+  border-radius: 14px;
+  background: #ffefd6;
+  padding-left: 42%;
+  font-weight: 600;
+}
+.replay .stage {
+  position: absolute;
+  width: 192px;
+  height: 192px;
+  bottom: -18px;
+  left: 0;
+  pointer-events: none;
 }
 .feedback textarea {
   display: block;
@@ -1321,63 +1610,6 @@ output {
 }
 .feedback .line {
   margin-top: 12px;
-}
-.mail-head input {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-}
-.quick {
-  gap: 3px;
-  margin: 4px 0;
-}
-.quick button {
-  font-size: 21px;
-  padding: 3px 7px;
-}
-.quick small {
-  margin-left: auto;
-  font-variant-numeric: tabular-nums;
-}
-.mail-head blockquote {
-  margin: 0 0 12px;
-  padding: 8px 12px;
-  background: var(--tint);
-  border-radius: 8px;
-}
-.note-letter .letter {
-  text-align: left;
-  gap: 12px;
-}
-.note-letter .letter > span:first-of-type {
-  display: grid;
-  gap: 3px;
-  overflow-wrap: anywhere;
-  min-width: 0;
-  font-weight: 400;
-}
-.note-letter small,
-.letter svg,
-.reply-label {
-  flex-shrink: 0;
-}
-.reply-label {
-  color: var(--primary);
-}
-.note-letter .new {
-  fill: none;
-  stroke: var(--red);
-  stroke-width: 2.5;
-}
-.note-letter:has(.new) {
-  background: var(--paper);
-}
-.note-letter .letter:has(.new) > span:first-of-type {
-  font-weight: 600;
-  color: var(--primary);
-}
-.answers {
-  flex-wrap: wrap;
 }
 @media (max-width: 850px) {
   .shell {

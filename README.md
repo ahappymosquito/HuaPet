@@ -4,7 +4,7 @@
 
 **给两地上班、都在用 Codex 的两个人，一对会互相串门的桌宠。**
 
-[下载 Windows 安装包](https://github.com/ahappymosquito/HuaPet/releases/download/v0.6.0/HuaPet-Setup-x64-0.6.0.exe)　·　[下载 Linux 桌面包](https://github.com/ahappymosquito/HuaPet/releases/download/v0.6.0/HuaPet-linux-x64-0.6.0.tar.gz)　·　[查看最新正式版](https://github.com/ahappymosquito/HuaPet/releases/latest)　·　[接入 Codex](docs/codex-hooks.md)　·　[自建中转](docs/self-host.md)
+[下载 Windows 安装包](https://github.com/ahappymosquito/HuaPet/releases/download/v0.7.0/HuaPet-Setup-x64-0.7.0.exe)　·　[下载 Linux 桌面包](https://github.com/ahappymosquito/HuaPet/releases/download/v0.7.0/HuaPet-linux-x64-0.7.0.tar.gz)　·　[查看最新正式版](https://github.com/ahappymosquito/HuaPet/releases/latest)　·　[接入 Codex](docs/codex-hooks.md)　·　[自建中转](docs/self-host.md)
 
 <img src="docs/huapet.gif" width="660" alt="噜噜的三套装扮和待机表情，从左到右为经典橙裤、草莓裤、西瓜裤">
 
@@ -18,22 +18,22 @@
 
 | 你要做什么 | 下载 | 怎么用 |
 | --- | --- | --- |
-| 第一次安装，Windows x64 | [HuaPet 安装包](https://github.com/ahappymosquito/HuaPet/releases/download/v0.6.0/HuaPet-Setup-x64-0.6.0.exe) | 两台电脑各装一次。桌面快捷方式名为 HuaPet |
-| Linux x64 桌面 | [Linux 桌面包](https://github.com/ahappymosquito/HuaPet/releases/download/v0.6.0/HuaPet-linux-x64-0.6.0.tar.gz) | 完整解压，运行 `HuaPet/HuaPet`。文件名带 Relay 的是中转服务 |
-| Windows 免安装使用 | [便携 ZIP](https://github.com/ahappymosquito/HuaPet/releases/download/v0.6.0/HuaPet-win32-x64-0.6.0.zip) | 解压到固定的可写目录，运行 `HuaPet.exe` |
+| 第一次安装，Windows x64 | [HuaPet 安装包](https://github.com/ahappymosquito/HuaPet/releases/download/v0.7.0/HuaPet-Setup-x64-0.7.0.exe) | 两台电脑各装一次。桌面快捷方式名为 HuaPet |
+| Linux x64 桌面 | [Linux 桌面包](https://github.com/ahappymosquito/HuaPet/releases/download/v0.7.0/HuaPet-linux-x64-0.7.0.tar.gz) | 完整解压，运行 `HuaPet/HuaPet`。文件名带 Relay 的是中转服务 |
+| Windows 免安装使用 | [便携 ZIP](https://github.com/ahappymosquito/HuaPet/releases/download/v0.7.0/HuaPet-win32-x64-0.7.0.zip) | 解压到固定的可写目录，运行 `HuaPet.exe` |
 | Windows 从 0.5.0、0.4.0 或 0.3.20 升级 | [签名更新包](https://github.com/ahappymosquito/HuaPet/releases/latest/download/HuaPet-Pajamas.hpu) | 保留原文件名，按下方步骤导入 |
 | 给两个人部署中转 | [管理员指南](docs/self-host.md) | 只需一台服务器。已拿到密钥的用户跳过这一步 |
 
 小版本可能只提供应用更新包。首次安装请用表中的完整包，再到「设置 → 软件更新」检查最新版。已安装 0.5.1 及以上版本可直接点小窝左下角的下载图标。
 
-桌宠自带运行环境，无需另装 Node.js。Windows 安装程序未做 Authenticode 签名。可用 [SHA256SUMS](https://github.com/ahappymosquito/HuaPet/releases/download/v0.6.0/SHA256SUMS) 核对表中的完整安装包。应用更新包使用对应发布页的 SHA256SUMS。旧公开版 0.3.0 请使用完整安装包，首次切换资料目录时可能需要重发设备密钥。
+桌宠自带运行环境，无需另装 Node.js。Windows 安装程序未做 Authenticode 签名。可用 [SHA256SUMS](https://github.com/ahappymosquito/HuaPet/releases/download/v0.7.0/SHA256SUMS) 核对表中的完整安装包。应用更新包使用对应发布页的 SHA256SUMS。旧公开版 0.3.0 请使用完整安装包，首次切换资料目录时可能需要重发设备密钥。
 
 ### 在 Linux 上启动
 
 面向 x86-64、glibc 桌面环境，使用 X11 或 XWayland。在下载目录执行以下命令。
 
 ```bash
-tar -xzf HuaPet-linux-x64-0.6.0.tar.gz
+tar -xzf HuaPet-linux-x64-0.7.0.tar.gz
 ./HuaPet/HuaPet
 ```
 
@@ -86,13 +86,14 @@ tar -xzf HuaPet-linux-x64-0.6.0.tar.gz
 
 **两个人**分别打开 **配对**，默认进入 **双人配对**。确认中转地址，粘贴各自的密钥，点 **连接设备**。使用 A、B 端密钥会自动配对。旧式独立设备需要一人生成邀请码，另一人点「我有邀请码」输入。
 
-左下角左侧是当前桌宠，打开应用时始终亮着。右侧用本机另一只角色代表伙伴，未连接时显示灰色。名字和装扮跟随本机选择，不同步对方的装扮。双方在线时两只桌宠会传球，开启减少动态后保持静止。本机与中转断开时，伙伴状态显示「待确认」。点击这里打开配对页，可以给离线伙伴留言、在双方在线时去互动，或展开「设备与连接管理」查看连接信息。
+左下角左侧是当前桌宠，打开应用时始终亮着。右侧用本机另一只角色代表伙伴，未连接时显示灰色。收到串门邀请后，右侧会暂时换成伙伴本次来访的内置角色和装扮，宠物名字仍留在各自电脑上。双方在线时两只桌宠会传球，开启减少动态后保持静止。本机与中转断开时，伙伴状态显示「待确认」。点击这里打开配对页，可以给离线伙伴留言、在双方在线时去互动，或展开「设备与连接管理」查看连接信息。
 
 右键选「摸摸头」或拖动后松开，对方会看到几秒钟的提示。提示不写入信箱，自动散步不会触发。拖动提醒只传动作，不含坐标。拖动提醒需要两端和自建中转均为 0.5.2 或更高版本。
 
-- **留一句话。** 每条最多 60 个字符，回车发送。收到私信时先挥手，再提示。桌面默认隐藏正文，开启「桌面显示私信内容」可预览前 12 个字符。
+- **留一句话。** 信箱按日期分组，可筛选未读、留言和心意。每条最多 60 个字符，快捷短句和表情先填入输入框，按回车或点「发送」寄出。收到私信时先挥手，再提示。桌面默认隐藏正文，开启「桌面显示私信内容」可预览前 12 个字符。
 - **一起散步。** 双方在线后自动同步日常动作。位置同步默认关闭，对方在 30 秒内同意后，按各自屏幕的可移动区域换算落点。任一方可以停止，断线后要重新邀请。
-- **串个门。** 在双人配对中设置接待方式，再到「互动」发出邀请。也可以先试 12 秒的本机演示，不会打扰对方。
+- **串个门。** 在双人配对中设置接待方式，再到「互动」发出邀请。双方桌面端和中转均升级到 0.7.0 后，伙伴能看到邀请发出时的内置角色和装扮。旧邀请或自定义形象使用接待方的本机替身。未配对时可以先试 12 秒的本机演示。
+- **送心意。** 在「互动」选择动作，分别预览送出和接收，再点「寄给…」发送。在信箱点开心意即可回放或回礼。
 
 > **上班时的隐私**　工作状态由你手动选择。私信、心意和回礼会在本机和中转持续保存，没有定时清理。中转管理员能通过数据库和备份读取正文，私信没有端到端加密。请只连接信任的中转。移除本机连接会清理本机同步记录，不会删除对方的副本。
 

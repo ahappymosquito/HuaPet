@@ -1,5 +1,5 @@
-// 用回环中转和独立 SQLite 验证配对资料、永久私信、双端动作、位置授权、串门、门牌和跨重启去重。
-import { journey, demoOuting } from "../apps/desktop/journey";
+// 用回环中转和独立 SQLite 验证配对资料、永久私信、双端动作、位置授权、串门形象、门牌和跨重启去重。
+import { journey, demoOuting, visitActors } from "../apps/desktop/journey";
 import { setTimeout as delay } from "node:timers/promises";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -14,7 +14,7 @@ import { command, type Scene } from "../apps/desktop/model";
 import { Sync } from "../apps/desktop/sync";
 import { Store } from "../apps/relay/db";
 import { createRelay } from "../apps/relay/server";
-import { builtin, hour, page } from "../packages/protocol";
+import { builtin, hour, page, outingRequest } from "../packages/protocol";
 import { hookMotion, visitMenu, VisitLab } from "../scripts/visit-lab";
 
 async function setup(t: TestContext, share = true) {
@@ -188,6 +188,63 @@ test("中转兼容和短消息补投，旧版保留期限不再清除历史", as
   await b.sync();
   assert.equal(b.db.mail().length, 1);
 });
+test("串门兼容旧邀请和离线演示，禁止携带自定义素材或名字", () => {
+  const body = { pair: randomUUID(), id: randomUUID(), action: "invite" };
+  assert.ok(outingRequest.safeParse(body).success);
+  for (const extra of [
+    { displayName: "秘密" },
+    { tracks: {} },
+    { outfit: "orange" },
+  ]) {
+    assert.ok(
+      !outingRequest.safeParse({
+        ...body,
+        guest: { skin: "plum", skirt: "holly", ...extra },
+      }).success,
+    );
+  }
+  const pet = builtin("plum");
+  const outing = demoOuting(1000, 5000);
+  assert.equal(visitActors({ pet, outing }).visitor?.skin, "citrus");
+  assert.equal(visitActors({ pet, outing, demo: true }).visitor, pet);
+});
+test("串门 · 撸妹穿冬青红裙到访，接待方看到发起时的装扮", async (t) => {
+  const { a, b, pair } = await setup(t, false);
+  a.db.selectPet("plum");
+  a.db.setSkirt("holly");
+  await b.travel({ pair, mode: "ask" });
+  const id = randomUUID();
+  await a.travel({ pair, id, action: "invite" });
+  a.db.selectPet("citrus");
+  a.db.setOutfit("melon");
+  await a.travel({ pair, id, action: "invite" });
+  await b.sync();
+  await assert.rejects(
+    b.request("outings", {
+      pair,
+      id,
+      action: "accept",
+      guest: { skin: "citrus", outfit: "berry" },
+    }),
+    { status: 400 },
+  );
+  await b.travel({ pair, id, action: "accept" });
+  assert.equal(journey(b.outing).visitor, true);
+  assert.deepEqual(b.outing?.current?.guest, { skin: "plum", skirt: "holly" });
+  const actors = visitActors(b.state());
+  assert.equal(actors.visitor?.skin, "plum");
+  assert.equal(actors.visitor?.skirt, "holly");
+  assert.equal(actors.pet.skin, "citrus");
+  await b.travel({ pair, id, action: "gift" });
+  assert.equal(visitActors(b.state()).visitor, undefined);
+  assert.equal(b.outing?.current?.guest, undefined);
+  await b.travel({ pair, mode: "allow" });
+  const next = randomUUID();
+  await a.travel({ pair, id: next, action: "invite" });
+  await b.sync();
+  assert.equal(visitActors(b.state()).visitor?.outfit, "melon");
+});
+
 test("串门 · 邀请须接待，回礼按编号结算，重启、反向召回和解绑", async (t) => {
   const { a, b, pair, admin, profile } = await setup(t, false);
   const id = randomUUID();

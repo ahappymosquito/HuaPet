@@ -1,10 +1,16 @@
-// 调用桌面绘制器，将试装、Codex 动作与两只宠物的同屏短片写入预览目录。
+// 调用桌面绘制器，将两位角色的服装、Codex 动作与同屏短片写入预览目录。
 import { createCanvas, Path2D } from "@napi-rs/canvas";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { builtin } from "../packages/protocol";
-import { outfits, wardrobe, type LocalPet } from "../apps/desktop/artwork";
+import {
+  outfits,
+  wardrobe,
+  skirts,
+  skirtNames,
+  type LocalPet,
+} from "../apps/desktop/artwork";
 import { dress } from "../apps/desktop/companion";
 import { paint } from "../apps/desktop/paint";
 import { duration } from "../apps/desktop/runtime";
@@ -100,6 +106,7 @@ function actor(
   });
 }
 const pets = outfits.map((outfit) => ({ ...builtin("citrus"), outfit }));
+const sisters = skirts.map((skirt) => ({ ...builtin("plum"), skirt }));
 const cast = [...pets, builtin("plum")];
 function showcase(now: number) {
   const page = Math.floor(now / 6);
@@ -141,12 +148,13 @@ function frame(i: number) {
   c.drawImage(background as unknown as CanvasImageSource, 0, 0);
   if (all) return showcase(now);
   if (now < 4.6) {
-    for (const [j, item] of pets.entries()) {
+    const looks = now < 2.3 ? pets : sisters;
+    for (const [j, item] of looks.entries()) {
       const x = 227 + 413 * j;
       actor(item, x, 551, 440, now, "idle", now, 1);
-      const style = wardrobe[item.outfit];
-      label(style.title, x, 622, 26, true);
-      label(style.trait, x, 661, 19);
+      const title =
+        "skirt" in item ? skirtNames[item.skirt] : wardrobe[item.outfit].title;
+      label(title, x, 622, 26, true);
     }
     return;
   }
@@ -163,7 +171,7 @@ function frame(i: number) {
   const t = now - start;
   actor(pets[index], 357, 594, 517, now, left, t, 1);
   actor(
-    builtin("plum"),
+    sisters[index],
     923,
     594,
     right === "jump" ? 452 : 477,

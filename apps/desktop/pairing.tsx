@@ -1,15 +1,8 @@
-// 配对页的首次经典噜噜演示、Codex 连接状态、人工审批提醒和审核帮助，装扮页复用试穿控件。
+// 配对页的首次经典噜噜演示、Codex 连接状态、人工审批提醒和审核帮助。
 import React, { useEffect, useState } from "react";
-import {
-  Check,
-  ChevronDown,
-  CircleHelp,
-  CircleCheck,
-  Plug,
-} from "lucide-react";
+import { ChevronDown, CircleHelp, CircleCheck, Plug } from "lucide-react";
 import { builtin } from "../../packages/protocol";
-import { outfits, wardrobe, type Outfit } from "./artwork";
-import { Portrait, Stage } from "./canvas";
+import { Stage } from "./canvas";
 import type { Bridge, Command, Snapshot } from "./model";
 import {
   hookScenes,
@@ -19,36 +12,6 @@ import {
 } from "./tasks";
 
 type Run = (command: Command, message?: string) => ReturnType<Bridge["run"]>;
-
-export function OutfitPicker({
-  value,
-  choose,
-}: {
-  value: Outfit;
-  choose: (id: Outfit) => void;
-}) {
-  return (
-    <div className="outfit-picker" role="group" aria-label="噜噜的内裤">
-      {outfits.map((id) => (
-        <button
-          key={id}
-          type="button"
-          data-outfit={id}
-          aria-label={wardrobe[id].title}
-          aria-pressed={value === id}
-          onClick={() => choose(id)}
-        >
-          <Portrait p={{ ...builtin("citrus"), outfit: id }} />
-          <span>
-            {wardrobe[id].title}
-            <small>{wardrobe[id].trait}</small>
-          </span>
-          {value === id && <Check aria-hidden="true" />}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 export function HookDemo({ s, run }: { s: Snapshot; run: Run }) {
   const [step, select] = useState(s.intro ? 0 : hookScenes.length);

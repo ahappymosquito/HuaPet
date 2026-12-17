@@ -1,4 +1,4 @@
-// HuaPet 小窝与舞台入口，连接资料、设置、正式版更新、天气关心、配对向导和双人信箱。
+// HuaPet 小窝、装扮与舞台入口，连接资料、设置、正式版更新、天气关心、配对向导和双人信箱。
 import { presenceLabel, together } from "./attention";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -9,7 +9,6 @@ import {
   Send,
   Users,
   PawPrint,
-  Upload,
   ArrowRight,
   RefreshCw,
   Heart,
@@ -18,11 +17,11 @@ import {
 } from "lucide-react";
 import { dress, prepareTransition } from "./companion";
 import { routines } from "./exchange";
-import { Stage, Portrait } from "./canvas";
+import { Stage } from "./canvas";
 import { UpdateButton } from "./update-button";
 import { WeatherCard, WeatherSettings } from "./weather-panel";
-import { wardrobe } from "./artwork";
-import { CodexSettings, HookDemo, OutfitPicker } from "./pairing";
+import { Wardrobe } from "./wardrobe";
+import { CodexSettings, HookDemo } from "./pairing";
 import {
   Identity,
   Personalization,
@@ -32,19 +31,10 @@ import {
 } from "./personal";
 import { journey, modes } from "./journey";
 import {
-  slots,
-  slotNames,
-  fallback,
-  type LocalPet,
-  type Slot,
-} from "./artwork";
-import {
-  builtin,
   wishes,
   responses,
   defaultServer,
   type Door,
-  type Pet,
 } from "../../packages/protocol";
 import {
   tricks,
@@ -221,261 +211,6 @@ function UpdateSettings({
         </label>
       </details>
     </section>
-  );
-}
-function Editor({ s, run }: { s: Snapshot; run: Run }) {
-  const [p, set] = useState(s.pet);
-  const [custom, keep] = useState<LocalPet | undefined>(
-    s.pet.skin === "custom" ? s.pet : undefined,
-  );
-  const [draft, remember] = useState<string>();
-  const [slot, pickSlot] = useState<Slot>("idle");
-  const [frames, setFrames] = useState(4),
-    [fps, setFps] = useState(8);
-  const applyArt = async (action: "atlas" | "strip" | "reset") => {
-    const result = await run({
-      op: "art",
-      action,
-      skin: p.skin,
-      slot,
-      frames: action === "strip" ? frames : 1,
-      fps: action === "strip" ? fps : 1,
-      draft,
-    });
-    if (!result.imported) return;
-    const next =
-      action === "atlas"
-        ? result.imported
-        : {
-            ...result.imported,
-            anchor: p.anchor,
-            displayName: p.displayName,
-            outfit: p.outfit,
-          };
-    if (next.skin === "custom") keep(next);
-    set(next);
-    remember(result.draft);
-  };
-  const choose = (e: React.PointerEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget
-      .querySelector("canvas")!
-      .getBoundingClientRect();
-    const unit = (v: number) => Math.max(0, Math.min(1, v));
-    set({
-      ...p,
-      anchor: {
-        x: unit((e.clientX - rect.left) / rect.width),
-        y: unit((e.clientY - rect.top) / rect.height),
-      },
-    });
-  };
-  return (
-    <>
-      <h2>换个模样</h2>
-      <p>选择噜噜或噜妹，分别在自己的电脑上保存。也可以导入图片和宠物包。</p>
-      <div className="line choices">
-        {[
-          builtin("citrus"),
-          builtin("plum"),
-          builtin("fox"),
-          builtin("bun"),
-          ...(custom ? [custom] : []),
-        ].map((item) => (
-          <button
-            key={item.skin}
-            aria-pressed={item.skin === p.skin}
-            onClick={() => {
-              if (item.skin === p.skin) return;
-              set(item.skin === s.pet.skin ? s.pet : item);
-              remember(undefined);
-              keep(s.pet.skin === "custom" ? s.pet : undefined);
-            }}
-          >
-            <Portrait p={item.skin === p.skin ? p : item} />
-            {item.displayName}
-          </button>
-        ))}
-        <button
-          onClick={async () => {
-            const { imported, draft } = await run({ op: "import" });
-            if (imported) {
-              remember(draft);
-              keep(imported);
-              set(imported);
-            }
-          }}
-        >
-          <Upload />
-          导入
-        </button>
-      </div>
-      {p.skin === "citrus" && (
-        <section className="art-tools">
-          <h3>噜噜的内裤 · 点击试穿</h3>
-          <OutfitPicker
-            value={p.outfit ?? "berry"}
-            choose={(id) => set({ ...p, outfit: id })}
-          />
-          <small>
-            {wardrobe[p.outfit ?? "berry"].detail}
-            。切换款式会保留当前预览动作，已绑定的横条优先。
-          </small>
-        </section>
-      )}
-      <div className="art-tools">
-        <div className="line">
-          <button onClick={() => applyArt("atlas")}>
-            <Upload />
-            导入 Codex 图集
-          </button>
-          <small>
-            {p.atlas
-              ? p.atlas.version === 1
-                ? "v1 · 57 帧"
-                : "v2 · 73 帧 · 支持注视"
-              : "透明 PNG / WebP · 1536 × 1872 或 2288"}
-          </small>
-        </div>
-        <div className="line">
-          <div className="art-preview">
-            <Stage
-              key={slot + (draft ?? "") + p.skin + (p.outfit ?? "")}
-              state={{ ...s, pet: p }}
-              preview={slot}
-            />
-          </div>
-          <div>
-            <div className="line">
-              <label>
-                预览动作
-                <select
-                  value={slot}
-                  onChange={(e) => pickSlot(e.target.value as Slot)}
-                >
-                  {slotNames.map((k) => (
-                    <option value={k} key={k}>
-                      {slots[k]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                帧数
-                <input
-                  type="number"
-                  min="1"
-                  max="32"
-                  value={frames}
-                  onChange={(e) => setFrames(+e.target.value)}
-                />
-              </label>
-              <label>
-                帧率
-                <input
-                  type="number"
-                  min="0.1"
-                  max="24"
-                  step="0.1"
-                  value={fps}
-                  onChange={(e) => setFps(+e.target.value)}
-                />
-              </label>
-            </div>
-            <small>
-              {p.bindings?.[slot]
-                ? "独立横条 · " + p.bindings[slot].frames + " 帧"
-                : p.atlas && slotNames.indexOf(slot) < 9
-                  ? "使用图集"
-                  : p.skin === "custom"
-                    ? "回退到 " +
-                      (p.tracks?.[fallback(slot)] ? fallback(slot) : "idle")
-                    : "内置角色"}
-            </small>
-            <div className="line">
-              <button
-                disabled={
-                  !(
-                    Number.isInteger(frames) &&
-                    frames >= 1 &&
-                    frames <= 32 &&
-                    fps > 0 &&
-                    fps <= 24
-                  )
-                }
-                onClick={() => applyArt("strip")}
-              >
-                替换为横条
-              </button>
-              {p.bindings?.[slot] && (
-                <button onClick={() => applyArt("reset")}>恢复默认</button>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-      <div className="line editor">
-        <div
-          className="anchor"
-          onPointerDown={(e) => {
-            e.currentTarget.setPointerCapture(e.pointerId);
-            choose(e);
-          }}
-          onPointerMove={(e) => {
-            if (e.buttons) choose(e);
-          }}
-        >
-          <div className="frame">
-            <Portrait p={p} />
-            <svg aria-hidden="true">
-              <circle
-                cx={p.anchor.x * 100 + "%"}
-                cy={p.anchor.y * 100 + "%"}
-                r="5"
-                fill="currentColor"
-                stroke="white"
-                strokeWidth="2"
-              />
-            </svg>
-          </div>
-        </div>
-        <div>
-          <label>
-            宠物名字
-            <input
-              value={p.displayName}
-              maxLength={18}
-              onChange={(e) => set({ ...p, displayName: e.target.value })}
-            />
-          </label>
-          <p>在预览上点选或拖动脚底位置。</p>
-          <small>
-            横向 {Math.round(p.anchor.x * 100)}% · 纵向{" "}
-            {Math.round(p.anchor.y * 100)}%
-          </small>
-        </div>
-      </div>
-      <button
-        className="primary"
-        disabled={!p.displayName.trim()}
-        onClick={() =>
-          run(
-            {
-              op: "save",
-              outfit: p.outfit,
-              draft,
-              name: p.displayName,
-              skin: p.skin,
-              anchor: p.anchor,
-            },
-            "已保存到本机",
-          ).then((r) => {
-            if (!r.error) remember(undefined);
-          })
-        }
-      >
-        保存到本机
-      </button>
-    </>
   );
 }
 const intervals = [6, 12, 24] as const;
@@ -955,6 +690,10 @@ function App() {
       c.op === "upgrade" ||
       c.op === "preferences" ||
       c.op === "profile" ||
+      c.op === "save" ||
+      c.op === "selectPet" ||
+      c.op === "outfit" ||
+      c.op === "skirt" ||
       c.op === "introSeen" ||
       c.op === "open" ||
       c.op === "message"
@@ -1146,7 +885,7 @@ function App() {
               )}
             </>
           )}
-          {tab === 1 && <Editor s={s} run={run} />}
+          {tab === 1 && <Wardrobe s={s} run={run} />}
           {tab === 5 && (
             <>
               <Personalization s={s} run={run} />
@@ -1480,7 +1219,7 @@ atlas.src = "costume.png";
 void atlas
   .decode()
   .then(() => {
-    prepareTransition(document.createElement("canvas"));
+    prepareTransition(() => document.createElement("canvas"));
     dress(atlas);
     createRoot(document.getElementById("root")!).render(<App />);
   })

@@ -1,4 +1,4 @@
-/* HuaPet 双人桌宠的侧栏身份与更新入口、即时设置、天气关心、配对向导、信箱和透明舞台。 */
+/* HuaPet 双人桌宠的侧栏身份与更新入口、聚光灯选角、即时设置、天气关心、配对向导、信箱和透明舞台。 */
 :root {
   --sky: #db9161;
   --primary: #974124;
@@ -378,9 +378,6 @@ small {
 .meadow-pet .stage {
   right: 0;
 }
-.choices {
-  flex-wrap: wrap;
-}
 .play-groups {
   margin-bottom: 12px;
   gap: 6px;
@@ -402,23 +399,12 @@ small {
   grid-template-columns: repeat(4, 1fr);
   gap: 10px;
 }
-.grid button,
-.choices button {
+.grid button {
   border-color: var(--line);
   padding: 15px 8px;
 }
 .grid span {
   font-size: 19px;
-}
-.choices button {
-  flex-direction: column;
-  width: 112px;
-  min-height: 106px;
-  overflow: hidden;
-}
-.choices button > svg {
-  width: 33px;
-  height: 48px;
 }
 .portrait {
   width: 52px;
@@ -636,38 +622,211 @@ output {
   bottom: -14px;
   cursor: default;
 }
+.wardrobe {
+  container-type: inline-size;
+  max-width: 940px;
+  margin: 0 auto;
+}
+.casting {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  isolation: isolate;
+  overflow: hidden;
+  height: clamp(254px, min(54cqw, 100vh - 310px), 470px);
+  border-radius: 20px;
+  background: #191831 url("./art/theatre.webp") center / 100% 100% no-repeat;
+  box-shadow: inset 0 -44px 36px -16px #240e16a6;
+}
+.spotlight {
+  position: absolute;
+  inset: 0 auto 0 32%;
+  width: 36%;
+  pointer-events: none;
+  transition: transform 360ms cubic-bezier(0.2, 0.8, 0.26, 1);
+}
+.casting[data-selected="citrus"] .spotlight {
+  transform: translateX(-50%);
+}
+.casting[data-selected="plum"] .spotlight {
+  transform: translateX(50%);
+}
+.spotlight::before,
+.spotlight::after,
+.spotlight i,
+.performer::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+}
+.spotlight::before {
+  inset: -8% -8% 18%;
+  background: linear-gradient(
+    to bottom,
+    #fffcece0,
+    #ffebad59 54%,
+    #ffe09980 91%,
+    transparent
+  );
+  clip-path: polygon(40% 0, 60% 0, 100% 100%, 0 100%);
+  mask-image: linear-gradient(90deg, transparent, black 18% 82%, transparent);
+}
+.spotlight i {
+  inset: 0 -12% 10%;
+  background:
+    radial-gradient(ellipse at 50% 0, #fffdedc9, transparent 23%),
+    radial-gradient(ellipse at 50% 70%, #ffdd8b69, transparent 66%);
+}
+.spotlight::after {
+  inset: 72.5% 5% 15%;
+  border-radius: 50%;
+  border: 2px solid #ffedacdb;
+  background: radial-gradient(ellipse, #fffbd4eb, #ffcf70aa 64%, #ffde836e 70%);
+  box-shadow:
+    0 0 20px 5px #ffbd5b88,
+    inset 0 0 12px #fff3bc;
+}
+.performer {
+  position: relative;
+  width: 36%;
+  padding: 0;
+  border: 0;
+}
+.casting[data-guest="true"] .performer {
+  width: 30%;
+}
+.casting .performer {
+  background: transparent;
+  color: white;
+  outline-offset: -6px;
+}
+.performer::before {
+  inset: 75% 21% 17%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, #41161694, transparent 70%);
+}
+.performer .portrait {
+  position: absolute;
+  bottom: 13.5%;
+  height: 73%;
+  width: 110%;
+  transform-origin: 50% 90%;
+  transform: scale(0.83);
+  filter: brightness(0.74) saturate(0.8);
+  transition:
+    transform 260ms ease-out,
+    filter 260ms;
+}
+.performer:is(:hover, :focus-visible) .portrait {
+  transform: scale(0.91);
+  filter: brightness(0.95);
+}
+.performer[aria-pressed="true"] .portrait {
+  transform: scale(1);
+  filter: drop-shadow(0 0 8px #fff4b9a3);
+}
+.performer span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  position: absolute;
+  bottom: 3.5%;
+  max-width: 94%;
+  min-width: 84px;
+  padding: 3px 14px;
+  background: #291524ba;
+  border: 1px solid #ffe2a475;
+  border-radius: 100px;
+  font-size: 15px;
+  letter-spacing: 1px;
+}
+.performer b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.performer[aria-pressed="true"] span {
+  color: #572614;
+  background: linear-gradient(#fff5ca, #ffc862);
+  border-color: #fff4c6;
+  box-shadow: 0 2px 6px #2b0d1f59;
+}
+.performer svg {
+  stroke-width: 3;
+  flex-shrink: 0;
+}
+.wardrobe[data-reduced="true"] :is(.spotlight, .portrait, button) {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wardrobe :is(.spotlight, .portrait) {
+    transition: none;
+  }
+}
+.wardrobe .fold {
+  border: 0;
+}
+.wardrobe .fold summary {
+  padding: 14px 2px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.wardrobe .fold summary:hover {
+  color: var(--primary);
+}
+.alternatives {
+  flex-wrap: wrap;
+}
+.alternatives button {
+  border-color: var(--line);
+  min-height: 52px;
+}
+.alternatives .portrait {
+  width: 36px;
+  height: 36px;
+}
 .outfit-picker {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  margin: 10px 0;
+  gap: 12px;
+  margin: 16px 0 2px;
 }
 .outfit-picker button {
-  --accent: #c05b35;
-  --fabric: #fff0d9;
+  --accent: #bf5526;
+  --fabric: #fff3de;
   position: relative;
-  flex-direction: column;
-  gap: 3px;
-  background: var(--fabric);
+  gap: 9px;
   color: var(--ink);
+  border: 1px solid var(--line);
   font-weight: 600;
-  padding: 7px 2px;
-  border-radius: 12px;
+  padding: 6px 16px 6px 4px;
+  border-radius: 14px;
 }
-.outfit-picker [data-outfit="berry"] {
-  --accent: #bb4156;
-  --fabric: #ffecef;
+.outfit-picker
+  :is(
+    [data-outfit="berry"],
+    [data-outfit="strawberry"],
+    [data-outfit="holly"]
+  ) {
+  --accent: #b73350;
+  --fabric: #fff0f1;
 }
 .outfit-picker [data-outfit="melon"] {
   --accent: #357557;
-  --fabric: #e3f4e7;
+  --fabric: #eaf7ed;
 }
-.outfit-picker button:hover,
-.outfit-picker button[aria-pressed="true"] {
+.outfit-picker [data-outfit="snow"] {
+  --accent: #516d97;
+  --fabric: #eff5ff;
+}
+.outfit-picker button:is(:hover, [aria-pressed="true"]) {
   border-color: var(--accent);
+  background: var(--fabric);
 }
 .outfit-picker button[aria-pressed="true"] {
   box-shadow: inset 0 0 0 1px var(--accent);
+  color: var(--accent);
 }
 .outfit-picker button svg {
   position: absolute;
@@ -680,11 +839,17 @@ output {
   color: white;
 }
 .outfit-picker .portrait {
-  width: 72px;
-  height: 72px;
+  width: 64px;
+  height: 64px;
 }
-.outfit-picker small {
-  font-weight: 400;
+@container (max-width: 610px) {
+  .outfit-picker .portrait {
+    width: 54px;
+    height: 54px;
+  }
+  .outfit-picker button {
+    gap: 4px;
+  }
 }
 .hook-demo {
   align-items: center;

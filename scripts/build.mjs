@@ -67,7 +67,14 @@ await Promise.all([
   includeRelay &&
     cp("apps/relay/public", "dist/relay/public", { recursive: true }),
   copyFile("apps/desktop/index.html", "dist/index.html"),
-  copyFile("apps/desktop/style.css", "dist/style.css"),
+  // 将选角布景嵌入样式，兼容既有签名更新包的固定文件清单。
+  build({
+    ...common,
+    entryPoints: ["apps/desktop/style.css"],
+    outfile: "dist/style.css",
+    loader: { ".webp": "dataurl" },
+    external: ["./room.png"],
+  }),
 ]);
 Object.assign(globalThis, { Path2D });
 const texture = await costume();

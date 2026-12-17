@@ -1,4 +1,4 @@
-// 从离屏舞台验证任务提醒及点击范围、Hook 试穿、刷新节奏、动作连续性和信件。
+// 从离屏舞台验证任务提醒及点击范围、装扮配色、Hook 试穿、刷新节奏、动作连续性和信件。
 import { hitTarget, type Hits } from "../apps/desktop/gesture";
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
@@ -8,11 +8,17 @@ import { duration } from "../apps/desktop/runtime";
 import { paint } from "../apps/desktop/paint";
 import { builtin, wishes, responses } from "../packages/protocol";
 import { tricks, type Motion } from "../apps/desktop/model";
-import { outfits, currentOutfit } from "../apps/desktop/artwork";
+import {
+  outfits,
+  currentOutfit,
+  skirts,
+  type Skirt,
+} from "../apps/desktop/artwork";
 import { command } from "../apps/desktop/model";
 import { hookScenes } from "../apps/desktop/tasks";
 import {
   poseFrame,
+  drawCompanion,
   dress,
   frameCount,
   frameSize as cell,
@@ -414,6 +420,38 @@ test("装扮切换到独立原画，保留旧版设置，噜妹不受噜噜衣�
   assert.equal(currentOutfit("sea"), "orange");
   assert.equal(currentOutfit("sun"), "melon");
   assert.equal(currentOutfit(undefined), "berry");
+});
+test("噜妹三色裙装覆盖逐帧动作，保留透明轮廓、头顶和遮住裙子的道具", () => {
+  const canvas = createCanvas(256, 256);
+  const ctx = canvas.getContext("2d") as unknown as CanvasRenderingContext2D;
+  const frame = (i: number, skirt: Skirt) => {
+    ctx.clearRect(0, 0, 256, 256);
+    drawCompanion(ctx, "plum", "rest", 0, 0, 1, i, undefined, skirt);
+    return ctx.getImageData(0, 0, 256, 256).data;
+  };
+  for (let i = 0; i < frameCount; i++) {
+    const original = frame(i, "strawberry");
+    for (const skirt of ["snow", "holly"] as const) {
+      const next = frame(i, skirt);
+      let changed = 0;
+      for (let j = 0; j < next.length; j += 4) {
+        if (next[j + 3] !== original[j + 3]) assert.fail("轮廓变化 " + i);
+        if (next[j + 1] !== original[j + 1]) {
+          if (j < 120 * 256 * 4) assert.fail("头顶变化 " + i);
+          changed++;
+        }
+      }
+      if (i >= 126 && i < 138) assert.equal(changed, 0);
+      else assert.ok(changed > 20, skirt + " " + i);
+    }
+  }
+  const { view, frame: renderPet } = render();
+  const looks = skirts.map((skirt) => {
+    view.pet = { ...builtin("plum"), skirt };
+    view.reduced = true;
+    return createHash("sha256").update(renderPet(0)).digest("hex");
+  });
+  assert.equal(new Set(looks).size, 3);
 });
 test("装扮保存支持旧版未传性格的设置，拒绝任意服装名", () => {
   const base = {

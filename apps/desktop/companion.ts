@@ -1,19 +1,112 @@
-// 按时间或步幅选择脚底对齐的原画，在换格处短暂混合，保留狐狸和兔子的矢量绘制。
+// 按时间或步幅选择脚底对齐的原画，处理噜妹裙装配色与换格混合，保留狐狸和兔子的矢量绘制。
 import { animal, type Ink, type Pose } from "../../packages/animals";
 import type { Pet } from "../../packages/protocol";
-import { outfits, type Outfit } from "./artwork";
+import { outfits, type Outfit, type Skirt } from "./artwork";
 import type { Motion } from "./model";
 export const frameSize = 176,
   frameCount = 180,
   columns = 6;
 let sheet: CanvasImageSource;
 let layer: Ink;
-export function prepareTransition(canvas: HTMLCanvasElement) {
+let makeCanvas: () => HTMLCanvasElement;
+const tinted = new Map<string, HTMLCanvasElement>();
+export function prepareTransition(create: () => HTMLCanvasElement) {
+  makeCanvas = create;
+  const canvas = create();
   canvas.width = canvas.height = frameSize;
   layer = canvas.getContext("2d")!;
 }
 export function dress(texture: CanvasImageSource) {
   sheet = texture;
+  tinted.clear();
+}
+
+// 在 176 像素原画坐标中避开低头时的帽檐、手中道具和遮住裙子的被子、浴桶。
+function fabricArea(index: number, x: number, y: number) {
+  const row = Math.floor(index / columns),
+    pose = index % columns;
+  if (row === 21 || row === 22) return false;
+  if (row === 2) return y >= [132, 108, 94, 110, 110, 132][pose];
+  if (row === 7) return y >= [112, 118, 130, 142, 120, 110][pose];
+  if (row === 9 && pose >= 3)
+    return y >= 132 - (pose === 5 ? (x - 82) * 0.32 : 0);
+  if (row === 6 && y < 117) return false;
+  if (y < 107) return false;
+  switch (row) {
+    case 5:
+      return x < 65 || x > 134 || y > 156 - Math.abs(x - 99) * 0.45; // 绘本
+    case 13:
+      return Math.abs(x - 95) > 25 - Math.max(0, y - 129) * 0.5 || y > 151; // 面碗
+    case 14:
+      return Math.abs(x - 94) > (y < 122 ? 5 : y < 139 ? 16 : 13); // 奶茶
+    case 17:
+      return x < 65 || x > 116 || y < 131; // 小鼓
+    case 19: {
+      // 相机抬起、放下，最后一格手里只剩照片。
+      const cx = [90, 91, 92, 78, 90, 89][pose];
+      if (pose === 4 && Math.abs(x - cx) < 13 && y > 145) return false;
+      return (
+        Math.abs(x - cx) > (pose === 5 ? 15 : 23) ||
+        y > [164, 160, 131, 124, 159, 148][pose]
+      );
+    }
+    case 20:
+      return Math.abs(x - 92) > (y < 138 ? 24 : 20); // 爆米花
+    case 26:
+      return x < 106; // 画架
+    case 27:
+      return x < 119; // 钓鱼
+    default:
+      return true;
+  }
+}
+// 仅对内置噜妹的粉色布料换色。保留草莓印花、毛色和透明度。
+function skirtFrame(index: number, skirt: Skirt, x: number, y: number) {
+  const key = skirt + index;
+  const cached = tinted.get(key);
+  if (cached) return cached;
+  const canvas = makeCanvas();
+  canvas.width = canvas.height = frameSize;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+  ctx.drawImage(sheet, x, y, frameSize, frameSize, 0, 0, frameSize, frameSize);
+  const top = 94;
+  const pixels = ctx.getImageData(0, top, frameSize, frameSize - top);
+  const d = pixels.data;
+  for (let i = 0; i < d.length; i += 4) {
+    if (
+      !d[i + 3] ||
+      !fabricArea(
+        index,
+        (i / 4) % frameSize,
+        top + Math.floor(i / 4 / frameSize),
+      )
+    )
+      continue;
+    const r = d[i],
+      g = d[i + 1],
+      b = d[i + 2];
+    // 粉布比橙色毛发更偏蓝，比白色领口更偏红。
+    const a = Math.max(
+      0,
+      Math.min(
+        1,
+        (r - g - 12) / 22,
+        (b - g + 48) / 24,
+        (b - 76) / 48,
+        (g - 74) / 48,
+      ),
+    );
+    if (!a) continue;
+    const snow = skirt === "snow";
+    d[i] += a * (snow ? 12 : -15);
+    d[i + 1] += a * (snow ? 43 : -g * 0.62);
+    d[i + 2] += a * (snow ? 65 : -b * 0.54);
+  }
+  ctx.putImageData(pixels, 0, top);
+  // 缓存最近的帧，避免每次刷新都读回像素。
+  if (tinted.size >= 24) tinted.delete(tinted.keys().next().value!);
+  tinted.set(key, canvas);
+  return canvas;
 }
 
 // 每组 6 幅。数字是从 0 开始的列号，重复的数字让表情多停一拍。
@@ -197,6 +290,7 @@ export function drawCompanion(
   effort = 1,
   frame: number | Transition = 0,
   outfit: Outfit = "berry",
+  skirt: Skirt = "strawberry",
 ) {
   if (skin !== "citrus" && skin !== "plum") {
     animal(c, skin === "bun", pose, t, look, effort);
@@ -205,17 +299,11 @@ export function drawCompanion(
   const group = skin === "plum" ? outfits.length : outfits.indexOf(outfit);
   const cell = frameSize;
   function tile(ctx: Ink, index: number, x: number, width: number) {
-    ctx.drawImage(
-      sheet,
-      (group * columns + (index % columns)) * cell,
-      Math.floor(index / columns) * cell,
-      cell,
-      cell,
-      x,
-      0,
-      width,
-      width,
-    );
+    const sx = (group * columns + (index % columns)) * cell;
+    const sy = Math.floor(index / columns) * cell;
+    if (skin === "plum" && skirt !== "strawberry")
+      ctx.drawImage(skirtFrame(index, skirt, sx, sy), x, 0, width, width);
+    else ctx.drawImage(sheet, sx, sy, cell, cell, x, 0, width, width);
   }
   if (typeof frame === "number") return tile(c, frame, 8, 240);
   // 两张透明原画在独立小画布上按权重相加，避免身体变透或背景被提亮。

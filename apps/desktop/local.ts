@@ -1,4 +1,4 @@
-// 管理 SQLite 本机资料、桌宠设置、永久信箱、待投递队列、串门与同步游标。
+// 管理 SQLite 本机资料、各角色装扮、桌宠设置、永久信箱、待投递队列、串门与同步游标。
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import {
@@ -13,7 +13,13 @@ import {
 } from "../../packages/protocol";
 import type { z } from "zod";
 import type { Mail, Schedule, Snapshot } from "./model";
-import type { Art, Outfit } from "./artwork";
+import {
+  currentOutfit,
+  type Art,
+  type LocalPet,
+  type Outfit,
+  type Skirt,
+} from "./artwork";
 type Plan = Schedule & { start: number; nonce: string };
 export type Job = {
   path: string;
@@ -58,6 +64,50 @@ export class Local {
   }
   get pet() {
     return this.get<Pet>("pet", builtin("citrus"));
+  }
+  get localPet(): LocalPet {
+    const pet = { ...this.pet, ...this.get<Art>("artwork", {}) };
+    if (pet.skin === "citrus") pet.outfit = currentOutfit(pet.outfit);
+    return pet;
+  }
+  get closet() {
+    return this.get<NonNullable<Snapshot["closet"]>>("closet", {});
+  }
+  selectPet(skin: Pet["skin"]) {
+    if (skin === this.pet.skin) return;
+    const saved = this.get<LocalPet | null>("look:" + skin, null);
+    if (saved) this.savePet(saved);
+    else if (skin !== "custom") this.savePet(builtin(skin));
+    else throw Error("请先导入宠物");
+  }
+  savePet({ atlas, bindings, outfit, skirt, ...next }: LocalPet) {
+    const previous = this.pet;
+    this.tx(() => {
+      if (previous.skin !== next.skin) {
+        // 只向窗口发送候选角色的缩略信息，大图和横条留在本机。
+        const old = this.localPet;
+        this.set("look:" + old.skin, old);
+        const closet = this.closet;
+        if (old.skin === "citrus") closet.outfit = old.outfit;
+        if (old.skin === "plum") closet.skirt = old.skirt;
+        closet.names = { ...closet.names, [old.skin]: old.displayName };
+        this.set("closet", closet);
+        this.db.prepare("DELETE FROM kv WHERE k=?").run("look:" + next.skin);
+      }
+      if (JSON.stringify(next) !== JSON.stringify(previous))
+        this.setShared(null);
+      this.set("pet", next);
+      this.set("artwork", {
+        atlas,
+        bindings,
+        outfit: next.skin === "citrus" ? currentOutfit(outfit) : undefined,
+        skirt: next.skin === "plum" ? skirt : undefined,
+      });
+    });
+  }
+  setSkirt(skirt: Skirt) {
+    if (this.pet.skin !== "plum") throw Error("请先在装扮中选用噜妹");
+    this.set("artwork", { ...this.get<Art>("artwork", {}), skirt });
   }
   setOutfit(outfit: Outfit) {
     if (this.pet.skin !== "citrus") throw Error("请先在装扮中选用噜噜");

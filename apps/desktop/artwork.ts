@@ -19,6 +19,13 @@ export const slotNames = Object.keys(slots) as Slot[];
 export type Strip = { image: string; fps: number; frames: number };
 export const outfits = ["orange", "berry", "melon"] as const;
 export type Outfit = (typeof outfits)[number];
+export const skirts = ["strawberry", "snow", "holly"] as const;
+export type Skirt = (typeof skirts)[number];
+export const skirtNames = {
+  strawberry: "草莓粉裙",
+  snow: "雪绒白裙",
+  holly: "冬青红裙",
+};
 export const wardrobe = {
   orange: {
     title: "经典橙裤",
@@ -36,6 +43,7 @@ export function currentOutfit(id: unknown): Outfit {
 }
 export type Art = {
   outfit?: Outfit;
+  skirt?: Skirt;
   atlas?: { version: 1 | 2; image: string };
   bindings?: Partial<Record<Slot, Strip>>;
 };

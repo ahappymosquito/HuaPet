@@ -1,7 +1,15 @@
 // 桌面窗口共享的即时设置、天气关心、在线互动、更新状态、身份、永久信箱、Codex 联动和装扮命令，不含中转凭据。
 import { targets } from "./gesture";
 import { displayModes } from "./tasks";
-import { slotNames, outfits, type LocalPet, type Slot } from "./artwork";
+import {
+  slotNames,
+  outfits,
+  skirts,
+  type LocalPet,
+  type Slot,
+  type Outfit,
+  type Skirt,
+} from "./artwork";
 import type { BodyFrame } from "./physics";
 import { z } from "zod";
 import {
@@ -176,6 +184,9 @@ export const command = z.discriminatedUnion("op", [
   z.object({ op: z.literal("profile"), patch: profile.partial() }),
   z.object({ op: z.literal("message"), pair: uuid, text: newMessage }),
   z.object({ op: z.literal("outfit"), outfit: z.enum(outfits) }),
+  z.object({ op: z.literal("skirt"), skirt: z.enum(skirts) }),
+  z.object({ op: z.literal("selectPet"), skin }),
+  z.object({ op: z.literal("import") }),
   z.object({
     op: z.literal("ambient"),
     motion: z.enum(Object.keys(tricks) as (keyof typeof tricks)[]),
@@ -219,7 +230,6 @@ export const command = z.discriminatedUnion("op", [
     slot: z.enum(slotNames),
     frames: z.int().min(1).max(32),
     fps: z.number().positive().max(24),
-    draft: z.string().optional(),
   }),
   z.object({ op: z.literal("codexManualApprovals"), enabled: z.boolean() }),
   z.object({
@@ -244,7 +254,6 @@ export const command = z.discriminatedUnion("op", [
   z.object({
     op: z.literal("save"),
     outfit: z.enum(outfits).optional(),
-    draft: z.string().optional(),
     name: petName,
     anchor,
     skin,
@@ -266,7 +275,6 @@ export const command = z.discriminatedUnion("op", [
     op: z.enum([
       "invite",
       "introSeen",
-      "import",
       "unlink",
       "forget",
       "sync",
@@ -304,6 +312,11 @@ export type Snapshot = {
   lastSync?: number;
   codex?: import("./tasks").CodexState;
   pet: LocalPet;
+  closet?: {
+    outfit?: Outfit;
+    skirt?: Skirt;
+    names?: Partial<Record<LocalPet["skin"], string>>;
+  };
   prefs: z.infer<typeof prefs>;
   mail: Mail[];
   preview?: { id: string; label: string };
@@ -355,8 +368,6 @@ export type Bridge = {
   run: (cmd: Command) => Promise<{
     error?: string;
     code?: string;
-    imported?: LocalPet;
-    draft?: string;
     state?: Snapshot;
     update?: UpdateInfo;
   }>;

@@ -1,4 +1,4 @@
-// 验证双人消息与 Codex 提示的优先级、点击目标、个人设置和首次接入。
+// 验证双人消息与 Codex 提示的优先级、点击目标、个人设置、服装选择和首次接入。
 import { stageNotice } from "../apps/desktop/attention";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -8,7 +8,8 @@ import { builtin } from "../packages/protocol";
 import { outfits, wardrobe } from "../apps/desktop/artwork";
 import { Local } from "../apps/desktop/local";
 import { command, type Snapshot } from "../apps/desktop/model";
-import { HookDemo, CodexSettings, OutfitPicker } from "../apps/desktop/pairing";
+import { OutfitPicker } from "../apps/desktop/wardrobe";
+import { HookDemo, CodexSettings } from "../apps/desktop/pairing";
 import {
   Identity,
   Mailbox,

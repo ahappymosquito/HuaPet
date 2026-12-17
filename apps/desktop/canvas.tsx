@@ -1,8 +1,8 @@
-// 绘制角色、在线标记、关心气泡和任务提示，处理像素命中、单击、拖拽及独立预览。
+// 绘制角色、选角挥手、在线标记、关心气泡和任务提示，处理像素命中、单击、拖拽及独立预览。
 import type { Slot, LocalPet } from "./artwork";
 import React, { useEffect, useRef } from "react";
 import { Continuity } from "./continuity";
-import { drawCompanion } from "./companion";
+import { drawCompanion, poseTransition } from "./companion";
 import type { Snapshot, Scene } from "./model";
 import type { BodyFrame } from "./physics";
 import { paint } from "./paint";
@@ -12,7 +12,13 @@ import { timeline, duration } from "./runtime";
 import { idleDeck, hintFor } from "./behavior";
 import { PetGesture, hitTarget, type Hits } from "./gesture";
 import { stageNotice, together } from "./attention";
-export function Portrait({ p }: { p: LocalPet }) {
+export function Portrait({
+  p,
+  greet = false,
+}: {
+  p: LocalPet;
+  greet?: boolean;
+}) {
   const ref = useRef<HTMLCanvasElement>(null);
   const track = p.tracks?.idle;
   useEffect(() => {
@@ -20,8 +26,31 @@ export function Portrait({ p }: { p: LocalPet }) {
       ctx = canvas.getContext("2d")!;
     if (!track) {
       canvas.width = canvas.height = 256;
-      drawCompanion(ctx, p.skin, "rest", 0, 0, 1, 0, p.outfit);
-      return;
+      const animate =
+        greet &&
+        (p.skin === "citrus" || p.skin === "plum") &&
+        !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const start = performance.now();
+      let raf = 0;
+      function draw(now: number) {
+        const ms = now - start;
+        const frame = animate
+          ? poseTransition(
+              "wave",
+              ms,
+              1300,
+              0,
+              p.skin === "plum" ? "plum" : (p.outfit ?? "berry"),
+              0,
+              false,
+            )
+          : 0;
+        ctx.clearRect(0, 0, 256, 256);
+        drawCompanion(ctx, p.skin, "rest", 0, 0, 1, frame, p.outfit, p.skirt);
+        if (animate && ms < 1300) raf = requestAnimationFrame(draw);
+      }
+      draw(start);
+      return () => cancelAnimationFrame(raf);
     }
     const img = new Image();
     img.onload = () => {
@@ -33,7 +62,7 @@ export function Portrait({ p }: { p: LocalPet }) {
     return () => {
       img.onload = null;
     };
-  }, [track?.image, track?.frames, p.skin, p.outfit]);
+  }, [track?.image, track?.frames, p.skin, p.outfit, p.skirt, greet]);
   return <canvas className="portrait" ref={ref} aria-label={p.displayName} />;
 }
 export function Stage({

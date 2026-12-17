@@ -9,6 +9,22 @@
 - 西瓜噜穿绿腰边西瓜裤。先斜眼偷瞄，再转头露出坏笑，捂嘴笑过才站好。跳跃时多蹦一次。
 - 噜妹穿粉色草莓裙，戴有嫩芽的荷叶帽。先抬眼，歪头露出圆口惊讶表情，再捧脸笑开。
 
+## 选角与配色
+
+装扮页只在选中时播放一次挥手。打开「减少动态效果」后保留静态聚光灯和选中标记。换角色会分别记住本机的服装、名字、脚底锚点和动作横条。沿用原有分享规则，更换角色、改名或移动锚点会清除当前共享版本和自动来信计划，单独换服装不会。
+
+[婚礼玩偶](https://lululumi.store/zh-hans/products/lulu-lumi-wedding-doll-set-10cm)和[圣诞礼盒](https://lululumi.store/zh-hans/products/lulu-lumi-xmas-doll-full-set-10cm)提供了两种造型参考。花伴用原有的草莓裙做了雪绒白和冬青红两种配色，没有引入商品图片。三色共用噜妹的 180 帧动作和轮廓。[绘制器](../apps/desktop/companion.ts)按原画坐标和布料颜色限制换色区域，更新图集时需一起检查帽檐、手持道具和裙摆边缘。自定义横条按导入原色播放。
+
+### 舞台背景
+
+[空舞台](../apps/desktop/art/theatre.webp)用内置 ImageGen 生成，转为 WebP 后在构建时嵌入 CSS。聚光灯、脚下的光圈和姓名由界面叠加。生成提示词如下。
+
+```text
+Use case: stylized-concept
+Asset type: production 2:1 landscape game background plate, edge-to-edge, no UI.
+An empty miniature toy theatre stage for a cozy plush-animal character selection screen. Straight-on frontal view, slight look down at the floor. Symmetrical composition with lush berry-red velvet curtains pulled to the extreme left and right edges, tied with small golden cords, just a shallow scalloped velvet valance along the very top. A small handful of charming padded gold stars and a tiny crescent moon dangling by threads near the upper corners. Behind is a soft dark muted midnight indigo blue cloth backdrop with a sparse scattering of little golden pinprick stars, very soft atmospheric bokeh. Floor starts at 64 percent height and extends to bottom edge, a single broad smooth continuous empty caramel wooden stage floor with subtle plank lines, softly lit, soft reflections, darker towards bottom. The middle 76 percent wide is quiet and open, intentionally empty for two large toy characters to be added later. Beautiful premium 3D miniature diorama, tactile fabric, magical warm rim light, rich shadows, soft diffuse ambient light. Restrained detailing, crisp, cinematic. NO spotlight beams, NO light pools (these will be added dynamically), NO pedestals or steps, no stand, no props on the floor, no characters, no audience, no letters, no logo, no text, no borders. Wide image 2048x1024.
+```
+
 ## 画下一套动作
 
 先画全身起势、动作顶点和收势，再补中间的姿势。以躲猫猫为例，双手抬起、遮眼、睁一只眼偷看、再次遮眼、摊手、笑出声。转圈需要正面、斜侧、侧面和背面的完整轮廓。保持同一镜头、脚底线、光源和衣料。读绘本时让视线落在文字上，翻页时先抬手再抬头。单帧留透明边距，特别检查帽芽、鱼线、画架和鼓槌。

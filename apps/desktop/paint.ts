@@ -306,6 +306,7 @@ export function drawActor(
             body.asleep,
           ),
       p.outfit,
+      p.skirt,
     );
     c.restore();
   }

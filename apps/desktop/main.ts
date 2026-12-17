@@ -1,4 +1,4 @@
-// 管理透明舞台、托盘、手势、本机换装、Codex 唤起与接入确认、双端互动权限。
+// 管理置顶舞台、即时设置、配对信箱、Codex 唤起与接入确认、托盘和手势。
 import {
   app,
   BrowserWindow,
@@ -28,10 +28,11 @@ import {
 } from "../../packages/protocol";
 import { importFile } from "../../packages/petpack";
 import { command, tricks, groups, type Scene, type Bridge } from "./model";
-import { Desktop } from "./desktop";
+import { Desktop, tapAction } from "./desktop";
 import {
   avoidFullScreen,
   ensureVisible,
+  keepOnTop,
   notificationsBusy,
 } from "./visibility";
 import { currentOutfit } from "./artwork";
@@ -90,7 +91,7 @@ function visibility(force = false) {
       ? "正在勿扰"
       : journey(currentTrip()).away
         ? "桌宠正在好友家，请先从托盘召回"
-        : avoidFullScreen()
+        : db.prefs.hideFullscreen && avoidFullScreen()
           ? "全屏或演示结束后桌宠会自动出现"
           : "";
   const hide = !!reason;
@@ -102,7 +103,10 @@ function visibility(force = false) {
       stage.webContents.send("play", { motion: "idle" });
     }
   }
-  if (!hide) ensureVisible(stage, force);
+  if (!hide) {
+    ensureVisible(stage, force);
+    keepOnTop(stage, desk.menu);
+  }
   return reason;
 }
 function recoverPet() {
@@ -159,7 +163,7 @@ function options(): MenuItemConstructorOptions[] {
   const target = client.pair;
   const items: MenuItemConstructorOptions[] = [
     {
-      label: db.mail().some((m) => !m.seen) ? "打开未读来信" : "打开花伴",
+      label: db.mail().some((m) => !m.seen) ? "打开未读来信" : "打开 HuaPet",
       click: show,
     },
     { label: desk.asleep ? "叫醒它" : "睡到我叫醒", click: nap },
@@ -216,7 +220,7 @@ function options(): MenuItemConstructorOptions[] {
       },
     },
     { type: "separator" },
-    { label: "退出花伴", click: () => app.quit() },
+    { label: "退出 HuaPet", click: () => app.quit() },
   ];
   if (target && (client.actionsOnly || client.shared)) {
     items.splice(1, 0, {
@@ -231,14 +235,18 @@ function options(): MenuItemConstructorOptions[] {
       })),
     });
   }
-  if (codex.state.enabled)
+  if (codex.state.enabled || target)
     items.splice(
       1,
       0,
-      {
-        label: "Codex 任务 · " + codex.state.tasks.length,
-        submenu: taskOptions(),
-      },
+      ...(codex.state.enabled
+        ? [
+            {
+              label: "Codex 任务 · " + codex.state.tasks.length,
+              submenu: taskOptions(),
+            },
+          ]
+        : []),
       {
         label: "摸摸头",
         enabled: !desk.asleep,
@@ -286,9 +294,14 @@ function contextMenu(template = options()) {
   });
 }
 function show() {
+  openPanel(false);
+}
+function openPanel(mailbox: boolean) {
+  if (panel.isMinimized()) panel.restore();
   panel.show();
   panel.focus();
-  if (db.mail().some((m) => !m.seen)) panel.webContents.send("inbox");
+  const unread = db.mail().find((m) => !m.seen);
+  if (mailbox || unread) panel.webContents.send("inbox", unread?.id);
 }
 let lastPair: string | undefined;
 let demoAt = 0,
@@ -300,6 +313,8 @@ function currentTrip() {
 function snapshot() {
   return {
     ...client.state(),
+    desktopSize: desk.body.size,
+    intro: db.get("hookIntro", false),
     pet: localPet(),
     codex: codex.state,
     outing: currentTrip(),
@@ -334,17 +349,25 @@ function notify() {
   lastPair = state.pair;
   refreshTray();
   panel.webContents.send("state", state);
-  stage.webContents.send("state", {
-    ...state,
-    mail: state.mail.filter((m) => !m.seen).slice(0, 1),
-  });
+  stage.webContents.send("state", stageState(state));
   tray.setToolTip(
     visit
-      ? "花伴 · " + event.hint
+      ? "HuaPet · " + event.hint
       : state.mail.some((m) => !m.seen)
-        ? "花伴 · 有新爪印"
-        : "花伴 · " + state.pet.displayName,
+        ? "HuaPet · 有新爪印"
+        : "HuaPet · " + state.pet.displayName,
   );
+}
+function stageState(state: ReturnType<typeof snapshot>) {
+  return {
+    ...state,
+    profile: undefined,
+    peerProfile: undefined,
+    mail: state.mail
+      .filter((m) => !m.seen)
+      .slice(0, 1)
+      .map((m) => ({ ...m, text: undefined })),
+  };
 }
 function play(scene: Scene) {
   if (quitting) return;
@@ -355,7 +378,7 @@ function play(scene: Scene) {
 function createWindow(petStage: boolean) {
   const win = new BrowserWindow({
     show: false,
-    title: "花伴 · 睡衣小窝",
+    title: "HuaPet",
     autoHideMenuBar: true,
     icon: join(__dirname, "icon.png"),
     ...(petStage
@@ -495,6 +518,37 @@ async function execute(
     if (isStage) desk.reserve(c.motion, performance.now());
     return {};
   }
+  if (c.op === "preferences") {
+    const next = { ...db.prefs, ...c.patch };
+    db.set("prefs", next);
+    if (c.patch.mailHours !== undefined) db.prune();
+    desk.refresh();
+    if (
+      c.patch.size !== undefined &&
+      Object.keys(c.patch).every((k) => k === "size" || k === "autoSize")
+    ) {
+      panel.webContents.send("size", desk.body.size, next.autoSize);
+      return {};
+    }
+    visibility();
+    notify();
+    return {};
+  }
+  if (c.op === "introSeen") {
+    db.set("hookIntro", false);
+    notify();
+    return {};
+  }
+  if (c.op === "profile") {
+    db.set("profile", { ...db.profile, ...c.patch });
+    notify();
+    if (client.pair) void client.sync();
+    return {};
+  }
+  if (c.op === "message") {
+    client.message(c.pair, c.text);
+    return {};
+  }
   if (c.op === "codexDisplay") {
     codex.setDisplay(c.display);
     return {};
@@ -519,7 +573,8 @@ async function execute(
     notify();
     return {};
   }
-  if (c.op === "state") return { state: snapshot() };
+  if (c.op === "state")
+    return { state: isStage ? stageState(snapshot()) : snapshot() };
   if (c.op === "recover") return { error: recoverPet() || undefined };
   if (
     c.op === "press" ||
@@ -540,11 +595,18 @@ async function execute(
         !desk.hidden &&
         !locked;
       desk.drop(c.cancel, now);
-      if (tap && c.click === "badge") show();
-      if (tap && c.click === "actor") {
-        if (desk.asleep) nap();
-        else if (!codex.state.enabled) play({ motion: "pat" });
-        else openTask();
+      if (!tap) notify();
+      if (tap && c.click) {
+        const action = tapAction(
+          c.click,
+          desk.asleep,
+          !!client.pair,
+          codex.state.enabled,
+        );
+        if (action === "mail") openPanel(true);
+        else if (action === "wake") nap();
+        else if (action === "codex") openTask();
+        else play({ motion: "pat" });
       }
     } else contextMenu();
     return {};
@@ -619,7 +681,6 @@ async function execute(
         bindings,
         outfit: c.skin === "citrus" ? (c.outfit ?? outfit) : undefined,
       });
-      db.set("prefs", c.prefs);
     });
     imported = undefined;
     desk.refresh();
@@ -683,7 +744,7 @@ async function execute(
     if (!m) return { error: "这封信已过期" };
     if (c.op === "open") {
       db.put({ ...m, seen: true });
-      void client.present(m, true);
+      if (!m.text) void client.present(m, true);
     } else if (m.incoming && m.seen && !m.answer) {
       if (m.mock) {
         db.put({ ...m, answer: c.kind });
@@ -707,6 +768,7 @@ function makeClient() {
 }
 async function start() {
   db = new Local(join(app.getPath("userData"), "home.sqlite"));
+  if (!db.get("introduced", false)) db.set("hookIntro", true);
   client = makeClient();
   const staged = db.get("upgradePending", "");
   if (staged) {
@@ -720,6 +782,10 @@ async function start() {
   }
   panel = createWindow(false);
   stage = createWindow(true);
+  stage.setAlwaysOnTop(true, "screen-saver");
+  stage.on("show", () => {
+    if (!quitting && !hidden) stage.moveTop();
+  });
   stage.setIgnoreMouseEvents(true, { forward: true });
   desk = new Desktop(
     db,
@@ -837,8 +903,12 @@ async function start() {
     db.set("introduced", true);
   }
   notify();
-  screen.on("display-removed", () => desk.refresh());
-  screen.on("display-metrics-changed", () => desk.refresh());
+  const resize = () => {
+    desk.refresh();
+    notify();
+  };
+  screen.on("display-removed", resize);
+  screen.on("display-metrics-changed", resize);
   powerMonitor.on("lock-screen", () => {
     locked = true;
     visibility();
@@ -884,7 +954,10 @@ async function start() {
     const now = performance.now();
     if (!quitting && now - lastPulse > 45) desk.tick(now, hosting);
   }, 50);
-  setInterval(() => void client.sync(), 60000);
+  setInterval(() => {
+    if (db.prune()) notify();
+    void client.sync();
+  }, 60000);
   client.connect();
   void client.sync();
 }

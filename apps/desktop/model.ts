@@ -1,4 +1,4 @@
-// 桌面窗口共享的状态、Codex 接入与提示偏好、装扮与互动命令，不含中转凭据。
+// 桌面窗口共享的即时设置、身份、限时消息、Codex 联动和装扮命令，不含中转凭据。
 import { displayModes } from "./tasks";
 import { slotNames, outfits, type LocalPet, type Slot } from "./artwork";
 import type { BodyFrame } from "./physics";
@@ -12,6 +12,9 @@ import {
   type OutingState,
   interval,
   petName,
+  profile,
+  shortText,
+  retention,
   uuid,
   wish,
   reaction,
@@ -167,7 +170,10 @@ export const prefs = z.object({
   roam: z.boolean(),
   inertia: z.boolean(),
   bubbles: z.boolean(),
-  size: z.int().min(80).max(180),
+  size: z.int().min(80).max(240),
+  autoSize: z.boolean(),
+  hideFullscreen: z.boolean(),
+  mailHours: retention,
   dnd: z.boolean(),
   door: z.boolean(),
   reduced: z.boolean(),
@@ -181,6 +187,9 @@ const schedule = z.object({
 });
 export type Schedule = z.infer<typeof schedule>;
 export const command = z.discriminatedUnion("op", [
+  z.object({ op: z.literal("preferences"), patch: prefs.partial().strict() }),
+  z.object({ op: z.literal("profile"), patch: profile.partial() }),
+  z.object({ op: z.literal("message"), pair: uuid, text: shortText }),
   z.object({ op: z.literal("outfit"), outfit: z.enum(outfits) }),
   z.object({
     op: z.literal("ambient"),
@@ -238,7 +247,6 @@ export const command = z.discriminatedUnion("op", [
     name: petName,
     anchor,
     skin,
-    prefs,
   }),
   z.object({
     op: z.literal("do"),
@@ -256,6 +264,7 @@ export const command = z.discriminatedUnion("op", [
   z.object({
     op: z.enum([
       "invite",
+      "introSeen",
       "import",
       "unlink",
       "forget",
@@ -279,6 +288,11 @@ export type Mail = Letter & {
   pending?: boolean;
 };
 export type Snapshot = {
+  profile?: z.infer<typeof profile>;
+  peerProfile?: z.infer<typeof profile>;
+  messages?: boolean;
+  intro?: boolean;
+  desktopSize?: number;
   outing?: OutingState;
   demo?: boolean;
   push?: boolean;
@@ -318,6 +332,7 @@ export type UpdateInfo = {
   pending?: string;
 };
 export type Bridge = {
+  size: (fn: (size: number, auto: boolean) => void) => void;
   pulse: () => void;
   run: (cmd: Command) => Promise<{
     error?: string;
@@ -330,7 +345,7 @@ export type Bridge = {
   listen: (fn: (state: Snapshot) => void) => void;
   tasks: (fn: (state: import("./tasks").CodexState) => void) => void;
   play: (fn: (scene: Scene) => void) => void;
-  inbox: (fn: () => void) => void;
+  inbox: (fn: (id?: string) => void) => void;
   body: (fn: (body: BodyFrame) => void) => () => void;
   hit: (inside: boolean) => void;
 };

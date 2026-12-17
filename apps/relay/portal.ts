@@ -1,4 +1,4 @@
-// 提供同源管理后台，隔离站点注册策略、每对情侣的两台设备和过去七天的互动。
+// 管理情侣设备和网站注册策略，后台互动统计及历史排除私人短消息。
 import { randomUUID, scrypt, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -265,7 +265,7 @@ export function registerPortal(
       ),
     });
     const records = s.one(
-      "SELECT COUNT(*) total,COUNT(r.answer) answered FROM visits v LEFT JOIN receipts r ON r.visit=v.id WHERE v.pair=? AND v.created>?",
+      "SELECT COUNT(*) total,COUNT(r.answer) answered FROM visits v LEFT JOIN receipts r ON r.visit=v.id WHERE v.pair=? AND v.created>? AND NOT EXISTS (SELECT 1 FROM notes WHERE visit=v.id)",
       me.pair,
       Date.now() - lifetime,
     )!;
@@ -285,7 +285,7 @@ export function registerPortal(
       .parse(req.query);
     const rows = s.db
       .prepare(
-        `SELECT v.rowid id,CASE WHEN v.sender=? THEN 'A' ELSE 'B' END sender,v.kind,v.created,r.answer,r.created answeredAt,(auto.visit IS NOT NULL) automatic FROM visits v LEFT JOIN receipts r ON r.visit=v.id LEFT JOIN automatic auto ON auto.visit=v.id WHERE v.pair=? AND v.created>? AND v.rowid<? ORDER BY v.rowid DESC LIMIT 31`,
+        `SELECT v.rowid id,CASE WHEN v.sender=? THEN 'A' ELSE 'B' END sender,v.kind,v.created,r.answer,r.created answeredAt,(auto.visit IS NOT NULL) automatic FROM visits v LEFT JOIN receipts r ON r.visit=v.id LEFT JOIN automatic auto ON auto.visit=v.id WHERE v.pair=? AND v.created>? AND v.rowid<? AND NOT EXISTS (SELECT 1 FROM notes WHERE visit=v.id) ORDER BY v.rowid DESC LIMIT 31`,
       )
       .all(
         me.a,

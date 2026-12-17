@@ -1,4 +1,4 @@
-// 花伴小窝与舞台入口，管理装扮、Codex 联动演示、好友配对与互动。
+// HuaPet 小窝与舞台入口，连接侧栏资料、即时设置、配对向导和双人信箱。
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -20,6 +20,13 @@ import { routines } from "./exchange";
 import { Stage, Portrait } from "./canvas";
 import { wardrobe } from "./artwork";
 import { CodexSettings, HookDemo, OutfitPicker } from "./pairing";
+import {
+  Identity,
+  Personalization,
+  Mailbox,
+  peerName,
+  peerStatus,
+} from "./personal";
 import { journey, modes } from "./journey";
 import {
   slots,
@@ -49,7 +56,7 @@ import {
 } from "./model";
 const isStage = location.hash === "#stage";
 const names = { ...wishes, ...responses };
-const tabs = ["小窝", "装扮", "互动", "信箱", "配对", "偏好"];
+const tabs = ["小窝", "装扮", "互动", "信箱", "配对", "设置"];
 const icons = [Home, Paintbrush, Send, Mail, Users, Settings2];
 const entries = <T extends Record<string, string>>(o: T) =>
   Object.entries(o) as [keyof T & string, string][];
@@ -111,7 +118,7 @@ function UpdateSettings({ run }: { run: Run }) {
             disabled={!url.trim()}
             onClick={() => void act("save", { https: url.trim() })}
           >
-            保存地址
+            使用此地址
           </button>
         </div>
       </details>
@@ -124,17 +131,8 @@ function UpdateSettings({ run }: { run: Run }) {
     </section>
   );
 }
-function Editor({
-  s,
-  run,
-  settings,
-}: {
-  s: Snapshot;
-  run: Run;
-  settings: boolean;
-}) {
-  const [p, set] = useState(s.pet),
-    [prefs, update] = useState(s.prefs);
+function Editor({ s, run }: { s: Snapshot; run: Run }) {
+  const [p, set] = useState(s.pet);
   const [custom, keep] = useState<LocalPet | undefined>(
     s.pet.skin === "custom" ? s.pet : undefined,
   );
@@ -181,247 +179,189 @@ function Editor({
   };
   return (
     <>
-      {settings ? (
-        <>
-          <h2>桌面偏好</h2>
-          <label className="row">
-            宠物大小 · {prefs.size} px
-            <input
-              type="range"
-              min="80"
-              max="180"
-              value={prefs.size}
-              onChange={(e) => update({ ...prefs, size: +e.target.value })}
+      <h2>换个模样</h2>
+      <p>选择噜噜或噜妹，分别在自己的电脑上保存。也可以导入图片和宠物包。</p>
+      <div className="line choices">
+        {[
+          builtin("citrus"),
+          builtin("plum"),
+          builtin("fox"),
+          builtin("bun"),
+          ...(custom ? [custom] : []),
+        ].map((item) => (
+          <button
+            key={item.skin}
+            aria-pressed={item.skin === p.skin}
+            onClick={() => {
+              if (item.skin === p.skin) return;
+              set(item.skin === s.pet.skin ? s.pet : item);
+              remember(undefined);
+              keep(s.pet.skin === "custom" ? s.pet : undefined);
+            }}
+          >
+            <Portrait p={item.skin === p.skin ? p : item} />
+            {item.displayName}
+          </button>
+        ))}
+        <button
+          onClick={async () => {
+            const { imported, draft } = await run({ op: "import" });
+            if (imported) {
+              remember(draft);
+              keep(imported);
+              set(imported);
+            }
+          }}
+        >
+          <Upload />
+          导入
+        </button>
+      </div>
+      {p.skin === "citrus" && (
+        <section className="art-tools">
+          <h3>噜噜的内裤 · 点击试穿</h3>
+          <OutfitPicker
+            value={p.outfit ?? "berry"}
+            choose={(id) => set({ ...p, outfit: id })}
+          />
+          <small>
+            {wardrobe[p.outfit ?? "berry"].detail}
+            。切换款式会保留当前预览动作，已绑定的横条优先。
+          </small>
+        </section>
+      )}
+      <div className="art-tools">
+        <div className="line">
+          <button onClick={() => applyArt("atlas")}>
+            <Upload />
+            导入 Codex 图集
+          </button>
+          <small>
+            {p.atlas
+              ? p.atlas.version === 1
+                ? "v1 · 57 帧"
+                : "v2 · 73 帧 · 支持注视"
+              : "透明 PNG / WebP · 1536 × 1872 或 2288"}
+          </small>
+        </div>
+        <div className="line">
+          <div className="art-preview">
+            <Stage
+              key={slot + (draft ?? "") + p.skin + (p.outfit ?? "")}
+              state={{ ...s, pet: p }}
+              preview={slot}
             />
-          </label>
-          <label className="row">
-            心意从哪边来
-            <select
-              value={prefs.side}
-              onChange={(e) =>
-                update({ ...prefs, side: e.target.value as "left" | "right" })
-              }
-            >
-              <option value="left">左边</option>
-              <option value="right">右边</option>
-            </select>
-          </label>
-          {(
-            [
-              ["roam", "桌面散步", "在当前屏幕走走停停，靠近鼠标时停下。"],
-              [
-                "inertia",
-                "抛掷和回弹",
-                "轻放会停在手边，快速甩出会沿惯性弹跳。",
-              ],
-              ["bubbles", "心情气泡", "在动作、睡醒和来访时偶尔说一句。"],
-              ["door", "自动播放来信", "关闭后只留信，不改变对方看到的门牌。"],
-              ["dnd", "勿扰", "隐藏桌宠，信箱照常收信。"],
-              ["reduced", "减少动态效果", "保留静态角色和来信，暂停动作。"],
-            ] as const
-          ).map(([k, v, d]) => (
-            <label key={k} className="row">
-              <span>
-                {v}
-                <small>{d}</small>
-              </span>
-              <input
-                type="checkbox"
-                checked={prefs[k]}
-                onChange={(e) => update({ ...prefs, [k]: e.target.checked })}
-              />
-            </label>
-          ))}
-        </>
-      ) : (
-        <>
-          <h2>换个模样</h2>
-          <p>
-            选择噜噜或噜妹，分别在自己的电脑上保存。也可以导入图片和宠物包。
-          </p>
-          <div className="line choices">
-            {[
-              builtin("citrus"),
-              builtin("plum"),
-              builtin("fox"),
-              builtin("bun"),
-              ...(custom ? [custom] : []),
-            ].map((item) => (
-              <button
-                key={item.skin}
-                aria-pressed={item.skin === p.skin}
-                onClick={() => {
-                  if (item.skin === p.skin) return;
-                  set(item.skin === s.pet.skin ? s.pet : item);
-                  remember(undefined);
-                  keep(s.pet.skin === "custom" ? s.pet : undefined);
-                }}
-              >
-                <Portrait p={item.skin === p.skin ? p : item} />
-                {item.displayName}
-              </button>
-            ))}
-            <button
-              onClick={async () => {
-                const { imported, draft } = await run({ op: "import" });
-                if (imported) {
-                  remember(draft);
-                  keep(imported);
-                  set(imported);
-                }
-              }}
-            >
-              <Upload />
-              导入
-            </button>
           </div>
-          {p.skin === "citrus" && (
-            <section className="art-tools">
-              <h3>噜噜的内裤 · 点击试穿</h3>
-              <OutfitPicker
-                value={p.outfit ?? "berry"}
-                choose={(id) => set({ ...p, outfit: id })}
-              />
-              <small>
-                {wardrobe[p.outfit ?? "berry"].detail}
-                。切换款式会保留当前预览动作，已绑定的横条优先。
-              </small>
-            </section>
-          )}
-          <div className="art-tools">
+          <div>
             <div className="line">
-              <button onClick={() => applyArt("atlas")}>
-                <Upload />
-                导入 Codex 图集
-              </button>
-              <small>
-                {p.atlas
-                  ? p.atlas.version === 1
-                    ? "v1 · 57 帧"
-                    : "v2 · 73 帧 · 支持注视"
-                  : "透明 PNG / WebP · 1536 × 1872 或 2288"}
-              </small>
-            </div>
-            <div className="line">
-              <div className="art-preview">
-                <Stage
-                  key={slot + (draft ?? "") + p.skin + (p.outfit ?? "")}
-                  state={{ ...s, pet: p }}
-                  preview={slot}
-                />
-              </div>
-              <div>
-                <div className="line">
-                  <label>
-                    预览动作
-                    <select
-                      value={slot}
-                      onChange={(e) => pickSlot(e.target.value as Slot)}
-                    >
-                      {slotNames.map((k) => (
-                        <option value={k} key={k}>
-                          {slots[k]}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    帧数
-                    <input
-                      type="number"
-                      min="1"
-                      max="32"
-                      value={frames}
-                      onChange={(e) => setFrames(+e.target.value)}
-                    />
-                  </label>
-                  <label>
-                    帧率
-                    <input
-                      type="number"
-                      min="0.1"
-                      max="24"
-                      step="0.1"
-                      value={fps}
-                      onChange={(e) => setFps(+e.target.value)}
-                    />
-                  </label>
-                </div>
-                <small>
-                  {p.bindings?.[slot]
-                    ? "独立横条 · " + p.bindings[slot].frames + " 帧"
-                    : p.atlas && slotNames.indexOf(slot) < 9
-                      ? "使用图集"
-                      : p.skin === "custom"
-                        ? "回退到 " +
-                          (p.tracks?.[fallback(slot)] ? fallback(slot) : "idle")
-                        : "内置角色"}
-                </small>
-                <div className="line">
-                  <button
-                    disabled={
-                      !(
-                        Number.isInteger(frames) &&
-                        frames >= 1 &&
-                        frames <= 32 &&
-                        fps > 0 &&
-                        fps <= 24
-                      )
-                    }
-                    onClick={() => applyArt("strip")}
-                  >
-                    替换为横条
-                  </button>
-                  {p.bindings?.[slot] && (
-                    <button onClick={() => applyArt("reset")}>恢复默认</button>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-          <div className="line editor">
-            <div
-              className="anchor"
-              onPointerDown={(e) => {
-                e.currentTarget.setPointerCapture(e.pointerId);
-                choose(e);
-              }}
-              onPointerMove={(e) => {
-                if (e.buttons) choose(e);
-              }}
-            >
-              <div className="frame">
-                <Portrait p={p} />
-                <svg aria-hidden="true">
-                  <circle
-                    cx={p.anchor.x * 100 + "%"}
-                    cy={p.anchor.y * 100 + "%"}
-                    r="5"
-                    fill="currentColor"
-                    stroke="white"
-                    strokeWidth="2"
-                  />
-                </svg>
-              </div>
-            </div>
-            <div>
               <label>
-                宠物名字
+                预览动作
+                <select
+                  value={slot}
+                  onChange={(e) => pickSlot(e.target.value as Slot)}
+                >
+                  {slotNames.map((k) => (
+                    <option value={k} key={k}>
+                      {slots[k]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                帧数
                 <input
-                  value={p.displayName}
-                  maxLength={18}
-                  onChange={(e) => set({ ...p, displayName: e.target.value })}
+                  type="number"
+                  min="1"
+                  max="32"
+                  value={frames}
+                  onChange={(e) => setFrames(+e.target.value)}
                 />
               </label>
-              <p>在预览上点选或拖动脚底位置。</p>
-              <small>
-                横向 {Math.round(p.anchor.x * 100)}% · 纵向{" "}
-                {Math.round(p.anchor.y * 100)}%
-              </small>
+              <label>
+                帧率
+                <input
+                  type="number"
+                  min="0.1"
+                  max="24"
+                  step="0.1"
+                  value={fps}
+                  onChange={(e) => setFps(+e.target.value)}
+                />
+              </label>
+            </div>
+            <small>
+              {p.bindings?.[slot]
+                ? "独立横条 · " + p.bindings[slot].frames + " 帧"
+                : p.atlas && slotNames.indexOf(slot) < 9
+                  ? "使用图集"
+                  : p.skin === "custom"
+                    ? "回退到 " +
+                      (p.tracks?.[fallback(slot)] ? fallback(slot) : "idle")
+                    : "内置角色"}
+            </small>
+            <div className="line">
+              <button
+                disabled={
+                  !(
+                    Number.isInteger(frames) &&
+                    frames >= 1 &&
+                    frames <= 32 &&
+                    fps > 0 &&
+                    fps <= 24
+                  )
+                }
+                onClick={() => applyArt("strip")}
+              >
+                替换为横条
+              </button>
+              {p.bindings?.[slot] && (
+                <button onClick={() => applyArt("reset")}>恢复默认</button>
+              )}
             </div>
           </div>
-        </>
-      )}
+        </div>
+      </div>
+      <div className="line editor">
+        <div
+          className="anchor"
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            choose(e);
+          }}
+          onPointerMove={(e) => {
+            if (e.buttons) choose(e);
+          }}
+        >
+          <div className="frame">
+            <Portrait p={p} />
+            <svg aria-hidden="true">
+              <circle
+                cx={p.anchor.x * 100 + "%"}
+                cy={p.anchor.y * 100 + "%"}
+                r="5"
+                fill="currentColor"
+                stroke="white"
+                strokeWidth="2"
+              />
+            </svg>
+          </div>
+        </div>
+        <div>
+          <label>
+            宠物名字
+            <input
+              value={p.displayName}
+              maxLength={18}
+              onChange={(e) => set({ ...p, displayName: e.target.value })}
+            />
+          </label>
+          <p>在预览上点选或拖动脚底位置。</p>
+          <small>
+            横向 {Math.round(p.anchor.x * 100)}% · 纵向{" "}
+            {Math.round(p.anchor.y * 100)}%
+          </small>
+        </div>
+      </div>
       <button
         className="primary"
         disabled={!p.displayName.trim()}
@@ -434,7 +374,6 @@ function Editor({
               name: p.displayName,
               skin: p.skin,
               anchor: p.anchor,
-              prefs,
             },
             "已保存到本机",
           ).then((r) => {
@@ -444,8 +383,6 @@ function Editor({
       >
         保存到本机
       </button>
-      {settings && s.codex && <CodexSettings state={s.codex} run={run} />}
-      {settings && <UpdateSettings run={run} />}
     </>
   );
 }
@@ -456,7 +393,7 @@ function DoorSign({ pair, door, run }: { pair: string; door: Door; run: Run }) {
     <>
       <h2>我的门牌</h2>
       <p>
-        对方只会看到你选择的收信频率。手动来信照常接收，桌面是否播放由本机偏好决定。
+        对方只会看到你选择的收信频率。手动来信照常接收，桌面是否播放由本机设置决定。
       </p>
       <div className="row">
         <label className="line">
@@ -626,7 +563,7 @@ function OutingControls({ s, run }: { s: Snapshot; run: Run }) {
             ))}
           </div>
           <small>
-            在「配对 → 好友配对」设置接待方式。桌宠离家时可右键托盘召回。
+            在「配对 → 双人配对」设置接待方式。桌宠离家时可右键托盘召回。
           </small>
         </>
       )}
@@ -640,7 +577,11 @@ function Pair({ s, run }: { s: Snapshot; run: Run }) {
   return (
     <>
       <h2>
-        {s.peer ? "已经住到隔壁" : s.account ? "邀请另一半" : "连接私人中转"}
+        {s.peer
+          ? peerName(s) + (peerStatus(s) ? " · " + peerStatus(s) : "")
+          : s.account
+            ? "邀请另一半"
+            : "连接私人中转"}
       </h2>
       {!s.account ? (
         <>
@@ -684,7 +625,10 @@ function Pair({ s, run }: { s: Snapshot; run: Run }) {
           </p>
           {s.peer ? (
             <>
-              <p>对方编号　{s.peer}</p>
+              <details>
+                <summary>对方设备编号</summary>
+                <small>{s.peer}</small>
+              </details>
               {s.outing && s.pair && (
                 <>
                   <h3>好友串门 · 我的接待方式</h3>
@@ -800,17 +744,30 @@ function App() {
     motion: Interaction;
     exchange: "in" | "out";
   }>({ motion: "heart", exchange: "out" });
+  const [focus, compose] = useState(0);
   const [opened, open] = useState(""),
     [kind, pick] = useState<keyof typeof wishes>("heart");
   useEffect(() => {
     window.pet.listen(set);
+    window.pet.size((size, autoSize) =>
+      set(
+        (prev) =>
+          prev && {
+            ...prev,
+            desktopSize: size,
+            prefs: { ...prev.prefs, size, autoSize },
+          },
+      ),
+    );
     window.pet.tasks((codex) =>
       set((previous) => previous && { ...previous, codex }),
     );
     window.pet.play(play);
-    window.pet.inbox(() => {
+    window.pet.inbox((id) => {
       go(3);
-      open("");
+      open(id ?? "");
+      compose((v) => v + 1);
+      if (id) void window.pet.run({ op: "open", id });
     });
     void window.pet.run({ op: "state" }).then((r) => {
       if (r.state) set(r.state);
@@ -826,7 +783,18 @@ function App() {
   if (!s) return <>{note}</>;
   if (isStage) return <Stage stage state={s} scene={scene} />;
   const run: Run = async (c, message) => {
-    if (busy) return {};
+    if (
+      c.op === "preferences" ||
+      c.op === "profile" ||
+      c.op === "introSeen" ||
+      c.op === "open" ||
+      c.op === "message"
+    ) {
+      const result = await window.pet.run(c);
+      if (result.error || message) tell(result.error || message || "");
+      return result;
+    }
+    if (busy) return { error: "请稍候" };
     lock(true);
     try {
       const result = await window.pet.run(c);
@@ -854,10 +822,7 @@ function App() {
   return (
     <div className="shell">
       <aside>
-        <header>
-          <img src="./icon.png" width="36" alt="" />
-          花伴
-        </header>
+        <Identity s={s} run={run} />
         <nav>
           {tabs.map((v, i) => {
             const Icon = icons[i];
@@ -876,16 +841,9 @@ function App() {
         </nav>
         <footer>
           <button onClick={() => page(4, true)}>
-            <span className={s.online ? "dot online" : "dot"} />
-            {!s.account
-              ? "仅本机"
-              : !s.online
-                ? "离线"
-                : s.peer
-                  ? "已配对"
-                  : "待配对"}
+            <span className={s.pair ? "dot online" : "dot"} />
+            <span title={peerName(s)}>{peerName(s)}</span>
           </button>
-          <small>HuaPet</small>
         </footer>
       </aside>
       <main>
@@ -907,20 +865,22 @@ function App() {
               同步
             </button>
           )}
-          <button
-            onClick={() =>
-              run(
-                {
-                  op: "simulate",
-                  kind: tab === 2 && demo.motion in wishes ? kind : "heart",
-                },
-                "收到一封模拟来信",
-              )
-            }
-          >
-            <PawPrint />
-            模拟来信
-          </button>
+          {(tab === 2 || (tab === 3 && !s.pair)) && (
+            <button
+              onClick={() =>
+                run(
+                  {
+                    op: "simulate",
+                    kind: tab === 2 && demo.motion in wishes ? kind : "heart",
+                  },
+                  "收到一封模拟来信",
+                )
+              }
+            >
+              <PawPrint />
+              模拟来信
+            </button>
+          )}
         </div>
         {s.error && <p role="status">{s.error}</p>}
         <fieldset disabled={busy}>
@@ -936,17 +896,37 @@ function App() {
                         ? "今天安安静静地陪着你。"
                         : s.outing?.current
                           ? journey(s.outing).hint
-                          : s.codex?.enabled
-                            ? "单击桌宠打开 Codex，拖动只移动。"
-                            : "点按互动，甩动抛出，右键更多。"}
+                          : s.pair
+                            ? peerStatus(s)
+                              ? peerName(s) + " · " + peerStatus(s)
+                              : "单击桌宠，给对方留句话。"
+                            : s.codex?.enabled
+                              ? "单击桌宠打开 Codex，拖动只移动。"
+                              : "点按互动，甩动抛出，右键更多。"}
                   </p>
-                  <button className="primary" onClick={() => page(2)}>
+                  <button
+                    className="primary"
+                    onClick={() => page(s.pair ? 3 : 2)}
+                  >
                     <Send />
-                    去互动
+                    {s.pair ? "留句话" : "去互动"}
                     <ArrowRight />
                   </button>
                 </div>
-                <Stage state={s} scene={scene} />
+                {s.pair ? (
+                  <button
+                    className="meadow-pet"
+                    aria-label="打开配对信箱"
+                    onClick={() => {
+                      page(3);
+                      compose((v) => v + 1);
+                    }}
+                  >
+                    <Stage state={s} scene={scene} />
+                  </button>
+                ) : (
+                  <Stage state={s} scene={scene} />
+                )}
               </section>
               <div className="row title">
                 <h2>陪它玩一会儿</h2>
@@ -984,17 +964,16 @@ function App() {
                 ))}
               </div>
               {s.prefs.reduced && (
-                <p>在偏好里关闭「减少动态效果」即可播放动作。</p>
+                <p>在设置里关闭「减少动态效果」即可播放动作。</p>
               )}
             </>
           )}
-          {(tab === 1 || tab === 5) && (
-            <Editor
-              key={tab + "-" + JSON.stringify(s.prefs)}
-              s={s}
-              run={run}
-              settings={tab === 5}
-            />
+          {tab === 1 && <Editor s={s} run={run} />}
+          {tab === 5 && (
+            <>
+              <Personalization s={s} run={run} />
+              <UpdateSettings run={run} />
+            </>
           )}
           {tab === 2 && (
             <>
@@ -1151,8 +1130,14 @@ function App() {
           )}
           {tab === 3 && (
             <>
-              <h2>爪印信箱</h2>
-              <p>来信保留 7 天。点开信件才能回礼。</p>
+              <Mailbox
+                key={s.pair ?? "local"}
+                s={s}
+                run={run}
+                focus={focus}
+                opened={opened}
+                toPair={() => page(4, true)}
+              />
               {visibleMail &&
                 scene?.exchange &&
                 scene.letterId === visibleMail.id && (
@@ -1170,7 +1155,7 @@ function App() {
                     <Stage state={s} scene={scene} />
                   </section>
                 )}
-              {!s.mail.length && (
+              {!s.mail.length && !s.pair && (
                 <div className="empty">
                   <Mail size={42} />
                   <h3>还没有来信</h3>
@@ -1179,58 +1164,90 @@ function App() {
                   </button>
                 </div>
               )}
-              {s.mail.map((m) => (
-                <article key={m.id}>
-                  <button
-                    className="letter"
-                    onClick={() => {
-                      play(undefined);
-                      open(m.id);
-                      void run({ op: "open", id: m.id });
-                    }}
-                  >
-                    <Heart className={!m.seen ? "new" : ""} />
-                    <strong>
-                      {m.mock
-                        ? "模拟来信"
-                        : m.incoming
-                          ? m.automatic
-                            ? "自动来信"
-                            : "收到来信"
-                          : m.answer
-                            ? "收到回礼"
-                            : m.automatic
-                              ? "自动寄出"
-                              : "已寄出"}
-                    </strong>
-                    <span>
-                      {m.seen || !m.incoming ? wishes[m.kind] : "有一枚新爪印"}
-                    </span>
-                    <small>{new Date(m.created).toLocaleString("zh-CN")}</small>
-                    <ChevronRight />
-                  </button>
-                  {opened === m.id && (
-                    <div className="line answers">
-                      {m.answer
-                        ? "回礼 · " + responses[m.answer]
-                        : m.pending
-                          ? "回礼待投递"
+              {s.mail.map((m) =>
+                m.text ? (
+                  <article key={m.id} className="note-letter">
+                    <button
+                      className="letter"
+                      onClick={() => {
+                        open(m.id);
+                        compose((v) => v + 1);
+                        if (!m.seen) void run({ op: "open", id: m.id });
+                      }}
+                    >
+                      <Mail className={!m.seen ? "new" : ""} />
+                      <span>
+                        <strong>{m.incoming ? peerName(s) : "我"}</strong>
+                        <span>
+                          {m.seen || !m.incoming || opened === m.id
+                            ? m.text
+                            : "有一句新留言，点开查看"}
+                        </span>
+                      </span>
+                      <small>
+                        {new Date(m.created).toLocaleString("zh-CN")}
+                      </small>
+                      {m.incoming && <span className="reply-label">回复</span>}
+                    </button>
+                  </article>
+                ) : (
+                  <article key={m.id}>
+                    <button
+                      className="letter"
+                      onClick={() => {
+                        play(undefined);
+                        open(m.id);
+                        if (!m.mock && s.messages) compose((v) => v + 1);
+                        void run({ op: "open", id: m.id });
+                      }}
+                    >
+                      <Heart className={!m.seen ? "new" : ""} />
+                      <strong>
+                        {m.mock
+                          ? "模拟来信"
                           : m.incoming
-                            ? entries(responses).map(([kind, v]) => (
-                                <button
-                                  key={kind}
-                                  onClick={() =>
-                                    run({ op: "respond", id: m.id, kind })
-                                  }
-                                >
-                                  {v}
-                                </button>
-                              ))
-                            : "已送至中转，等待对方回礼"}
-                    </div>
-                  )}
-                </article>
-              ))}
+                            ? m.automatic
+                              ? "自动来信"
+                              : "收到来信"
+                            : m.answer
+                              ? "收到回礼"
+                              : m.automatic
+                                ? "自动寄出"
+                                : "已寄出"}
+                      </strong>
+                      <span>
+                        {m.seen || !m.incoming
+                          ? wishes[m.kind]
+                          : "有一枚新爪印"}
+                      </span>
+                      <small>
+                        {new Date(m.created).toLocaleString("zh-CN")}
+                      </small>
+                      <ChevronRight />
+                    </button>
+                    {opened === m.id && (
+                      <div className="line answers">
+                        {m.answer
+                          ? "回礼 · " + responses[m.answer]
+                          : m.pending
+                            ? "回礼待投递"
+                            : m.incoming
+                              ? entries(responses).map(([kind, v]) => (
+                                  <button
+                                    key={kind}
+                                    onClick={() =>
+                                      run({ op: "respond", id: m.id, kind })
+                                    }
+                                  >
+                                    {v}
+                                  </button>
+                                ))
+                              : "已送至中转，等待对方回礼"}
+                      </div>
+                    )}
+                  </article>
+                ),
+              )}
             </>
           )}
           {tab === 4 && (
@@ -1252,7 +1269,7 @@ function App() {
                     onClick={() => showFriends(true)}
                   >
                     <Users />
-                    好友配对
+                    双人配对
                   </button>
                 </div>
               )}

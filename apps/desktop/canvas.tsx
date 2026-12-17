@@ -1,4 +1,4 @@
-// 桌面舞台与预览共用绘制循环，处理桌宠任务提示、像素命中、单击和拖拽。
+// 使用实时桌面尺寸绘制角色与提示，处理像素命中、单击和拖拽及独立预览。
 import type { Slot, LocalPet } from "./artwork";
 import React, { useEffect, useRef } from "react";
 import { Continuity } from "./continuity";
@@ -188,7 +188,7 @@ export function Stage({
       if (canvas.width !== pixels) canvas.width = canvas.height = pixels;
       ctx.setTransform(pixels / width, 0, 0, pixels / width, 0, 0);
       ctx.clearRect(0, 0, width, width);
-      const size = stage ? prefs.size : width * 0.53;
+      const size = stage ? (body.size ?? prefs.size) : width * 0.53;
       const x = pointer.current.x;
       const focus =
         x < 0 ? 0 : Math.min(1, Math.max(-1, ((x - body.foot.x) / size) * 2.5));

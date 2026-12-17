@@ -1,4 +1,4 @@
-// 用回环中转和独立 SQLite 验证双端串门、门牌、自动互动、升级及跨重启去重。
+// 用回环中转和独立 SQLite 验证配对资料、限时短消息、串门、门牌和跨重启去重。
 import { journey, demoOuting } from "../apps/desktop/journey";
 import { setTimeout as delay } from "node:timers/promises";
 import assert from "node:assert/strict";
@@ -86,6 +86,108 @@ async function setup(t: TestContext, share = true) {
   return { a, b, admin, dir, busy, pair, profile, schedule, clips };
 }
 
+test("双端昵称和状态、保密边界、限时文字、快捷表情与解绑", async (t) => {
+  const { a, b, admin, pair } = await setup(t, false);
+  assert.ok(a.state().messages);
+  a.db.set("profile", { name: "小豆", status: "meeting" });
+  await a.sync();
+  await b.sync();
+  assert.deepEqual(b.state().peerProfile, { name: "小豆", status: "meeting" });
+  await assert.rejects(
+    a.request("profile", {
+      pair,
+      name: "甲",
+      status: "available",
+      prompt: "private",
+    }),
+  );
+  await assert.rejects(
+    a.request("profile", {
+      pair: randomUUID(),
+      name: "甲",
+      status: "available",
+    }),
+  );
+  assert.throws(() => a.message(randomUUID(), "错误配对"));
+  assert.throws(() => a.message(pair, "   "));
+  assert.throws(() => a.message(pair, "x".repeat(121)));
+  a.db.set("prefs", { mailHours: 1 });
+  a.message(pair, "  午饭吃什么？  ");
+  const queued = a.db.jobs()[0];
+  await a.sync();
+  await a.request(queued.path, queued.body);
+  await assert.rejects(
+    a.request(queued.path, {
+      ...queued.body,
+      note: { text: "另一条", hours: 1 },
+    }),
+  );
+  await b.sync();
+  assert.equal(a.db.jobs().length, 0);
+  assert.equal(b.db.mail().length, 1);
+  const m = b.db.mail()[0];
+  assert.equal(m.text, "午饭吃什么？");
+  assert.equal(m.seen, false);
+  assert.equal(m.expires, m.created + hour);
+  b.db.put({ ...m, seen: true });
+  b.message(pair, "🤗");
+  await b.sync();
+  await a.sync();
+  assert.ok(a.db.mail().some((x) => x.incoming && x.text === "🤗"));
+  b.db.set("cursor", 0);
+  await b.sync();
+  assert.ok(b.db.mail().find((x) => x.id === m.id)?.seen);
+  admin.run("UPDATE notes SET expires=0 WHERE visit=?", m.id);
+  assert.ok(
+    !(await b.request("sync?after=0")).letters.some(
+      (x: { id: string }) => x.id === m.id,
+    ),
+  );
+  admin.collect();
+  assert.equal(
+    admin.one("SELECT text FROM notes WHERE visit=?", m.id),
+    undefined,
+  );
+  assert.ok(b.db.prune(m.created + hour + 1));
+  assert.ok(!b.db.mail().some((x) => x.id === m.id));
+  await a.request("pairs/" + pair, undefined, "DELETE");
+  await b.sync();
+  assert.equal(b.state().peerProfile, undefined);
+  assert.equal(b.db.mail().length, 0);
+  assert.equal(admin.one("SELECT COUNT(*) AS n FROM notes")?.n, 0);
+  assert.equal(admin.one("SELECT COUNT(*) AS n FROM profiles")?.n, 0);
+});
+test("中转兼容和短消息补投，缩短期限清理后重拉不会恢复旧信", async (t) => {
+  const { a, b, admin, pair } = await setup(t, false);
+  a.db.set("messages", false);
+  assert.throws(() => a.message(pair, "测试"), /升级中转/);
+  await a.sync();
+  const request = a.request.bind(a);
+  let lost = true;
+  a.request = async (...args) => {
+    const result = await request(...args);
+    if (lost && args[0] === "visits") {
+      lost = false;
+      throw Error("lost response");
+    }
+    return result;
+  };
+  a.message(pair, "喝口水");
+  await a.running;
+  assert.equal(a.db.jobs().length, 1);
+  await a.sync();
+  assert.equal(a.db.jobs().length, 0);
+  assert.equal(admin.one("SELECT count(*) n FROM notes")?.n, 1);
+  admin.run("UPDATE visits SET created=?", Date.now() - 2 * hour);
+  await b.sync();
+  assert.equal(b.db.mail().length, 1);
+  b.db.set("prefs", { mailHours: 1 });
+  b.db.prune();
+  b.db.set("prefs", { mailHours: 168 });
+  b.db.set("cursor", 0);
+  await b.sync();
+  assert.equal(b.db.mail().length, 0);
+});
 test("串门 · 邀请须接待，回礼按编号结算，重启、反向召回和解绑", async (t) => {
   const { a, b, pair, admin, profile } = await setup(t, false);
   const id = randomUUID();

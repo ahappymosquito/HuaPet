@@ -1,4 +1,4 @@
-// 区分 Windows 通知忙碌和真正的全屏应用，恢复被系统收起的桌宠窗口。
+// 检测 Windows 忙碌与全屏状态，恢复被系统收起的桌宠并保持无焦点置顶。
 import type { BrowserWindow } from "electron";
 import koffi from "koffi";
 
@@ -99,4 +99,13 @@ export function ensureVisible(
 ) {
   if (stage.isMinimized()) stage.restore();
   if (force || !stage.isVisible()) stage.showInactive();
+}
+
+export function keepOnTop(
+  stage: Pick<BrowserWindow, "isAlwaysOnTop" | "setAlwaysOnTop" | "moveTop">,
+  menu: boolean,
+) {
+  if (menu) return;
+  if (!stage.isAlwaysOnTop()) stage.setAlwaysOnTop(true, "screen-saver");
+  stage.moveTop();
 }

@@ -1,4 +1,4 @@
-// 客户端与中转共用的宠物、信件、短时串门和同步数据契约。
+// 客户端与中转共享的配对资料、短消息、心意、串门和同步数据契约。
 import { z } from "zod";
 export const wishes = {
   heart: "送爱心",
@@ -94,15 +94,47 @@ export const door = z.object({
 });
 export type Door = z.infer<typeof door>;
 export const hour = 3600000;
+export const retention = z.literal([1, 24, 72, 168]);
+export const workStates = {
+  unset: "未设置",
+  available: "有空聊聊",
+  focus: "专注工作",
+  codex: "等 Codex 跑完",
+  meeting: "开会中",
+  break: "休息一下",
+  away: "暂时离开",
+  done: "下班啦",
+} as const;
+export const profile = z
+  .object({
+    name: z.union([petName, z.literal("")]),
+    status: z.enum(
+      Object.keys(workStates) as [
+        keyof typeof workStates,
+        ...(keyof typeof workStates)[],
+      ],
+    ),
+  })
+  .strict();
+export type Profile = z.infer<typeof profile>;
+export const shortText = z
+  .string()
+  .trim()
+  .min(1)
+  .max(120)
+  .regex(/^[^\p{Cc}\p{Cs}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]+$/u);
+export const note = z.object({ text: shortText, hours: retention }).strict();
 export const send = z
   .object({
     pair: uuid,
     nonce: uuid,
     version: uuid.optional(),
     kind: wish,
+    note: note.optional(),
     automatic: z.literal(true).optional(),
   })
-  .strict();
+  .strict()
+  .refine((b) => !b.note || (b.kind === "bell" && !b.automatic && !b.version));
 export const reply = z
   .object({ pair: uuid, nonce: uuid, kind: reaction })
   .strict();
@@ -115,6 +147,8 @@ export const version = z.object({
     .max(15 * 1024 * 1024),
 });
 export const letter = z.object({
+  text: shortText.optional(),
+  expires: z.int().optional(),
   id: uuid,
   pair: uuid,
   nonce: uuid,
@@ -158,6 +192,8 @@ export const outingState = z.object({
 export type OutingState = z.infer<typeof outingState>;
 export const outingDuration = 30000;
 export const page = z.object({
+  messages: z.literal(true).optional(),
+  peerProfile: profile.optional(),
   outing: outingState.optional(),
   pair: uuid.nullable(),
   peer: uuid.nullable(),

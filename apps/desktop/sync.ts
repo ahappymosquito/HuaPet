@@ -1,9 +1,12 @@
-// 主进程中转客户端。WSS 触发补拉，信件先对账再重发，短时串门仅实时生效。
+// 主进程中转客户端。同步配对资料、限时消息与心意，先对账再重发，串门仅实时生效。
 import WebSocket from "ws";
 import { randomUUID, createHash } from "node:crypto";
 import { z } from "zod";
 import {
   page,
+  hour,
+  shortText,
+  type Profile,
   outingDuration,
   type OutingState,
   type OutingRequest,
@@ -132,6 +135,10 @@ export class Sync {
     const plan = this.db.plan;
     return {
       pet: this.db.pet,
+      profile: this.db.profile,
+      peerProfile:
+        this.db.get<Profile | null>("peerProfile", null) ?? undefined,
+      messages: this.db.get("messages", false),
       prefs: this.db.prefs,
       mail: this.db
         .mail()
@@ -309,6 +316,25 @@ export class Sync {
     }
     await this.pull();
   }
+  message(pair: string, text: string) {
+    if (!this.pair || this.pair !== pair)
+      throw Error("配对已变化，请重新打开信箱");
+    if (!this.db.get("messages", false)) throw Error("请先升级中转并同步");
+    const hours = this.db.prefs.mailHours;
+    this.db.enqueue({
+      path: "visits",
+      body: {
+        pair,
+        nonce: randomUUID(),
+        kind: "bell",
+        note: { text: shortText.parse(text), hours },
+      },
+      expires: Date.now() + hours * hour,
+    });
+    this.db.set("failed", "");
+    this.notify();
+    void this.sync();
+  }
   queue(kind: string, pair: string, letter?: string) {
     const v = this.actionsOnly ? undefined : this.shared;
     if (
@@ -466,8 +492,26 @@ export class Sync {
   private async cycle() {
     try {
       await this.pull();
+      const pair = this.pair;
+      const profile = this.db.profile;
+      const published = this.db.get("publishedProfile", "");
+      if (
+        pair &&
+        this.db.get("messages", false) &&
+        (published || profile.name || profile.status !== "unset") &&
+        published !== JSON.stringify(profile)
+      ) {
+        await this.request("profile", { pair, ...profile });
+        this.db.set("publishedProfile", JSON.stringify(profile));
+      }
       const jobs = this.db.jobs();
       for (const job of jobs) {
+        if (job.expires && job.expires <= Date.now()) {
+          this.db.done(job.body.nonce);
+          this.db.set("failed", "待发短消息已过期");
+          continue;
+        }
+        if (job.body.note && !this.db.get("messages", false)) continue;
         try {
           await this.request(job.path, job.body);
         } catch (e) {

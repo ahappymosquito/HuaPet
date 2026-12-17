@@ -1,4 +1,4 @@
-// 离屏验证 Windows 避让、桌宠找回、窗口位移、碰撞和输入抢占。
+// 离屏验证 Windows 置顶和避让、即时缩放、配对点击、窗口位移和碰撞。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -8,10 +8,11 @@ import {
   type Area,
   type BodyFrame,
 } from "../apps/desktop/physics";
-import { Desktop } from "../apps/desktop/desktop";
+import { Desktop, tapAction } from "../apps/desktop/desktop";
 import {
   coversDisplay,
   ensureVisible,
+  keepOnTop,
   hidesStage,
 } from "../apps/desktop/visibility";
 import { Local } from "../apps/desktop/local";
@@ -38,6 +39,42 @@ function fixture() {
   desk.publish();
   return { db, frames, mouse, desk, hit: () => on };
 }
+test("置顶不会抢焦点或盖住菜单，已配对点开信箱，未配对保留 Codex", () => {
+  const calls: string[] = [];
+  const stage = {
+    isAlwaysOnTop: () => calls.length > 0,
+    setAlwaysOnTop: (flag: boolean, level?: string) =>
+      calls.push(String(level)),
+    moveTop: () => calls.push("top"),
+  };
+  keepOnTop(stage, false);
+  keepOnTop(stage, true);
+  keepOnTop(stage, false);
+  assert.deepEqual(calls, ["screen-saver", "top", "top"]);
+  assert.equal(tapAction("actor", false, true, true), "mail");
+  assert.equal(tapAction("actor", false, false, true), "codex");
+  assert.equal(tapAction("actor", true, true, true), "wake");
+  assert.equal(tapAction("actor", false, false, false), "pat");
+  assert.equal(tapAction("badge", true, false, true), "mail");
+});
+test("大小随屏幕变化，手动调整同时更新窗口和角色绘制尺寸", () => {
+  const { desk, db, frames } = fixture();
+  assert.equal(db.prefs.hideFullscreen, false);
+  assert.equal(desk.body.size, 144);
+  desk.body.point = { x: -600, y: 420 };
+  desk.refresh();
+  assert.equal(desk.body.size, 161);
+  db.set("prefs", { ...db.prefs, autoSize: false, size: 232 });
+  desk.refresh();
+  assert.equal(frames.at(-1)?.body.size, 232);
+  assert.equal(frames.at(-1)?.window.width, Math.round(232 * 2.18));
+  desk.refresh(true);
+  assert.equal(desk.body.size, 232);
+  db.set("prefs", { size: 105 });
+  desk.refresh();
+  assert.equal(desk.body.size, 105);
+  db.db.close();
+});
 test("Windows 报告忙碌或商店应用时，普通窗口下仍显示桌宠", () => {
   for (const state of [2, 7]) {
     assert.equal(

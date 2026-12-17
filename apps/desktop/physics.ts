@@ -1,8 +1,9 @@
-// 以屏幕逻辑坐标描述脚底中心。窗口留白、像素倍率和显示器原点不参与物理积分。
+// 用屏幕逻辑坐标计算桌宠尺寸、运动与窗口边界，按当前显示器工作区自适应。
 export type Point = { x: number; y: number };
 export type Area = Point & { width: number; height: number };
 export type Phase = "still" | "walk" | "held" | "air" | "settle";
 export type BodyFrame = {
+  size?: number;
   phase: Phase;
   facing: number;
   tilt: number;
@@ -15,6 +16,15 @@ export type BodyFrame = {
   asleep: boolean;
 };
 const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(b, n));
+export function desktopSize(
+  area: Area,
+  prefs: { autoSize: boolean; size: number },
+) {
+  // 工作区已经过系统 DPI 换算。手动尺寸跨屏保持不变。
+  return prefs.autoSize
+    ? clamp(Math.round(Math.min(area.width, area.height) * 0.155), 144, 208)
+    : prefs.size;
+}
 export function limits(area: Area, size: number) {
   const r = Math.min(area.width / 2, 0.53 * size);
   return {

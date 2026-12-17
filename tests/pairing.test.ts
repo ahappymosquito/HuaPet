@@ -1,4 +1,4 @@
-// 用 React 静态渲染和内存数据库验证试穿、任务提示、接入范围和自检入口。
+// 用静态渲染和内存数据库验证身份、即时设置、信箱、首次演示和 Codex 接入向导。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
@@ -8,8 +8,14 @@ import { outfits, wardrobe } from "../apps/desktop/artwork";
 import { Local } from "../apps/desktop/local";
 import { command, type Snapshot } from "../apps/desktop/model";
 import { HookDemo, CodexSettings, OutfitPicker } from "../apps/desktop/pairing";
+import {
+  Identity,
+  Mailbox,
+  Personalization,
+  peerName,
+} from "../apps/desktop/personal";
 
-test("三款缩略图都能单独选中，配对页默认显示已保存的内裤", (t) => {
+test("三款缩略图都能单独选中，首次演示只展示经典噜噜", (t) => {
   const db = new Local(":memory:");
   t.after(() => db.db.close());
   const s: Snapshot = {
@@ -33,11 +39,13 @@ test("三款缩略图都能单独选中，配对页默认显示已保存的内�
     );
     assert.equal(html.match(/<canvas/g)?.length, 3);
   }
-  const demo = renderToStaticMarkup(createElement(HookDemo, { s, run }));
-  assert.ok(demo.includes('aria-label="西瓜裤" aria-pressed="true"'));
-  assert.equal(demo.match(/<canvas/g)?.length, 4);
+  const demo = renderToStaticMarkup(
+    createElement(HookDemo, { s: { ...s, intro: true }, run }),
+  );
+  assert.ok(demo.includes("经典噜噜演示"));
+  assert.equal(demo.match(/<canvas/g)?.length, 1);
   for (const label of [
-    "演示 Hook",
+    "跳过演示",
     "处理中",
     "请确认审批",
     "等你回复",
@@ -47,10 +55,46 @@ test("三款缩略图都能单独选中，配对页默认显示已保存的内�
   const other = renderToStaticMarkup(
     createElement(HookDemo, { s: { ...s, pet: builtin("plum") }, run }),
   );
-  assert.ok(other.includes("仅试穿"));
-  assert.ok(!other.includes('class="apply-outfit"'));
+  assert.equal(other, "");
+  assert.equal(peerName(s), "待配对");
+  const settings = renderToStaticMarkup(
+    createElement(Personalization, { s, run }),
+  );
+  assert.ok(settings.includes("个性化配置") && settings.includes("跟随屏幕"));
+  assert.doesNotMatch(settings, /保存|Hook/);
+  const paired = {
+    ...s,
+    pair: "pair",
+    messages: true,
+    peerProfile: { name: "小云", status: "focus" as const },
+    profile: { name: "小明", status: "meeting" as const },
+  };
+  assert.equal(peerName(paired), "小云");
+  const identity = renderToStaticMarkup(
+    createElement(Identity, { s: paired, run }),
+  );
+  assert.ok(identity.includes("小明") && identity.includes("开会中"));
+  const mail = renderToStaticMarkup(
+    createElement(Mailbox, { s: paired, run, focus: 0, toPair() {} }),
+  );
+  for (const name of [
+    "专注工作",
+    "快捷回复表情",
+    "给对方留一句话",
+    "1 小时",
+    "1 天",
+    "3 天",
+    "7 天",
+  ])
+    assert.ok(mail.includes(name));
+  assert.ok(
+    !command.safeParse({ op: "preferences", patch: { mailHours: 20 } }).success,
+  );
+  assert.ok(
+    !command.safeParse({ op: "profile", patch: { prompt: "hidden" } }).success,
+  );
 });
-test("配对页只更新本机内裤，保留昵称、横条、偏好和配对，其他角色不能误改", (t) => {
+test("本机试穿保留昵称、横条、设置和配对，其他角色不能误改", (t) => {
   const db = new Local(":memory:");
   t.after(() => db.db.close());
   const art = { bindings: { wave: { image: "custom", frames: 3, fps: 8 } } };

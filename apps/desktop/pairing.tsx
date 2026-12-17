@@ -1,8 +1,14 @@
-// 配对页的本机试穿、Hook 演示、一键接入与桌宠提示设置。演示仅驱动页内画布。
+// 配对页的首次经典噜噜演示、Codex 连接状态与审核帮助，装扮页复用试穿控件。
 import React, { useEffect, useState } from "react";
-import { Check, Play, Square } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  CircleHelp,
+  CircleCheck,
+  Plug,
+} from "lucide-react";
 import { builtin } from "../../packages/protocol";
-import { outfits, wardrobe, currentOutfit, type Outfit } from "./artwork";
+import { outfits, wardrobe, type Outfit } from "./artwork";
 import { Portrait, Stage } from "./canvas";
 import type { Bridge, Command, Snapshot } from "./model";
 import {
@@ -45,90 +51,41 @@ export function OutfitPicker({
 }
 
 export function HookDemo({ s, run }: { s: Snapshot; run: Run }) {
-  const isLulu = s.pet.skin === "citrus";
-  const saved = currentOutfit(s.pet.outfit);
-  const [outfit, choose] = useState(saved);
-  const [step, select] = useState(-1);
-  const [playing, play] = useState(false);
+  const [step, select] = useState(s.intro ? 0 : hookScenes.length);
   const example = hookScenes[step];
   useEffect(() => {
-    if (!playing) return;
-    const timer = setTimeout(() => {
-      if (step + 1 < hookScenes.length) select(step + 1);
-      else {
-        play(false);
-        select(-1);
-      }
-    }, 3000);
+    if (s.intro) void run({ op: "introSeen" });
+  }, []);
+  useEffect(() => {
+    if (!example) return;
+    const timer = setTimeout(() => select(step + 1), 3000);
     return () => clearTimeout(timer);
-  }, [playing, step]);
-
+  }, [step]);
+  if (!example) return null;
   return (
-    <section className="hook-demo" aria-label="噜噜试穿和 Codex Hook 演示">
+    <section className="hook-demo" aria-label="经典噜噜演示">
       <div className="hook-stage">
         <Stage
-          state={{ ...s, pet: { ...builtin("citrus"), outfit } }}
-          preview={example?.scene.slot ?? "idle"}
+          state={{ ...s, pet: { ...builtin("citrus"), outfit: "orange" } }}
+          preview={example.scene.slot}
         />
-        <span aria-live="polite">
-          {example ? statusNames[example.status] : "等待任务"}
-        </span>
       </div>
-      <div className="hook-wardrobe">
-        <div className="line">
-          <h2>给噜噜换条内裤</h2>
-          {isLulu && (
-            <button
-              className="apply-outfit"
-              disabled={saved === outfit}
-              onClick={() =>
-                run({ op: "outfit", outfit }, "已更新桌面噜噜的装扮")
-              }
-            >
-              {saved === outfit ? "当前装扮" : "应用到桌面"}
-            </button>
-          )}
-        </div>
-        <OutfitPicker value={outfit} choose={choose} />
+      <div>
         <small>
-          {isLulu
-            ? s.pet.bindings || s.pet.atlas
-              ? "这里展示内置原画，桌面优先使用自定义动作。"
-              : wardrobe[outfit].detail + "。"
-            : "仅试穿。要应用到桌面，请先在「装扮」选用并保存噜噜。"}
+          初次见面 · {step + 1} / {hookScenes.length}
         </small>
-      </div>
-      <div className="hook-playback">
-        <div className="line" role="group" aria-label="模拟 Codex 任务">
-          <button
-            className="primary"
-            onClick={() => {
-              select(playing ? -1 : 0);
-              play(!playing);
-            }}
-          >
-            {playing ? <Square /> : <Play />}
-            {playing ? "停止演示" : "演示 Hook"}
-          </button>
+        <h2 aria-live="polite">{statusNames[example.status]}</h2>
+        <p>{example.detail}</p>
+        <div className="demo-progress">
           {hookScenes.map(({ status }, i) => (
-            <button
+            <span
               key={status}
-              aria-pressed={step === i}
-              onClick={() => {
-                play(false);
-                select(step === i && !playing ? -1 : i);
-              }}
-            >
-              {statusNames[status]}
-            </button>
+              title={statusNames[status]}
+              data-active={i <= step}
+            />
           ))}
         </div>
-        <small>
-          {example
-            ? "模拟 " + example.event + " · " + example.detail
-            : "12 秒本机模拟，可单独点选状态。无需安装，也不会发送任务。"}
-          {s.prefs.reduced && " 已开启减少动态效果，仅展示静态姿势和状态。"}
-        </small>
+        <button onClick={() => select(hookScenes.length)}>跳过演示</button>
       </div>
     </section>
   );
@@ -137,24 +94,118 @@ export function HookDemo({ s, run }: { s: Snapshot; run: Run }) {
 export function CodexSettings({ state, run }: { state: CodexState; run: Run }) {
   const act = (task: Extract<Command, { op: "codex" }>["task"], key?: number) =>
     run({ op: "codex", task, key });
+  const installed = !!state.installed;
+  const ready = installed && state.listening && state.enabled;
+  const verified = ready && !!state.last;
+  const action = installed ? "重新接入并自检" : "一键接入 Codex";
+  const helper =
+    state.runtime === "exe"
+      ? "HuaPetHook.exe"
+      : installed
+        ? "huapet-codex-v1.cjs"
+        : "huapet-codex-v1.cjs 或 HuaPetHook.exe";
   return (
-    <section className="updating hook-settings">
-      <div className="line">
-        <h2>Codex Hook</h2>
-        <button className="primary" onClick={() => act("connect")}>
-          {state.installed ? "重新接入并自检" : "一键接入 Codex"}
-        </button>
+    <section className="hook-settings">
+      <div className="row hook-overview">
+        <div>
+          <h2>
+            {verified ? <CircleCheck /> : <Plug />}
+            {verified
+              ? "已收到 Codex 事件"
+              : ready
+                ? "正在监听"
+                : installed
+                  ? "已暂停接收"
+                  : "连接本机 Codex"}
+          </h2>
+          <small aria-live="polite">
+            {state.last
+              ? "最近收到事件 " + new Date(state.last).toLocaleString()
+              : "尚未收到真实事件"}
+          </small>
+        </div>
+        {!installed ? (
+          <button className="primary" onClick={() => act("connect")}>
+            {action}
+          </button>
+        ) : (
+          <label className="line">
+            跟随 Codex
+            <input
+              type="checkbox"
+              checked={state.enabled}
+              onChange={() => act(state.enabled ? "disable" : "enable")}
+            />
+          </label>
+        )}
       </div>
-      <p>只在本机接收任务状态，无需好友配对。聊天内容不会转发给花伴。</p>
-      <label className="line">
-        桌宠任务提示
+      <p>
+        两个人可以各自在工作电脑上接入。任务和审批只在本机提醒，对方只能看到你手动设置的状态。
+      </p>
+      {!installed && (
+        <div className="line">
+          <small>默认适用于当前用户的所有项目。</small>
+          <button onClick={() => act("project")}>仅接入指定项目</button>
+        </div>
+      )}
+      {state.note && (
+        <p className="hook-note" role="status">
+          {state.note}
+        </p>
+      )}
+      <details
+        className="fold help"
+        key={String(verified) + String(ready)}
+        open={!verified && ready}
+      >
+        <summary>
+          <CircleHelp size={18} />
+          如何在 Codex 批准 Hook？
+          <ChevronDown size={18} />
+        </summary>
+        <ol>
+          <li>
+            <strong>在 HuaPet 接入</strong>
+            <small>
+              {installed
+                ? "已登记。需要修复时，展开「接入方式与自检」重新接入。"
+                : "点击「一键接入 Codex」，核对弹窗里的命令和位置，确认后自动自检。"}
+              自检只验证本机通道。
+            </small>
+          </li>
+          <li>
+            <strong>去 Codex 审核</strong>
+            <small>
+              桌面端打开「设置 → Hooks」。使用终端时，在 Codex 对话中输入{" "}
+              <code>/hooks</code> 并回车。
+            </small>
+          </li>
+          <li>
+            <strong>逐条核对，再选信任</strong>
+            <small>
+              找到标为待审核的 <code>{helper}</code>
+              。只批准与接入弹窗一致的路径和命令。配置变化后需要重新审核。
+            </small>
+          </li>
+          <li>
+            <strong>发一条测试任务</strong>
+            <small>
+              保持 HuaPet 运行，在目标项目新开 Codex
+              对话，发送「请回复收到」。回来看「最近收到事件」的时间。项目级规则需在受信任的项目内使用。
+            </small>
+          </li>
+        </ol>
+        <button onClick={() => act("open")}>打开 Codex</button>
+      </details>
+      <label className="row">
+        <span>
+          桌宠任务提示
+          <small>需要输入或审批时优先显示「等你回复」或「请确认审批」。</small>
+        </span>
         <select
           value={state.display ?? "status"}
-          onChange={(event) =>
-            run({
-              op: "codexDisplay",
-              display: event.target.value as TaskDisplay,
-            })
+          onChange={(e) =>
+            run({ op: "codexDisplay", display: e.target.value as TaskDisplay })
           }
         >
           <option value="status">简短状态</option>
@@ -162,101 +213,53 @@ export function CodexSettings({ state, run }: { state: CodexState; run: Run }) {
           <option value="off">关闭提示</option>
         </select>
       </label>
-      <small>
-        联动时单击唤起
-        Codex，右键可选任务。收到审批或提问事件时，优先提示「请确认审批」或「等你回复」。
-      </small>
-      <ol>
-        <li>
-          <h3>{state.installed ? "本机接入方式" : "接入当前用户"}</h3>
-          {state.installed ? (
-            <small>
-              {state.runtime === "exe"
-                ? "随包 EXE · 无需 Node.js"
-                : "复用本机 Node.js"}
-              <br />
-              已登记到 {state.installed}
-            </small>
-          ) : (
+      {state.tasks.length > 0 && (
+        <section>
+          <h3>本机任务</h3>
+          {state.tasks.map((t) => (
+            <div className="row task-line" key={t.key}>
+              <button onClick={() => act("open", t.key)}>
+                任务 {t.key} · {statusNames[t.status]}
+                <small>{new Date(t.at).toLocaleTimeString()}</small>
+              </button>
+              <button onClick={() => act("ignore", t.key)}>忽略本轮</button>
+            </div>
+          ))}
+        </section>
+      )}
+      <details className="fold" open={!!state.note && !verified && installed}>
+        <summary>
+          接入方式与自检
+          <ChevronDown size={18} />
+        </summary>
+        <small>
+          {!installed
+            ? "优先使用 Node.js 24 或更高版本，否则使用随包 EXE，无需重复安装。"
+            : state.runtime === "exe"
+              ? "随包 EXE · 无需 Node.js"
+              : "复用本机 Node.js"}
+        </small>
+        {state.installed && <small>配置位置 · {state.installed}</small>}
+        <div className="line">
+          <button disabled={!ready} onClick={() => act("probe")}>
+            本机自检
+          </button>
+          {installed && (
             <>
-              <small>
-                一键接入适用于当前用户的所有项目。优先复用 Node.js 24
-                及以上版本，否则使用随包 EXE。确认后自动自检，不安装 Node.js。
-              </small>
-              <div className="line">
-                <button onClick={() => act("project")}>仅接入指定项目</button>
-              </div>
+              <button onClick={() => act("connect")}>{action}</button>
+              <button
+                className="danger"
+                onClick={() =>
+                  confirm("移除 HuaPet 注册的 Hook 并关闭接收？") &&
+                  act("remove")
+                }
+              >
+                移除花伴 Hook
+              </button>
             </>
           )}
-          {(state.installed || state.enabled) && (
-            <label className="line">
-              <input
-                type="checkbox"
-                checked={state.enabled}
-                onChange={() => act(state.enabled ? "disable" : "enable")}
-              />
-              跟随 Codex · {state.listening ? "正在监听" : "已关闭"}
-            </label>
-          )}
-        </li>
-        <li>
-          <h3>在 Codex 中审核</h3>
-          <small>
-            打开 Codex「设置 → Hooks」，或在目标项目的 Codex CLI 输入{" "}
-            <code>/hooks</code>。核对并信任花伴的{" "}
-            <code>
-              {state.runtime === "exe"
-                ? "HuaPetHook.exe"
-                : state.installed
-                  ? "huapet-codex-v1.cjs"
-                  : "huapet-codex-v1.cjs 或 HuaPetHook.exe"}
-            </code>{" "}
-            命令。配置改变后需重新审核。
-          </small>
-        </li>
-        <li>
-          <h3>验证接收</h3>
-          <small>
-            自检只验证本机通道。保持花伴运行，在目标项目新开对话，提交「请回复收到」，再看下方事件时间。
-          </small>
-          <div className="line">
-            <button
-              disabled={!state.installed || !state.listening}
-              onClick={() => act("probe")}
-            >
-              本机自检
-            </button>
-            <small aria-live="polite">
-              {state.last
-                ? "最近收到事件 " + new Date(state.last).toLocaleString()
-                : "尚未收到真实事件"}
-            </small>
-          </div>
-        </li>
-      </ol>
-      {state.note && <p role="status">{state.note}</p>}
-      {state.tasks.map((t) => (
-        <div className="line" key={t.key}>
-          <button onClick={() => act("open", t.key)}>
-            任务 {t.key} · {statusNames[t.status]} ·{" "}
-            {new Date(t.at).toLocaleTimeString()}
-          </button>
-          <button onClick={() => act("ignore", t.key)}>忽略本轮</button>
         </div>
-      ))}
-      <div className="line">
-        <button onClick={() => act("open")}>打开 Codex</button>
-        {state.installed && (
-          <button
-            className="danger"
-            onClick={() =>
-              confirm("移除花伴注册的 Hook 并关闭接收？") && act("remove")
-            }
-          >
-            移除花伴 Hook
-          </button>
-        )}
-      </div>
+      </details>
     </section>
   );
 }

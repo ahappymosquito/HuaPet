@@ -1,4 +1,4 @@
-// Fastify 私人中转。配对、信件及串门事务提交后再通知双方同步。
+// Fastify 私人中转。校验配对范围，同步手动状态、限时短消息、心意及串门。
 import Fastify, { type FastifyRequest } from "fastify";
 import websocket from "@fastify/websocket";
 import rateLimit from "@fastify/rate-limit";
@@ -21,6 +21,7 @@ import {
   lifetime,
   maxWire,
   page,
+  profile,
   reply,
   send,
   uuid,
@@ -168,6 +169,21 @@ export function createRelay(dir: string, reserve = 5 * 1024 ** 3) {
     wake(u, peer);
     return { ok: true };
   });
+  app.post("/v1/profile", async (req) => {
+    const u = user(req),
+      p = s.pair(u);
+    const b = profile.extend({ pair: uuid }).parse(req.body);
+    check(p && p.pair === b.pair);
+    s.run(
+      "INSERT OR REPLACE INTO profiles(user,pair,name,status) VALUES(?,?,?,?)",
+      u,
+      p.pair,
+      b.name,
+      b.status,
+    );
+    wake(p.peer);
+    return { ok: true };
+  });
   app.post("/v1/door", async (req) => {
     const u = user(req),
       p = s.pair(u);
@@ -189,6 +205,7 @@ export function createRelay(dir: string, reserve = 5 * 1024 ** 3) {
     check(!s.one("SELECT 1 FROM accounts WHERE pair=?", p.pair), 409);
     s.tx(() => {
       s.run("DELETE FROM members WHERE pair=?", p.pair);
+      s.run("DELETE FROM profiles WHERE pair=?", p.pair);
       s.run("DELETE FROM doors WHERE pair=?", p.pair);
       s.run("DELETE FROM hospitality WHERE pair=?", p.pair);
       s.run("DELETE FROM outings WHERE pair=?", p.pair);
@@ -320,13 +337,15 @@ export function createRelay(dir: string, reserve = 5 * 1024 ** 3) {
     check(p?.pair === b.pair);
     const id = s.tx(() => {
       const old = s.one(
-        "SELECT v.*,a.visit FROM visits v LEFT JOIN automatic a ON a.visit=v.id WHERE sender=? AND nonce=?",
+        "SELECT v.*,a.visit,n.text,n.expires FROM visits v LEFT JOIN automatic a ON a.visit=v.id LEFT JOIN notes n ON n.visit=v.id WHERE sender=? AND nonce=?",
         u,
         b.nonce,
       );
       if (old) {
         check(
           old.kind === b.kind &&
+            old.text === (b.note?.text ?? null) &&
+            (!b.note || old.expires === old.created + b.note.hours * hour) &&
             old.version === (b.version ?? null) &&
             !!old.visit === !!b.automatic &&
             old.pair === b.pair,
@@ -365,6 +384,13 @@ export function createRelay(dir: string, reserve = 5 * 1024 ** 3) {
         now,
       );
       if (b.automatic) s.run("INSERT INTO automatic VALUES(?)", key);
+      if (b.note)
+        s.run(
+          "INSERT INTO notes(visit,text,expires) VALUES(?,?,?)",
+          key,
+          b.note.text,
+          now + b.note.hours * hour,
+        );
       s.run(
         "INSERT INTO events(pair,visit,created) VALUES(?,?,?)",
         b.pair,
@@ -386,7 +412,7 @@ export function createRelay(dir: string, reserve = 5 * 1024 ** 3) {
       const now = Date.now();
       check(
         s.one(
-          "SELECT 1 FROM visits WHERE id=? AND recipient=? AND pair=? AND created>?",
+          "SELECT 1 FROM visits WHERE id=? AND recipient=? AND pair=? AND created>? AND NOT EXISTS (SELECT 1 FROM notes WHERE visit=visits.id)",
           id,
           u,
           p.pair,
@@ -448,8 +474,9 @@ export function createRelay(dir: string, reserve = 5 * 1024 ** 3) {
     if (reset) after = 0;
     const rows = s.db
       .prepare(
-        `SELECT e.seq,e.revoked,v.id,v.pair,v.nonce,v.sender,v.kind,v.created,r.answer,r.created answeredAt,a.id aid,a.sha,a.size,auto.visit automatic
+        `SELECT e.seq,e.revoked,v.id,v.pair,v.nonce,v.sender,v.kind,v.created,r.answer,r.created answeredAt,a.id aid,a.sha,a.size,auto.visit automatic,n.text,n.expires
     FROM events e LEFT JOIN visits v ON v.id=e.visit AND v.created>?
+    LEFT JOIN notes n ON n.visit=v.id
     LEFT JOIN automatic auto ON auto.visit=v.id
     LEFT JOIN receipts r ON r.visit=v.id LEFT JOIN versions a ON a.id=v.version AND a.revoked=0 AND a.pair=v.pair
     WHERE e.pair=? AND e.seq>? ORDER BY e.seq LIMIT 51`,
@@ -460,6 +487,12 @@ export function createRelay(dir: string, reserve = 5 * 1024 ** 3) {
     return page.parse({
       ...p,
       actionsOnly: true,
+      messages: true,
+      peerProfile: s.one(
+        "SELECT name,status FROM profiles WHERE user=? AND pair=?",
+        p.peer,
+        p.pair,
+      ),
       outing: readOuting(s, u, p.pair, p.peer),
       managed: !!s.one("SELECT 1 FROM accounts WHERE pair=?", p.pair),
       door: s.door(u, p.pair, p.peer),
@@ -468,9 +501,13 @@ export function createRelay(dir: string, reserve = 5 * 1024 ** 3) {
       cursor: rows.at(-1)?.seq ?? after,
       revoked: rows.flatMap((r) => (r.revoked ? [r.revoked] : [])),
       letters: rows
-        .filter((r) => r.id)
+        .filter(
+          (r) => r.id && (r.expires == null || Number(r.expires) > Date.now()),
+        )
         .map((r) => ({
           ...r,
+          text: r.text ?? undefined,
+          expires: r.expires ?? undefined,
           automatic: r.automatic ? true : undefined,
           incoming: r.sender !== u,
           asset: r.aid ? { id: r.aid, sha: r.sha, size: r.size } : null,

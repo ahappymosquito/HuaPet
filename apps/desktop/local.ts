@@ -1,10 +1,11 @@
-// 用本机 SQLite 保存装扮、偏好、信件、串门截止点、发送队列、素材和同步游标。
+// 管理 SQLite 本机资料、桌宠设置、限时信箱、待投递队列、串门与同步游标。
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import {
   builtin,
   hour,
-  lifetime,
+  type Profile,
+  type note,
   type Door,
   type Pet,
   type Letter,
@@ -16,7 +17,14 @@ import type { Art, Outfit } from "./artwork";
 type Plan = Schedule & { start: number; nonce: string };
 export type Job = {
   path: string;
-  body: { pair: string; nonce: string; kind: string; version?: string };
+  body: {
+    pair: string;
+    nonce: string;
+    kind: string;
+    version?: string;
+    note?: z.infer<typeof note>;
+  };
+  expires?: number;
   letter?: string;
 };
 export class Local {
@@ -93,9 +101,16 @@ export class Local {
       Math.max(p.hours, door.peerHours) * hour;
     return { ...p, next };
   }
+  get profile() {
+    return this.get<Profile>("profile", { name: "", status: "unset" });
+  }
   get prefs() {
+    const saved = this.get<Partial<Snapshot["prefs"]>>("prefs", {});
     return {
-      size: 132,
+      size: 160,
+      autoSize: saved.size === undefined || saved.size === 132,
+      hideFullscreen: false,
+      mailHours: 168 as const,
       dnd: false,
       door: true,
       reduced: false,
@@ -103,15 +118,40 @@ export class Local {
       roam: true,
       inertia: true,
       bubbles: true,
-      ...this.get<Partial<Snapshot["prefs"]>>("prefs", {}),
+      ...saved,
     };
   }
+  private cutoff(now: number) {
+    return Math.max(
+      this.get<number>("mailFloor", 0),
+      now - this.prefs.mailHours * hour,
+    );
+  }
+  prune(now = Date.now()) {
+    const cutoff = this.cutoff(now);
+    const result = this.db
+      .prepare(
+        "DELETE FROM mail WHERE json_extract(v,'$.created')<=? OR json_extract(v,'$.expires')<=?",
+      )
+      .run(cutoff, now);
+    if (result.changes) this.set("mailFloor", cutoff);
+    const expired = this.db
+      .prepare("DELETE FROM queue WHERE json_extract(v,'$.expires')<=?")
+      .run(now);
+    if (expired.changes) this.set("failed", "待发短消息已过期");
+    return !!(result.changes || expired.changes);
+  }
   mail() {
+    const now = Date.now(),
+      cutoff = this.cutoff(now);
     return this.db
       .prepare("SELECT v FROM mail ORDER BY rowid DESC")
       .all()
       .map((r) => JSON.parse(String(r.v)) as Mail)
-      .filter((m) => m.created > Date.now() - lifetime)
+      .filter(
+        (m) =>
+          m.created > cutoff && (m.expires === undefined || m.expires > now),
+      )
       .sort((a, b) => b.created - a.created);
   }
   put(m: Mail) {
@@ -161,6 +201,9 @@ export class Local {
   forget() {
     this.tx(() => {
       this.db.exec(
+        "DELETE FROM kv WHERE k IN ('messages','peerProfile','publishedProfile','mailFloor')",
+      );
+      this.db.exec(
         "DELETE FROM assets; DELETE FROM queue; DELETE FROM mail WHERE json_extract(v,'$.mock') IS NULL; DELETE FROM kv WHERE k IN ('key','server','account','pair','peer','cursor','door','shared','schedule','actionsOnly','managed','failed','outing','lastGift')",
       );
     });
@@ -175,12 +218,17 @@ export class Local {
           "DELETE FROM assets; DELETE FROM mail WHERE json_extract(v,'$.mock') IS NULL",
         );
         if (changed) {
+          this.db.exec(
+            "DELETE FROM kv WHERE k IN ('publishedProfile','mailFloor')",
+          );
           this.db.exec("DELETE FROM queue");
           this.setShared(null);
         }
       }
       this.set("pair", data.pair);
       this.set("peer", data.peer);
+      this.set("messages", !!data.messages);
+      this.set("peerProfile", data.peerProfile);
       this.set("outing", data.outing);
       this.set("door", data.door);
       this.set("actionsOnly", !!data.actionsOnly);
@@ -221,9 +269,7 @@ export class Local {
         for (const m of mail.values())
           if (m.asset?.id === id) this.put({ ...m, asset: null });
       }
-      this.db
-        .prepare("DELETE FROM mail WHERE json_extract(v,'$.created')<=?")
-        .run(Date.now() - lifetime);
+      this.prune();
       this.db.exec(
         "DELETE FROM assets WHERE id NOT IN (SELECT json_extract(v,'$.asset.id') FROM mail WHERE json_extract(v,'$.asset.id') IS NOT NULL)",
       );

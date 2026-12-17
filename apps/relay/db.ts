@@ -1,4 +1,4 @@
-// 管理设备、配对与串门记录，串行写入 SQLite 并回收过期数据。
+// 管理设备、配对资料、短消息与串门记录，串行写入 SQLite 并回收过期数据。
 import { DatabaseSync } from "node:sqlite";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync, rmSync } from "node:fs";
@@ -25,6 +25,9 @@ export class Store {
    CREATE TABLE IF NOT EXISTS invites(digest TEXT PRIMARY KEY,user TEXT UNIQUE,expires INTEGER);
    CREATE TABLE IF NOT EXISTS versions(id TEXT PRIMARY KEY,owner TEXT,sha TEXT,size INTEGER,created INTEGER,pair TEXT,revoked INTEGER DEFAULT 0);
    CREATE TABLE IF NOT EXISTS visits(id TEXT PRIMARY KEY,pair TEXT,sender TEXT,recipient TEXT,nonce TEXT,kind TEXT,version TEXT,created INTEGER,UNIQUE(sender,nonce));
+   CREATE TABLE IF NOT EXISTS notes(visit TEXT PRIMARY KEY REFERENCES visits(id) ON DELETE CASCADE,text TEXT NOT NULL,expires INTEGER NOT NULL);
+   CREATE INDEX IF NOT EXISTS notes_expiry ON notes(expires);
+   CREATE TABLE IF NOT EXISTS profiles(user TEXT PRIMARY KEY,pair TEXT NOT NULL,name TEXT NOT NULL,status TEXT NOT NULL);
    CREATE TABLE IF NOT EXISTS receipts(visit TEXT PRIMARY KEY,recipient TEXT,nonce TEXT,answer TEXT,created INTEGER,UNIQUE(recipient,nonce));
    CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,pair TEXT,visit TEXT,revoked TEXT,created INTEGER);
    CREATE INDEX IF NOT EXISTS by_pair ON events(pair,seq);
@@ -117,6 +120,10 @@ export class Store {
       this.run("DELETE FROM websessions WHERE expires<=?", now);
       this.run("DELETE FROM invites WHERE expires<=?", now);
       this.run("DELETE FROM events WHERE created<=?", cut);
+      this.run(
+        "DELETE FROM visits WHERE id IN (SELECT visit FROM notes WHERE expires<=?)",
+        now,
+      );
       this.run("DELETE FROM visits WHERE created<=?", cut);
       this.run("DELETE FROM outings WHERE expires<=?", cut);
       this.run(

@@ -1,4 +1,4 @@
-/* 睡衣小窝、装扮试穿、Hook 演示、好友配对与信箱布局，桌面舞台保持透明。 */
+/* HuaPet 双人桌宠的侧栏身份、即时设置、配对向导、限时信箱和透明舞台。 */
 :root {
   --sky: #db9161;
   --primary: #974124;
@@ -124,7 +124,7 @@ label {
 }
 .shell {
   display: grid;
-  grid-template-columns: 154px 1fr;
+  grid-template-columns: 170px minmax(0, 1fr);
   background: white;
   height: 100vh;
 }
@@ -135,15 +135,80 @@ aside {
   background: #fff9ef;
   border-right: 1px solid var(--line);
 }
-header {
+aside {
+  position: relative;
+  min-width: 0;
+}
+.identity summary,
+.fold summary {
   display: flex;
   align-items: center;
   gap: 10px;
+  cursor: pointer;
+  list-style: none;
+}
+.identity summary {
+  padding: 6px;
+  border-radius: 12px;
+}
+.identity summary:hover,
+.identity[open] summary {
+  background: var(--tint);
+}
+.identity summary span,
+footer button span:last-child {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.identity summary strong {
+  display: block;
   color: var(--primary);
-  font-size: 21px;
-  font-weight: 750;
-  padding-left: 12px;
-  letter-spacing: 2px;
+  font-size: 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.identity summary small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.identity section {
+  position: absolute;
+  z-index: 4;
+  top: 86px;
+  left: 14px;
+  background: var(--paper);
+  width: 240px;
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  box-shadow: 0 10px 30px rgb(72 41 19 / 13%);
+}
+.identity label {
+  margin: 0 0 14px;
+}
+.identity select,
+footer button {
+  width: 100%;
+}
+.identity section button {
+  margin-top: 10px;
+  color: var(--primary);
+  background: var(--tint);
+  width: 100%;
+}
+.identity summary svg,
+.identity img,
+.dot {
+  flex-shrink: 0;
+}
+.identity small[role="alert"] {
+  color: var(--red);
+}
+input::placeholder {
+  color: var(--muted);
 }
 nav {
   margin-top: 36px;
@@ -167,8 +232,8 @@ nav b {
 footer {
   margin-top: auto;
 }
-footer small {
-  padding: 0 16px;
+footer button {
+  text-align: left;
 }
 .dot {
   width: 8px;
@@ -275,6 +340,18 @@ small {
   right: 2%;
   bottom: -25px;
   cursor: pointer;
+}
+.meadow button.meadow-pet {
+  padding: 0;
+  position: absolute;
+  right: 2%;
+  bottom: 0;
+  width: 44%;
+  height: 100%;
+  background: transparent;
+}
+.meadow-pet .stage {
+  right: 0;
 }
 .choices {
   flex-wrap: wrap;
@@ -534,28 +611,6 @@ output {
   bottom: -14px;
   cursor: default;
 }
-.hook-stage span {
-  position: absolute;
-  inset: 13px auto auto 50%;
-  transform: translateX(-50%);
-  white-space: nowrap;
-  border-radius: 12px;
-  padding: 4px 12px;
-  background: var(--paper);
-  font-weight: 600;
-}
-.hook-wardrobe .line {
-  justify-content: space-between;
-}
-.hook-wardrobe h2 {
-  font-size: 17px;
-}
-.apply-outfit {
-  color: var(--primary);
-  font-weight: 600;
-  padding: 5px 9px;
-  background: var(--tint);
-}
 .outfit-picker {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -606,42 +661,264 @@ output {
 .outfit-picker small {
   font-weight: 400;
 }
-.hook-playback {
-  grid-column: 1 / -1;
-  border-top: 1px solid var(--line);
-  padding-top: 12px;
+.hook-demo {
+  align-items: center;
+  margin-bottom: 20px;
 }
-.hook-playback .line,
+.hook-demo h2 {
+  margin-top: 6px;
+}
+.hook-demo button {
+  margin-top: 8px;
+  padding-left: 0;
+  color: var(--primary);
+}
+.demo-progress {
+  display: flex;
+  gap: 5px;
+}
+.demo-progress span {
+  width: 32px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+}
+.demo-progress [data-active="true"] {
+  background: var(--primary);
+}
+.hook-overview h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.hook-overview h2 svg {
+  color: var(--primary);
+}
+.hook-overview small {
+  margin-top: 5px;
+}
+.hook-settings p {
+  margin: 12px 0;
+}
 .hook-settings .line {
   flex-wrap: wrap;
   gap: 8px;
   margin: 8px 0;
 }
-.hook-playback .line {
-  margin-top: 0;
-}
-.hook-playback button:not(.primary),
-.hook-settings button:not(.primary) {
+.hook-settings .line button {
   border-color: var(--line);
 }
-.hook-playback button[aria-pressed="true"] {
-  color: var(--primary);
-  border-color: var(--primary);
+.hook-settings .line button.danger {
+  margin-left: auto;
 }
 .hook-settings ol {
   padding-left: 24px;
+  margin: 4px 0;
 }
 .hook-settings li {
-  padding-left: 6px;
-  margin-bottom: 18px;
+  padding: 4px 0 8px 6px;
 }
 .hook-settings li::marker {
   color: var(--primary);
   font-weight: 700;
 }
+.hook-settings small,
+.hook-note {
+  overflow-wrap: anywhere;
+}
+.hook-note {
+  border-left: 3px solid var(--sky);
+  padding: 6px 12px;
+  background: var(--tint);
+}
+.hook-settings .help button,
+.size-setting .row button {
+  background: var(--tint);
+  color: var(--primary);
+}
 .hook-settings code {
+  font-size: 13px;
   color: var(--primary);
   background: var(--tint);
   padding: 2px 4px;
   border-radius: 4px;
+}
+.hook-settings select {
+  flex-shrink: 0;
+}
+.hook-settings label.row {
+  margin: 0;
+  padding: 18px 0;
+}
+.task-line {
+  padding: 6px 0;
+}
+.hook-settings h3 {
+  margin-top: 14px;
+}
+.size-setting .row {
+  border: none;
+  padding: 0;
+}
+.size-setting .row small {
+  margin-top: 4px;
+}
+.size-setting .row button[aria-pressed="false"] {
+  background: white;
+  border-color: var(--line);
+}
+.size-setting input[type="range"] {
+  width: 100%;
+  padding: 0;
+  flex: 1;
+  margin: 0;
+  cursor: pointer;
+}
+.size-setting strong {
+  min-width: 63px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.size-setting .line {
+  margin: 20px 0 24px;
+}
+.fold {
+  border-block-end: 1px solid var(--line);
+}
+.fold summary {
+  padding: 18px 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.fold summary:hover {
+  color: var(--primary);
+}
+.fold summary svg:last-child {
+  margin-left: auto;
+}
+.fold[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.fold .row {
+  margin: 0;
+  padding: 12px 0;
+}
+.fold .row:last-child {
+  border: 0;
+}
+.fold input[type="checkbox"],
+.hook-overview input[type="checkbox"] {
+  margin: 0;
+  cursor: pointer;
+}
+.fold.help {
+  margin-top: 18px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+}
+.fold.help[open] {
+  padding-bottom: 16px;
+}
+.fold.help button {
+  margin-left: 26px;
+}
+.fold + .updating {
+  margin-top: 0;
+  border-top: 0;
+}
+.mail-head {
+  padding: 0 0 16px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.mail-head .row {
+  border: 0;
+  padding-bottom: 12px;
+}
+.mail-head label {
+  margin: 0;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.mail-head select {
+  margin: 0;
+  width: auto;
+  padding: 6px 10px;
+}
+.mail-head input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.quick {
+  gap: 3px;
+  margin: 4px 0;
+}
+.quick button {
+  font-size: 21px;
+  padding: 3px 7px;
+}
+.quick small {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.mail-head blockquote {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  background: var(--tint);
+  border-radius: 8px;
+}
+.note-letter .letter {
+  text-align: left;
+  gap: 12px;
+}
+.note-letter .letter > span:first-of-type {
+  display: grid;
+  gap: 3px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  font-weight: 400;
+}
+.note-letter small,
+.letter svg,
+.reply-label {
+  flex-shrink: 0;
+}
+.reply-label {
+  color: var(--primary);
+}
+.note-letter .new {
+  fill: none;
+  stroke: var(--red);
+  stroke-width: 2.5;
+}
+.note-letter:has(.new) {
+  background: var(--paper);
+}
+.note-letter .letter:has(.new) > span:first-of-type {
+  font-weight: 600;
+  color: var(--primary);
+}
+.answers {
+  flex-wrap: wrap;
+}
+@media (max-width: 850px) {
+  .shell {
+    grid-template-columns: 160px minmax(0, 1fr);
+  }
+  main {
+    padding-inline: 20px;
+  }
+  .letter {
+    gap: 8px;
+  }
+  .top {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .top button {
+    padding-inline: 6px;
+  }
 }

@@ -1,6 +1,7 @@
-// 管理桌面运动、拖放、睡眠和落点，繁忙时暂停主动走动与任务提示。
+// 按当前屏幕管理桌宠缩放、运动、拖放、睡眠和落点，繁忙时暂停主动提示。
 import {
   Body,
+  desktopSize,
   windowFor,
   type Point,
   type Area,
@@ -10,6 +11,17 @@ import type { Local } from "./local";
 import type { Motion } from "./model";
 import { exchangeDuration } from "./exchange";
 import { duration } from "./runtime";
+export function tapAction(
+  target: "badge" | "actor",
+  asleep: boolean,
+  paired: boolean,
+  codex: boolean,
+) {
+  if (target === "badge") return "mail";
+  if (asleep) return "wake";
+  if (paired) return "mail";
+  return codex ? "codex" : "pat";
+}
 export interface Host {
   primary(): Area;
   area(p: Point): Area;
@@ -34,27 +46,34 @@ export class Desktop {
     now: number,
   ) {
     this.prefs = db.prefs;
-    const size = this.prefs.size;
+    const size = desktopSize(host.primary(), this.prefs);
     const old = db.get<Point | null>("position", null);
     const point = db.get<Point>(
       "foot",
       old ? { x: old.x + size * 0.925, y: old.y + size * 1.61 } : this.home(),
     );
-    this.body = new Body(point, host.area(point), size);
+    const area = host.area(point);
+    this.body = new Body(point, area, desktopSize(area, this.prefs));
     this.asleep = db.get<boolean>("sleeping", false);
     this.next = now + 8500;
   }
   private home() {
     const a = this.host.primary();
-    return { x: a.x + a.width - this.prefs.size * 1.15, y: a.y + a.height - 4 };
+    return {
+      x: a.x + a.width - desktopSize(a, this.prefs) * 1.15,
+      y: a.y + a.height - 4,
+    };
+  }
+  private fit(point: Point) {
+    this.body.area = this.host.area(point);
+    this.body.size = desktopSize(this.body.area, this.prefs);
   }
   refresh(home = false) {
     this.prefs = this.db.prefs;
     this.body.stop();
     this.pressed = undefined;
-    this.body.size = this.prefs.size;
     if (home) this.body.point = this.home();
-    this.body.area = this.host.area(this.body.point);
+    this.fit(this.body.point);
     this.body.constrain();
     this.save();
     this.publish();
@@ -64,6 +83,7 @@ export class Desktop {
     const { foot, ...rect } = windowFor(b.point, b.area, b.size);
     const p = this.host.cursor();
     this.host.place(rect, {
+      size: b.size,
       phase: b.phase,
       tilt: b.tilt,
       squash: b.squash,
@@ -145,7 +165,7 @@ export class Desktop {
     const b = this.body;
     if (b.phase === "held" && !cancel) {
       const p = this.host.cursor();
-      b.area = this.host.area(p);
+      this.fit(p);
       b.tick(
         1 / 120,
         p,
@@ -165,7 +185,7 @@ export class Desktop {
       return;
     this.pause(now);
     const sign = direction || (Math.random() < 0.5 ? -1 : 1);
-    this.body.walk(sign * this.prefs.size * (1.1 + Math.random() * 1.75));
+    this.body.walk(sign * this.body.size * (1.1 + Math.random() * 1.75));
     this.next = now + 18000 + Math.random() * 18000;
     this.publish();
   }
@@ -193,7 +213,7 @@ export class Desktop {
     let cursor: Point | undefined;
     if (b.phase === "held") {
       cursor = this.host.cursor();
-      b.area = this.host.area(cursor);
+      this.fit(cursor);
     }
     b.tick(
       dt,

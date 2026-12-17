@@ -185,10 +185,7 @@ export class Sync {
     return this.db.get<boolean>("actionsOnly", false);
   }
   get canMessage() {
-    return (
-      this.db.get<boolean>("messages", false) &&
-      this.db.get<boolean>("permanentMail", false)
-    );
+    return this.db.canMessage;
   }
   get active() {
     const p = this.db.prefs;

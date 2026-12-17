@@ -1,4 +1,4 @@
-// 检测本机 Node.js，登记生命周期与提问规则，管理两种转发器的管道接收和自检。
+// 检测本机 Node.js，登记生命周期与提问规则，管理跨平台转发、接收和自检。
 import { createServer, type Server } from "node:net";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -15,7 +15,14 @@ import { isDeepStrictEqual } from "node:util";
 import { hookEvents, signal, type Signal } from "./tasks";
 
 declare const HOOK_EXE: string;
-export type Runtime = "node" | "exe";
+export type Runtime = "node" | "exe" | "electron";
+export function linuxHookCommand(file: string, executable?: string) {
+  const quote = (s: string) => "'" + s.replaceAll("'", "'\\''") + "'";
+  const command = executable
+    ? "ELECTRON_RUN_AS_NODE=1 " + quote(executable)
+    : "node";
+  return command + " " + quote(file);
+}
 export function detectRuntime(): Promise<Runtime> {
   return new Promise((resolve) => {
     execFile(
@@ -24,7 +31,13 @@ export function detectRuntime(): Promise<Runtime> {
       { windowsHide: true, timeout: 2000, maxBuffer: 512 },
       (err, stdout) => {
         const major = /^v(\d+)\.\d+\.\d+$/.exec(stdout.trim())?.[1];
-        resolve(!err && Number(major) >= 24 ? "node" : "exe");
+        resolve(
+          !err && Number(major) >= 24
+            ? "node"
+            : process.platform === "linux"
+              ? "electron"
+              : "exe",
+        );
       },
     );
   });
@@ -108,7 +121,7 @@ export class CodexBridge {
   private get helper() {
     return join(
       this.dir,
-      this.runtime === "node" ? "huapet-codex-v1.cjs" : "HuaPetHook.exe",
+      this.runtime !== "exe" ? "huapet-codex-v1.cjs" : "HuaPetHook.exe",
     );
   }
   private get channel() {
@@ -117,7 +130,12 @@ export class CodexBridge {
     return channel;
   }
   get command() {
-    return this.runtime === "node"
+    if (process.platform === "linux")
+      return linuxHookCommand(
+        this.helper,
+        this.runtime === "electron" ? process.execPath : undefined,
+      );
+    return this.runtime !== "exe"
       ? 'node "' + this.helper + '"'
       : 'cmd.exe /d /c call "' + this.helper + '" ' + this.channel;
   }
@@ -193,7 +211,7 @@ export class CodexBridge {
   }
   // 只更新上次由花伴写入且内容未被外部修改的副本，保持已审核命令的路径稳定。
   prepare(previous?: string) {
-    const next = this.runtime === "node" ? Buffer.from(this.source) : binary();
+    const next = this.runtime !== "exe" ? Buffer.from(this.source) : binary();
     const saved = existsSync(this.helper)
       ? readFileSync(this.helper)
       : undefined;
@@ -202,7 +220,7 @@ export class CodexBridge {
         saved &&
         digest(saved) !== previous &&
         !(
-          this.runtime === "node" &&
+          this.runtime !== "exe" &&
           saved.equals(Buffer.from(hookSource(this.pipe, true)))
         )
       )
@@ -272,7 +290,7 @@ export class CodexBridge {
       if (
         digest(saved) === previous ||
         saved.equals(
-          this.runtime === "node" ? Buffer.from(this.source) : binary(),
+          this.runtime !== "exe" ? Buffer.from(this.source) : binary(),
         )
       )
         unlinkSync(this.helper);
@@ -284,16 +302,24 @@ export class CodexBridge {
       !this.listening ||
       !existsSync(this.helper) ||
       !readFileSync(this.helper).equals(
-        this.runtime === "node" ? Buffer.from(this.source) : binary(),
+        this.runtime !== "exe" ? Buffer.from(this.source) : binary(),
       )
     )
       throw Error("请先安装并启用花伴 Hook");
     await new Promise<void>((resolve, reject) => {
       const p = spawn(
-        this.runtime === "node" ? "node" : this.helper,
-        this.runtime === "node" ? [this.helper] : [this.channel],
+        this.runtime === "electron"
+          ? process.execPath
+          : this.runtime === "node"
+            ? "node"
+            : this.helper,
+        this.runtime !== "exe" ? [this.helper] : [this.channel],
         {
           windowsHide: true,
+          env:
+            this.runtime === "electron"
+              ? { ...process.env, ELECTRON_RUN_AS_NODE: "1" }
+              : process.env,
           timeout: 3000,
           stdio: ["pipe", "ignore", "ignore"],
         },

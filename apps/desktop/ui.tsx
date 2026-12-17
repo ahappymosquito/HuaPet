@@ -1,4 +1,4 @@
-// HuaPet 小窝与舞台入口，连接侧栏资料、即时设置、配对向导和双人信箱历史。
+// HuaPet 小窝与舞台入口，连接资料、设置、天气关心、配对向导和双人信箱。
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -18,6 +18,7 @@ import {
 import { dress, prepareTransition } from "./companion";
 import { routines } from "./exchange";
 import { Stage, Portrait } from "./canvas";
+import { WeatherCard, WeatherSettings } from "./weather-panel";
 import { wardrobe } from "./artwork";
 import { CodexSettings, HookDemo, OutfitPicker } from "./pairing";
 import {
@@ -137,6 +138,17 @@ function UpdateSettings({ run, s }: { run: Run; s: Snapshot }) {
     void act("status");
   }, []);
   if (!status) return null;
+  if (s.linux)
+    return (
+      <section className="updating">
+        <Feedback version={status.current} s={s} />
+        <h2>Linux 桌面版 · {status.current}</h2>
+        <small>
+          升级时退出 HuaPet，从 GitHub 下载新版 Linux
+          桌面包，解压到新目录运行。配对和信件会保留。
+        </small>
+      </section>
+    );
   return (
     <section className="updating">
       <Feedback version={status.current} s={s} />
@@ -1054,6 +1066,7 @@ function App() {
                   <Stage state={s} scene={scene} />
                 )}
               </section>
+              <WeatherCard s={s} run={run} />
               <div className="row title">
                 <h2>陪它玩一会儿</h2>
                 <button onClick={() => page(1)}>
@@ -1098,6 +1111,7 @@ function App() {
           {tab === 5 && (
             <>
               <Personalization s={s} run={run} />
+              <WeatherSettings s={s} run={run} />
               <UpdateSettings run={run} s={s} />
             </>
           )}
@@ -1256,6 +1270,7 @@ function App() {
           )}
           {tab === 3 && (
             <>
+              <WeatherCard s={s} run={run} inbox />
               <Mailbox
                 key={s.pair ?? "local"}
                 s={s}

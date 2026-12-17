@@ -1,5 +1,11 @@
 # 开发与打包
 
+## Linux x64 桌面构建
+
+使用 Node.js 24 或更新的兼容版本，在 Windows 或 Linux 的项目根目录运行 `npm ci` 和 `npm run make:linux`。Linux 构建机需有 unzip，Windows 使用 tar.exe。也可以用 `HUAPET_ELECTRON_ZIP` 指向含官方 Linux x64 ZIP 的目录。构建按 electron 模块的校验表核对运行时，再按锁文件安装 Linux glibc 依赖。
+
+输出为 `release/版本存档/<版本号>/HuaPet-linux-x64-<版本号>.tar.gz` 和对应的 SHA-256。运行前请完整解压。Linux 包把图片解码交给独立的 Node 进程，避免 Electron 和 Sharp 同时加载不兼容的 GLib。构建会检查 ELF 架构、可执行位、原生模块和桌面文件清单。中转包另带 Relay 字样。
+
 ## 本地开发
 
 使用 Node.js 24 LTS 或更新的兼容版本和 npm。Windows x64 开发构建和测试通过系统 .NET Framework 的 `csc.exe` 编译 `apps/hook/HuaPetHook.cs`。独立转发器随安装包及便携包提供，并嵌入签名更新包的 `program.cjs`。启用时使用花伴资料目录中的固定路径，已手动修改的副本不会被覆盖。仓库锁定 Electron、React、TypeScript、Canvas 2D、Fastify、Zod 和 Sharp 的依赖，数据库使用 Node 内置 SQLite。
@@ -18,7 +24,7 @@ npm start
 
 本地验收可运行 `npx --no-install tsx --test tests/relay.test.ts tests/visits.test.ts`。测试只连接临时回环端口，检查快照恢复前后的健康与就绪接口、两端同步、门牌限频、错过时段、回包丢失和旧资料升级。无需等待六小时或修改系统时间。中转首次打开旧库时新增门牌与自动来信记录表，按每人的最近一份有效共享初始化当前版本，默认拒收自动来信。升级前应保留数据库与素材的配套快照。
 
-Windows x64 执行 `npm run release` 生成桌面安装版、便携版、中转包、安装脚本和 SHA256SUMS，保存在原项目 `release/版本存档/<版本号>/`。第一次通过 `npm run verify` 校验便携包时，如本机还没有 `release/app`，会复制已验证的程序并生成固定启动入口。需要 NSIS 3 Unicode、完整版 7-Zip、Windows tar.exe，可用 MAKENSIS 和 SEVENZIP 指定编译器和 7z.exe。验证脚本逐文件比对 ZIP 以及从安装包离线解出的应用文件。下载异常时可用环境变量 `HUAPET_ELECTRON_ZIP` 指向已对照 Electron 官方清单检查过的归档所在目录。
+Windows x64 执行 `npm run release` 生成 Windows 安装版和便携版、Linux 桌面包、中转包、安装脚本和 SHA256SUMS，保存在原项目 `release/版本存档/<版本号>/`。第一次通过 `npm run verify` 校验便携包时，如本机还没有 `release/app`，会复制已验证的程序并生成固定启动入口。需要 NSIS 3 Unicode、完整版 7-Zip、Windows tar.exe，可用 MAKENSIS 和 SEVENZIP 指定编译器和 7z.exe。验证脚本逐文件比对 ZIP 以及从安装包离线解出的应用文件。下载异常时可用环境变量 `HUAPET_ELECTRON_ZIP` 指向已对照 Electron 官方清单检查过的归档所在目录。
 
 ## 门牌和自动互动
 
@@ -64,4 +70,4 @@ npm run webm -- ./orange.petpack 橘子 ./idle.webm - ./wave.webm
 
 构建机在 `%LOCALAPPDATA%\HuaPet-Build` 保存本地 Ed25519 签名私钥，需妥善保管，不随产品、仓库或更新源分发。后续在同一构建环境执行 `npm run build` 会写入新的签名包，并为已有的 `release/app` 暂存更新。更新生效需要完全退出花伴，再双击 `release\启动花伴.cmd`。源码启动脚本的 `--desktop` 构建不改便携版，分发时只同步 `release/updates/` 中经过验证的文件。更换签名密钥需要重新分发完整包。
 
-`npm run release` 会生成 Windows 安装包、便携包、签名更新、两个中转包、部署脚本和 SHA256SUMS。发布前用构建目录中的 `deploy/verify-relay.cjs --rehearse` 检查中转，并核对待上传文件。
+`npm run release` 会生成 Windows 安装包、便携包、Linux 桌面包、签名更新、两个中转包、部署脚本和 SHA256SUMS。发布前用构建目录中的 `deploy/verify-relay.cjs --rehearse` 检查中转，并核对待上传文件。

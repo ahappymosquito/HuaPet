@@ -1,4 +1,4 @@
-// 管理桌宠自启、置顶、私信提醒、双端动作与位置授权，以及本机 Codex 联动。
+// 管理桌宠自启、置顶、天气关心、私信提醒、双端动作与位置授权，以及本机 Codex 联动。
 import { previewFor } from "./attention";
 import { showPopup } from "./popup";
 import {
@@ -45,9 +45,15 @@ import { Sync } from "./sync";
 import { CodexController } from "./codex-controller";
 import { activateCodex } from "./codex-app";
 import { demoOuting, journey } from "./journey";
-import { statusNames } from "./tasks";
+import { statusNames, taskNotice } from "./tasks";
+import { WeatherCare } from "./weather";
+import { readWeather } from "./weather-source";
+let weather: WeatherCare;
 let codex: CodexController;
 declare const UPDATE_KEY: string, DESKTOP_VERSION: string;
+// X11 / XWayland 支持桌宠绝对定位、光标命中和跨屏拖动。
+const linux = process.platform === "linux";
+if (linux) app.commandLine.appendSwitch("ozone-platform", "x11");
 const profile = process.env.HUAPET_PROFILE || "Pajamas";
 if (profile && /^[a-zA-Z0-9_-]{1,32}$/.test(profile)) {
   const dir = join(app.getPath("appData"), "HuaPet-" + profile);
@@ -344,6 +350,8 @@ function currentTrip() {
 function snapshot() {
   return {
     ...client.state(),
+    linux,
+    weather: weather.state(),
     desktopSize: desk.body.size,
     intro: db.get("hookIntro", false),
     pet: localPet(),
@@ -392,6 +400,7 @@ function notify() {
 function stageState(state: ReturnType<typeof snapshot>) {
   return {
     ...state,
+    weather: undefined,
     profile: undefined,
     peerProfile: undefined,
     preview: previewFor(state),
@@ -402,10 +411,28 @@ function stageState(state: ReturnType<typeof snapshot>) {
   };
 }
 let attentionUntil = 0;
+function hintWeather() {
+  if (
+    quitting ||
+    !weather.state()?.suggestion ||
+    performance.now() < attentionUntil ||
+    client.duet?.mode === "asked" ||
+    locked ||
+    hidden ||
+    currentTrip()?.current ||
+    !desk.canHint(performance.now()) ||
+    taskNotice(codex.state)?.urgent ||
+    notificationsBusy()
+  )
+    return;
+  const hint = weather.takeHint();
+  if (hint) play({ motion: "quilt", hint });
+}
 function play(scene: Scene) {
   if (quitting) return;
   const now = performance.now();
   if (desk.action(scene.motion, now, !!scene.exchange)) {
+    if (!scene.exchange && scene.hint) desk.reserve(scene.motion, now, 5000);
     if (!scene.exchange && scene.mailId) {
       attentionUntil = now + 6100;
       desk.reserve(scene.motion, now, 6100);
@@ -524,6 +551,8 @@ async function execute(
   )
     return { error: "不可用" };
   if (c.op === "upgrade") {
+    if (linux && c.task !== "status")
+      return { error: "Linux 请下载新版桌面包" };
     if (c.task === "folder") {
       const choice = await dialog.showOpenDialog(panel, {
         title: "选择包含 HuaPet-Pajamas.hpu 的更新目录",
@@ -609,6 +638,14 @@ async function execute(
     db.set("profile", { ...db.profile, ...c.patch });
     notify();
     if (client.pair) void client.sync();
+    return {};
+  }
+  if (c.op === "weather") {
+    void weather.configure(c.city);
+    return {};
+  }
+  if (c.op === "care") {
+    weather.act(c, (pair, text) => client.message(pair, text));
     return {};
   }
   if (c.op === "message") {
@@ -863,6 +900,10 @@ async function start() {
       db.set("prefs", { ...db.prefs, autoStart: false });
     }
   }
+  weather = new WeatherCare(db, readWeather, () => {
+    notify();
+    hintWeather();
+  });
   if (!db.get("introduced", false)) db.set("hookIntro", true);
   client = makeClient();
   const staged = db.get("upgradePending", "");
@@ -909,6 +950,19 @@ async function start() {
     performance.now(),
   );
   desk.publish();
+  // X11 穿透窗口收不到鼠标移动。静止时补发光标，命中仍由画布像素决定。
+  if (linux) {
+    let inside = false;
+    setInterval(() => {
+      if (quitting || desk.hidden || desk.body.phase !== "still") return;
+      const p = screen.getCursorScreenPoint();
+      const r = stage.getBounds();
+      const near =
+        p.x >= r.x && p.y >= r.y && p.x < r.x + r.width && p.y < r.y + r.height;
+      if (inside || near || desk.hovering) desk.publish();
+      inside = near;
+    }, 32);
+  }
   tray = new Tray(join(__dirname, "icon.png"));
   tray.on("click", show);
   codex = new CodexController(db, app.getPath("userData"), {
@@ -929,7 +983,8 @@ async function start() {
       )
         play(scene);
     },
-    open: (link) => (link ? shell.openExternal(link) : activateCodex()),
+    open: (link) =>
+      link || linux ? shell.openExternal(link ?? "codex://") : activateCodex(),
     chooseProject: async () =>
       (
         await dialog.showOpenDialog(panel, {
@@ -1016,6 +1071,7 @@ async function start() {
   });
   powerMonitor.on("resume", () => {
     visibility();
+    void weather.tick();
     void client.sync();
   });
   setInterval(visibility, 1100);
@@ -1033,7 +1089,7 @@ async function start() {
       void client.sync();
   }, 5000);
   const checkAutomatic = () => {
-    if (updateInfo().auto) void checkUpdate();
+    if (!linux && updateInfo().auto) void checkUpdate();
   };
   setTimeout(checkAutomatic, 5000);
   setInterval(checkAutomatic, 6 * 3600 * 1000);
@@ -1051,7 +1107,11 @@ async function start() {
     if (!quitting && now - lastPulse > 45)
       desk.tick(now, hosting || client.duet?.leader === false);
   }, 50);
+  void weather.tick();
   setInterval(() => {
+    if (weather.state()) notify();
+    void weather.tick();
+    hintWeather();
     void client.sync();
   }, 60000);
   client.connect();

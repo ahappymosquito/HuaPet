@@ -1,4 +1,4 @@
-// 绘制桌宠及优先级最高的提示，处理像素命中、单击和拖拽及独立预览。
+// 绘制角色、关心气泡和任务提示，处理像素命中、单击、拖拽及独立预览。
 import type { Slot, LocalPet } from "./artwork";
 import React, { useEffect, useRef } from "react";
 import { Continuity } from "./continuity";
@@ -115,8 +115,8 @@ export function Stage({
         (s.exchange ? 4200 : duration(s.motion)) +
         4200 +
         Math.random() * 5400;
-      hint = s.exchange ? stepFor(s, 0).hint : hintFor(s.motion);
-      until = now + (s.exchange ? 3150 : 1650);
+      hint = s.exchange ? stepFor(s, 0).hint : (s.hint ?? hintFor(s.motion));
+      until = now + (s.exchange ? 3150 : s.hint ? 5000 : 1650);
       last = -1000;
     }
     const off = stage

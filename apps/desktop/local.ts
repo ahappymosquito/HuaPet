@@ -104,6 +104,12 @@ export class Local {
   get profile() {
     return this.get<Profile>("profile", { name: "", status: "unset" });
   }
+  get canMessage() {
+    return (
+      this.get<boolean>("messages", false) &&
+      this.get<boolean>("permanentMail", false)
+    );
+  }
   get prefs() {
     const saved = this.get<Partial<Snapshot["prefs"]>>("prefs", {});
     return {

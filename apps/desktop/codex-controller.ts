@@ -1,4 +1,4 @@
-// 接入或复用 Codex Hook，管理本机提醒偏好，区分唤起应用和显式跳转任务。
+// 通过 Windows 管道或 Linux 本机套接字接入 Codex Hook，管理本机提醒偏好，区分唤起应用和显式跳转任务。
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { homedir } from "node:os";
@@ -42,7 +42,8 @@ export class CodexController {
     db.set("codexPipe", channel);
     this.installed = db.get("codexHooks", "") || undefined;
     this.bridge = new CodexBridge(
-      "\\\\.\\pipe\\huapet-" + channel,
+      (process.platform === "linux" ? "\0huapet-" : "\\\\.\\pipe\\huapet-") +
+        channel,
       dir,
       (e) => {
         if (!this.enabled) return;
@@ -67,11 +68,15 @@ export class CodexController {
         host.notify();
       },
     );
-    if (db.get<string>("codexRuntime", "node") === "exe")
+    const runtime = db.get<string>("codexRuntime", "node");
+    if (process.platform === "linux" && runtime === "electron")
+      this.bridge.runtime = "electron";
+    if (process.platform === "win32" && runtime === "exe")
       this.bridge.runtime = "exe";
   }
   get state(): CodexState {
     return {
+      linux: process.platform === "linux",
       enabled: this.enabled,
       display: this.mode,
       listening: this.bridge.listening,
@@ -173,10 +178,10 @@ export class CodexController {
         const available = await detectRuntime();
         const before = this.bridge.runtime;
         // 已审核的独立转发器保持原命令。原 Node.js 不再可用时，确认后仅替换花伴的规则。
-        const switchToExe =
-          this.installed && before === "node" && available === "exe";
-        const previousCommand = switchToExe ? this.bridge.command : undefined;
-        if (!this.installed || switchToExe) this.bridge.runtime = available;
+        const switchRuntime =
+          this.installed && before === "node" && available !== "node";
+        const previousCommand = switchRuntime ? this.bridge.command : undefined;
+        if (!this.installed || switchRuntime) this.bridge.runtime = available;
         let hash: string | undefined;
         try {
           if (
@@ -187,7 +192,7 @@ export class CodexController {
           hash = this.bridge.edit(
             path,
             true,
-            switchToExe ? undefined : this.db.get("codexHelperHash", ""),
+            switchRuntime ? undefined : this.db.get("codexHelperHash", ""),
             previousCommand,
           );
         } finally {

@@ -1,4 +1,4 @@
-// 无界面验证两种转发器、旧规则升级、应用唤起、任务时序与提示消退。
+// 无界面验证跨平台转发器与路径引用、旧规则升级、应用唤起、任务时序与提示消退。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -22,7 +22,12 @@ import {
   signal,
   type Signal,
 } from "../apps/desktop/tasks";
-import { CodexBridge, detectRuntime, hookSource } from "../apps/desktop/codex";
+import {
+  CodexBridge,
+  detectRuntime,
+  hookSource,
+  linuxHookCommand,
+} from "../apps/desktop/codex";
 import { CodexController } from "../apps/desktop/codex-controller";
 import { activateCodex } from "../apps/desktop/codex-app";
 import { Local } from "../apps/desktop/local";
@@ -541,4 +546,15 @@ test("只在启用后接收，项目安装经确认，可停用和移除", async
   assert.ok(!controller.state.listening);
   await controller.run({ op: "codex", task: "remove" });
   assert.ok(!controller.state.installed);
+});
+
+test("Linux Hook 引用空格、单引号和美元符号，不经 Windows 解释器", () => {
+  assert.equal(
+    linuxHookCommand("/tmp/lulu home/$pet.cjs"),
+    "node '/tmp/lulu home/$pet.cjs'",
+  );
+  assert.equal(
+    linuxHookCommand("/tmp/it's.cjs", "/opt/Hua Pet/HuaPet"),
+    "ELECTRON_RUN_AS_NODE=1 '/opt/Hua Pet/HuaPet' '/tmp/it'\\''s.cjs'",
+  );
 });

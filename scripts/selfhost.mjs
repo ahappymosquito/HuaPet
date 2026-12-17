@@ -13,12 +13,7 @@ import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 const version = JSON.parse(readFileSync("package.json")).version;
-const runtime = "24.24.0";
-const hashes = {
-  linux:
-    "xYN4A7XAcYxmqIBttSk7fqc+bJzsZoID7vOkRt0Q15P21Sjc9NdoOQWk94YYs8LQNaCUhN7P0Kz0quC7Q6+/TA==",
-  win: "3ZX45wc1m2tT3N/wBIqR2WlsmrdjJXJmjx99iR8PeYEdf0ZnYdSGPXITCanxm9fWG9fGSvi7YePeBhoiM4lqvw==",
-};
+import { runtime, hashes } from "./node-runtime.mjs";
 const tar = (...args) => execFileSync("tar.exe", args, { stdio: "inherit" });
 const npm = (...args) =>
   execFileSync(process.execPath, [process.env.npm_execpath, ...args], {
@@ -143,6 +138,7 @@ if (existsSync(join(outputDir, "HuaPet-Pajamas.hpu")))
 for (const f of [
   "HuaPet-Setup-x64-" + version + ".exe",
   "HuaPet-win32-x64-" + version + ".zip",
+  "HuaPet-linux-x64-" + version + ".tar.gz",
 ]) {
   if (existsSync(join(outputDir, f + ".sha256"))) record(f);
 }

@@ -68,7 +68,8 @@ export type Task = {
 };
 export type CodexState = {
   display?: TaskDisplay;
-  runtime?: "node" | "exe";
+  runtime?: import("./codex").Runtime;
+  linux?: boolean;
   enabled: boolean;
   listening: boolean;
   installed?: string;

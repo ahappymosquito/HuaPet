@@ -1,7 +1,8 @@
 // 构建桌面程序、独立 Hook 与素材，完整构建同时打包中转并更新本机便携版。
 import "./build-hook.mjs";
 import { readFileSync } from "node:fs";
-import { publicKey, signUpdate } from "./signing.mjs";
+const signing = process.platform === "win32" ? await import("./signing.mjs") : undefined;
+const publicKey = signing?.publicKey ?? "";
 const version = JSON.parse(readFileSync("package.json")).version;
 const desktopOnly = process.argv.includes("--desktop");
 import { build } from "esbuild";
@@ -78,8 +79,8 @@ room(home.getContext("2d"), 1440, 520, true);
 await writeFile("dist/room.png", home.toBuffer("image/png"));
 await writeFile("dist/icon.png", icon.toBuffer("image/png"));
 await writeFile("dist/icon.ico", await pngToIco("dist/icon.png"));
-if (!desktopOnly) {
-  await signUpdate(version);
+if (!desktopOnly && signing) {
+  await signing.signUpdate(version);
   const { refreshPortable } = await tsImport("./portable.ts", import.meta.url);
   const ready = refreshPortable("release", publicKey);
   if (ready)

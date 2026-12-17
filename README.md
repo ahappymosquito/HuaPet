@@ -4,7 +4,7 @@
 
 **给两地上班、都在用 Codex 的两个人，一对会互相串门的桌宠。**
 
-[下载 Windows 安装包](https://github.com/ahappymosquito/HuaPet/releases/download/v0.4.0/HuaPet-Setup-x64-0.4.0.exe)　·　[查看 v0.4.0 测试版](https://github.com/ahappymosquito/HuaPet/releases/tag/v0.4.0)　·　[接入 Codex](docs/codex-hooks.md)　·　[自建中转](docs/self-host.md)
+[下载 Windows 安装包](https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.0/HuaPet-Setup-x64-0.5.0.exe)　·　[下载 Linux 桌面包](https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.0/HuaPet-linux-x64-0.5.0.tar.gz)　·　[查看 v0.5.0 正式版](https://github.com/ahappymosquito/HuaPet/releases/tag/v0.5.0)　·　[接入 Codex](docs/codex-hooks.md)　·　[自建中转](docs/self-host.md)
 
 <img src="docs/huapet.gif" width="660" alt="噜噜的三套装扮和待机表情，从左到右为经典橙裤、草莓裤、西瓜裤">
 
@@ -18,27 +18,47 @@
 
 | 你要做什么 | 下载 | 怎么用 |
 | --- | --- | --- |
-| 第一次安装，Windows x64 | [HuaPet 安装包](https://github.com/ahappymosquito/HuaPet/releases/download/v0.4.0/HuaPet-Setup-x64-0.4.0.exe) | 两台电脑各装一次。桌面快捷方式名为 HuaPet |
-| 免安装使用 | [便携 ZIP](https://github.com/ahappymosquito/HuaPet/releases/download/v0.4.0/HuaPet-win32-x64-0.4.0.zip) | 解压到固定的可写目录，运行 `HuaPet.exe` |
-| 从 0.3.20 等兼容版升级 | [签名更新包](https://github.com/ahappymosquito/HuaPet/releases/download/v0.4.0/HuaPet-Pajamas.hpu) | 保留原文件名，按下方步骤导入 |
+| 第一次安装，Windows x64 | [HuaPet 安装包](https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.0/HuaPet-Setup-x64-0.5.0.exe) | 两台电脑各装一次。桌面快捷方式名为 HuaPet |
+| Linux x64 桌面 | [Linux 桌面包](https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.0/HuaPet-linux-x64-0.5.0.tar.gz) | 完整解压，运行 `HuaPet/HuaPet`。文件名带 Relay 的是中转服务 |
+| Windows 免安装使用 | [便携 ZIP](https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.0/HuaPet-win32-x64-0.5.0.zip) | 解压到固定的可写目录，运行 `HuaPet.exe` |
+| Windows 从 0.4.0 或 0.3.20 升级 | [签名更新包](https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.0/HuaPet-Pajamas.hpu) | 保留原文件名，按下方步骤导入 |
 | 给两个人部署中转 | [管理员指南](docs/self-host.md) | 只需一台服务器。已拿到密钥的用户跳过这一步 |
 
-桌宠自带运行环境，无需另装 Node.js。Windows 安装程序未做 Authenticode 签名。可用 [SHA256SUMS](https://github.com/ahappymosquito/HuaPet/releases/download/v0.4.0/SHA256SUMS) 核对文件。旧公开版 0.3.0 请使用完整安装包，首次切换资料目录时可能需要重发设备密钥。
+桌宠自带运行环境，无需另装 Node.js。Windows 安装程序未做 Authenticode 签名。可用 [SHA256SUMS](https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.0/SHA256SUMS) 核对文件。旧公开版 0.3.0 请使用完整安装包，首次切换资料目录时可能需要重发设备密钥。
 
-### 已经装过 HuaPet
+### 在 Linux 上启动
+
+面向 x86-64、glibc 桌面环境，使用 X11 或 XWayland。在下载目录执行以下命令。
+
+```bash
+tar -xzf HuaPet-linux-x64-0.5.0.tar.gz
+./HuaPet/HuaPet
+```
+
+请使用普通用户运行。精简系统需要 GTK、NSS、ALSA、X11 等桌面运行库。配对需要可用的系统密钥存储。若系统限制 Chromium 沙箱，请按发行版说明配置用户命名空间。Windows 的开机自启、全屏检测和签名更新包不适用于 Linux。升级前退出 HuaPet，解压新版到独立目录，个人资料保留在用户配置目录。
+
+### Windows 已经装过 HuaPet
 
 1. 下载 `HuaPet-Pajamas.hpu`，放在单独的文件夹里。
 2. 打开 **设置 → 软件更新 → 选择更新目录**，选中该文件夹。较早版本的设置页叫「偏好」。
-3. 点 **立即检查更新**，验签通过后点 **重启并启用**。两台电脑各操作一次。原有 0.3.20 连接和信件会保留。
+3. 点 **立即检查更新**，验签通过后点 **重启并启用**。两台电脑各操作一次。0.3.20 和 0.4.0 原有连接和信件会保留。
 
 自动更新会检查你选定的目录或自配的 HTTPS 直链。GitHub 下载页需要手动下载。程序更新不会替你更新中转服务。
+
+## 关心另一座城市的天气
+
+在 **设置 → 天气关心** 填写对方所在的城市，点「使用此城市」。想看自己这边的天气，可以留空后选择「使用网络定位」。默认关闭。
+
+当气温或体感温度不超过 10°C 时，噜噜会在本机时间 8 点到 22 点之间提醒添衣，每 24 小时最多一次。配对后，小窝和信箱会出现一句暖心短句。你可以点一下发送，也可以跳过。**没有点击发送，消息就不会发出去。**
+
+网络定位由 ipwho.is 根据公网 IP 估算城市。指定城市会跳过 IP 定位。城市搜索和天气数据由 [Open-Meteo](https://open-meteo.com/) 提供，查询坐标只保留一位小数。中转和对方收不到你的天气设置和定位信息。
 
 ## 点哪里，会发生什么
 
 | 操作 | 结果 |
 | --- | --- |
 | 点清醒的噜噜 | 打开 HuaPet 小窝，睡着时先叫醒 |
-| 点 Codex 状态气泡或任务数字 | 唤起 Codex，保留当前对话 |
+| 点 Codex 状态气泡或任务数字 | 唤起 Codex，保留当前对话。Linux 需要系统已关联 `codex://` |
 | 点红爪印或私信气泡 | 打开信箱，定位未读消息 |
 | 右键 → 给对方发消息 | 直接进入输入框。短句和表情点一下就发 |
 | 右键 → 请对方同步桌宠位置 | 另一端收到邀请。点邀请气泡选择同意或拒绝 |

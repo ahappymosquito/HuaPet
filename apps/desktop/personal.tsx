@@ -191,19 +191,23 @@ export function Personalization({ s, run }: Props) {
             <option value="right">右边</option>
           </select>
         </label>
-        {toggles.map(([k, title, desc]) => (
-          <label className="row" key={k}>
-            <span>
-              {title}
-              <small>{desc}</small>
-            </span>
-            <input
-              type="checkbox"
-              checked={p[k]}
-              onChange={(e) => apply({ [k]: e.target.checked })}
-            />
-          </label>
-        ))}
+        {toggles
+          .filter(
+            ([k]) => !s.linux || (k !== "autoStart" && k !== "hideFullscreen"),
+          )
+          .map(([k, title, desc]) => (
+            <label className="row" key={k}>
+              <span>
+                {title}
+                <small>{desc}</small>
+              </span>
+              <input
+                type="checkbox"
+                checked={p[k]}
+                onChange={(e) => apply({ [k]: e.target.checked })}
+              />
+            </label>
+          ))}
       </details>
     </>
   );

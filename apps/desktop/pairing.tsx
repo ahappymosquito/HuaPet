@@ -101,7 +101,7 @@ export function CodexSettings({ state, run }: { state: CodexState; run: Run }) {
   const helper =
     state.runtime === "exe"
       ? "HuaPetHook.exe"
-      : installed
+      : installed || state.linux
         ? "huapet-codex-v1.cjs"
         : "huapet-codex-v1.cjs 或 HuaPetHook.exe";
   return (
@@ -234,10 +234,14 @@ export function CodexSettings({ state, run }: { state: CodexState; run: Run }) {
         </summary>
         <small>
           {!installed
-            ? "优先使用 Node.js 24 或更高版本，否则使用随包 EXE，无需重复安装。"
+            ? state.linux
+              ? "优先使用 Node.js 24 或更高版本，否则复用 HuaPet 内置运行时。"
+              : "优先使用 Node.js 24 或更高版本，否则使用随包 EXE，无需重复安装。"
             : state.runtime === "exe"
               ? "随包 EXE · 无需 Node.js"
-              : "复用本机 Node.js"}
+              : state.runtime === "electron"
+                ? "复用 HuaPet 内置运行时"
+                : "复用本机 Node.js"}
         </small>
         {state.installed && <small>配置位置 · {state.installed}</small>}
         <div className="line">

@@ -16,7 +16,7 @@ import {
 } from "electron";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { bindStrip, importAtlas } from "./import-art";
+import { bindStrip, importAtlas, importBackdrop } from "./import-art";
 import { pathToFileURL } from "node:url";
 import { mkdirSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
@@ -46,6 +46,7 @@ let codex: CodexController;
 declare const UPDATE_KEY: string, DESKTOP_VERSION: string;
 // X11 / XWayland 支持桌宠绝对定位、光标命中和跨屏拖动。
 const linux = process.platform === "linux";
+const openWardrobe = !app.isPackaged && process.argv.includes("--wardrobe");
 if (linux) app.commandLine.appendSwitch("ozone-platform", "x11");
 const profile = process.env.HUAPET_PROFILE || "Pajamas";
 if (profile && /^[a-zA-Z0-9_-]{1,32}$/.test(profile)) {
@@ -593,6 +594,29 @@ async function execute(
     await codex.run(c);
     return {};
   }
+  // 背景只在打开装扮页或换图时读取，不随常规快照反复发送。
+  if (c.op === "backdrop") {
+    const key = "wardrobeBackdrop";
+    if (c.action === "read")
+      return { backdrop: db.get<string | null>(key, null) };
+    let backdrop = null;
+    if (c.action === "choose") {
+      const pick = await dialog.showOpenDialog(panel, {
+        title: "选择舞台背景",
+        properties: ["openFile"],
+        filters: [
+          { name: "背景图片", extensions: ["jpg", "jpeg", "png", "webp"] },
+        ],
+      });
+      const path = pick.filePaths[0];
+      if (!path) return {};
+      if ((await stat(path)).size > maxFile)
+        throw Error("背景图片不能超过 10 MiB");
+      backdrop = await importBackdrop(await readFile(path));
+    }
+    db.set(key, backdrop);
+    return { backdrop };
+  }
   if (c.op === "outfit" || c.op === "skirt") {
     if (c.op === "outfit") db.setOutfit(c.outfit);
     else db.setSkirt(c.skirt);
@@ -611,7 +635,10 @@ async function execute(
     return {};
   }
   if (c.op === "state")
-    return { state: isStage ? stageState(snapshot()) : snapshot() };
+    return {
+      state: isStage ? stageState(snapshot()) : snapshot(),
+      openWardrobe: !isStage && openWardrobe,
+    };
   if (c.op === "recover") return { error: recoverPet() || undefined };
   if (
     c.op === "press" ||
@@ -665,8 +692,8 @@ async function execute(
       if (p.skin !== c.skin) throw Error("当前角色已切换");
       db.savePet({
         ...p,
-        anchor: c.anchor,
-        displayName: c.name,
+        anchor: c.anchor ?? p.anchor,
+        displayName: c.name ?? p.displayName,
         outfit: c.outfit ?? p.outfit,
       });
     } else if (c.op === "art" && c.action === "reset") {
@@ -986,7 +1013,11 @@ async function start() {
     panel.loadFile(entry),
   ]);
   visibility();
-  if (!db.get("introduced", false) || db.get("reopenAfterUpdate", false)) {
+  if (
+    openWardrobe ||
+    !db.get("introduced", false) ||
+    db.get("reopenAfterUpdate", false)
+  ) {
     db.set("reopenAfterUpdate", false);
     panel.show();
     db.set("introduced", true);

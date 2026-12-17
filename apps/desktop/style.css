@@ -1,4 +1,4 @@
-/* HuaPet 双人桌宠的侧栏身份与更新入口、聚光灯选角、即时设置、天气关心、配对向导、信箱和透明舞台。 */
+/* HuaPet 双人桌宠的侧栏身份与更新入口、自定义布景与聚光灯选角、即时设置、天气关心、配对向导、信箱和透明舞台。 */
 :root {
   --sky: #db9161;
   --primary: #974124;
@@ -624,7 +624,7 @@ output {
 }
 .wardrobe {
   container-type: inline-size;
-  max-width: 940px;
+  max-width: min(940px, max(600px, 220vh - 620px));
   margin: 0 auto;
 }
 .casting {
@@ -637,6 +637,42 @@ output {
   border-radius: 20px;
   background: #191831 url("./art/theatre.webp") center / 100% 100% no-repeat;
   box-shadow: inset 0 -44px 36px -16px #240e16a6;
+}
+.custom-backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+  filter: brightness(0.72);
+}
+.backdrop-controls {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.backdrop-controls button {
+  padding: 6px 10px;
+  gap: 5px;
+  font-size: 13px;
+  border-radius: 18px;
+  background: #201525ad;
+  border: 1px solid #fff3d454;
+  color: white;
+  backdrop-filter: blur(8px);
+}
+.backdrop-controls button:hover {
+  background: #392332e8;
+  border-color: #ffe3a3;
+}
+.backdrop-controls svg {
+  width: 16px;
+  height: 16px;
 }
 .spotlight {
   position: absolute;
@@ -707,6 +743,7 @@ output {
 }
 .performer .portrait {
   position: absolute;
+  pointer-events: none;
   bottom: 13.5%;
   height: 73%;
   width: 110%;
@@ -764,27 +801,75 @@ output {
     transition: none;
   }
 }
-.wardrobe .fold {
-  border: 0;
+.wardrobe-toolbar {
+  margin-top: 14px;
+  gap: 8px;
+  justify-content: flex-end;
 }
-.wardrobe .fold summary {
-  padding: 14px 2px;
-  font-size: 14px;
+.wardrobe-toolbar > button {
+  min-width: 0;
+  padding: 8px;
   color: var(--muted);
 }
-.wardrobe .fold summary:hover {
+.wardrobe-toolbar > button:last-child {
+  flex-shrink: 0;
+}
+.wardrobe-toolbar [aria-expanded="true"] svg:last-child {
+  transform: rotate(180deg);
+}
+.wardrobe-toolbar .custom-choice {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  border-color: var(--line);
   color: var(--primary);
 }
-.alternatives {
-  flex-wrap: wrap;
+.pet-name {
+  margin-right: auto;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
 }
-.alternatives button {
+.pet-name label {
+  margin: 0;
+  font-weight: 600;
+}
+.pet-name input {
+  width: clamp(150px, 28cqw, 228px);
+  padding: 7px 32px 7px 12px;
+  margin: 0;
   border-color: var(--line);
-  min-height: 52px;
+  background: var(--paper);
 }
-.alternatives .portrait {
-  width: 36px;
-  height: 36px;
+.pet-name input:focus {
+  outline: 2px solid var(--sky);
+  outline-offset: 0;
+}
+.pet-name > svg {
+  position: absolute;
+  right: 10px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.name-options {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  right: 0;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  width: clamp(150px, 28cqw, 228px);
+  padding: 5px;
+  background: white;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  box-shadow: 0 6px 24px #521f1526;
+  z-index: 2;
+}
+.name-options button {
+  padding: 7px 4px;
 }
 .outfit-picker {
   display: grid;

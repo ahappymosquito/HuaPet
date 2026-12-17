@@ -673,6 +673,7 @@ function App() {
       if (id) void window.pet.run({ op: "open", id });
     });
     void window.pet.run({ op: "state" }).then((r) => {
+      if (r.openWardrobe) go(1);
       if (r.state) set(r.state);
       else tell(r.error || "无法加载");
     });
@@ -690,6 +691,7 @@ function App() {
       c.op === "upgrade" ||
       c.op === "preferences" ||
       c.op === "profile" ||
+      (c.op === "backdrop" && c.action === "read") ||
       c.op === "save" ||
       c.op === "selectPet" ||
       c.op === "outfit" ||

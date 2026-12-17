@@ -32,11 +32,13 @@ Windows x64 执行 `npm run release:full` 可制作完整安装包。日常发�
 
 ## 离屏预览
 
-需要可用的 FFmpeg。`npm run preview:wardrobe` 导出换装和动作短片，`npm run preview:visit` 展示双端串门，`npm run mobility` 覆盖拖动与行走。输出在 `release/资料/预览/`。
+开发版在构建后可用 `node_modules\electron\dist\electron.exe . --wardrobe` 从未运行状态直接进入装扮页。
+
+预览短片需要可用的 FFmpeg。`npm run preview:wardrobe` 导出换装和动作短片，`npm run preview:visit` 展示双端串门，`npm run mobility` 覆盖拖动与行走。输出在 `release/资料/预览/`。
 
 ## 自定义动作
 
-现在就能在「装扮 → 更多装扮 → 导入宠物」使用 PNG、WebP 或 `.petpack`。单张图片只显示一帧。想自己做动画，建议每帧画在 192 × 208 的透明画布内，脚底对齐，按动作从左到右排成横条。准备待机 `idle`，还可以加行走 `walk`、挥爪 `wave` 和开心 `happy`。打包后导入即生效，在预览上拖动脚底位置，松手即保存。
+现在就能在「装扮 → 导入与动作 → 导入宠物」使用 PNG、WebP 或 `.petpack`。单张图片只显示一帧。想自己做动画，建议每帧画在 192 × 208 的透明画布内，脚底对齐，按动作从左到右排成横条。准备待机 `idle`，还可以加行走 `walk`、挥爪 `wave` 和开心 `happy`。打包后导入即生效，在预览上拖动脚底位置，松手即保存。
 
 已有 Codex 图集时用专用入口直接导入原图。工作、等待、查看回复、出门、到访和回家都能单独替换。详见[帧尺寸、横条替换和四轨打包方法](pet-authoring.md)。
 

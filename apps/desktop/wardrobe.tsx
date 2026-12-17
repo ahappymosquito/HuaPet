@@ -1,7 +1,14 @@
-// 本机装扮页。舞台选角和服装即时生效，按需展开其他角色、导入和动作编辑。
+// 本机装扮页。舞台选角和服装即时生效，名字与背景直接修改，按需展开导入和动作编辑。
 import React, { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Settings2, Upload } from "lucide-react";
-import { builtin, type Pet } from "../../packages/protocol";
+import {
+  Check,
+  ChevronDown,
+  Image as ImageIcon,
+  RotateCcw,
+  Settings2,
+  Upload,
+} from "lucide-react";
+import { builtin, petName, type Pet } from "../../packages/protocol";
 import { Portrait, Stage } from "./canvas";
 import {
   outfits,
@@ -63,31 +70,143 @@ export function OutfitPicker(props: PickerProps) {
   );
 }
 
+function NamePicker({ s: { pet }, run }: Props) {
+  const [draft, setDraft] = useState<string>();
+  const input = useRef<HTMLInputElement>(null);
+  const choices =
+    pet.skin === "citrus"
+      ? ["噜噜", "橙宝", "团团", "布丁"]
+      : pet.skin === "plum"
+        ? ["噜妹", "莓莓", "桃桃", "糯米"]
+        : ["小满", "年糕", "可可", "泡芙"];
+  const finish = (value?: string) => {
+    setDraft(undefined);
+    const result = petName.safeParse(value);
+    if (result.success && result.data !== pet.displayName)
+      void run({ op: "save", skin: pet.skin, name: result.data });
+  };
+  return (
+    <div
+      className="pet-name"
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) finish(draft);
+      }}
+      onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing) return;
+        if (e.key === "Escape") {
+          e.preventDefault();
+          input.current?.focus();
+          setDraft(undefined);
+        } else if (e.key === "Enter" && e.target === input.current) {
+          input.current.blur();
+        } else if (e.key === "ArrowDown" && e.target === input.current) {
+          e.preventDefault();
+          if (draft === undefined) setDraft(pet.displayName);
+          else e.currentTarget.querySelector("button")?.focus();
+        }
+      }}
+    >
+      <label htmlFor="pet-name">宠物名字</label>
+      <input
+        id="pet-name"
+        ref={input}
+        maxLength={18}
+        value={draft ?? pet.displayName}
+        onFocus={(e) => {
+          setDraft(draft ?? pet.displayName);
+          e.target.select();
+        }}
+        onClick={() => setDraft(draft ?? pet.displayName)}
+        onChange={(e) => setDraft(e.target.value)}
+        autoComplete="off"
+      />
+      <ChevronDown aria-hidden="true" size={15} />
+      {draft !== undefined && (
+        <div className="name-options" role="group" aria-label="推荐名字">
+          {choices.map((name) => (
+            <button
+              type="button"
+              key={name}
+              onClick={() => {
+                input.current?.focus();
+                finish(name);
+              }}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Backdrop({ run }: Pick<Props, "run">) {
+  const [image, setImage] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    void run({ op: "backdrop", action: "read" }).then((result) => {
+      setImage(result.backdrop ?? null);
+      setLoading(false);
+    });
+  }, []);
+  const change = async (action: "choose" | "reset") => {
+    const result = await run({ op: "backdrop", action });
+    if (result.backdrop !== undefined) setImage(result.backdrop);
+  };
+  return (
+    <>
+      {image && (
+        <img
+          className="custom-backdrop"
+          src={"data:image/webp;base64," + image}
+          alt=""
+          draggable={false}
+        />
+      )}
+      <div className="backdrop-controls">
+        <button onClick={() => void change("choose")} disabled={loading}>
+          <ImageIcon />
+          换背景
+        </button>
+        {image && (
+          <button
+            title="恢复默认背景"
+            aria-label="恢复默认背景"
+            onClick={() => void change("reset")}
+          >
+            <RotateCcw />
+          </button>
+        )}
+      </div>
+    </>
+  );
+}
+
 export function Wardrobe({ s, run }: Props) {
   const [more, expand] = useState(false);
-  const drawer = useRef<HTMLDetailsElement>(null);
+  const [greeting, replay] = useState(0);
+  const drawer = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (more) drawer.current?.scrollIntoView({ block: "nearest" });
   }, [more]);
   const p = s.pet;
-  const candidate = (skin: Exclude<Pet["skin"], "custom">) => {
-    if (p.skin === skin) return p;
-    const pet = builtin(skin);
-    return { ...pet, displayName: s.closet?.names?.[skin] ?? pet.displayName };
-  };
   const customName =
     p.skin === "custom" ? p.displayName : s.closet?.names?.custom;
-  const cast: LocalPet[] = [
-    p.skin === "citrus"
-      ? p
-      : { ...candidate("citrus"), outfit: s.closet?.outfit },
-    p.skin === "plum" ? p : { ...candidate("plum"), skirt: s.closet?.skirt },
-  ];
-  const guest = p.skin !== "citrus" && p.skin !== "plum";
+  const cast: LocalPet[] = (["citrus", "plum"] as const).map((skin) => {
+    if (p.skin === skin) return p;
+    const item = builtin(skin);
+    return {
+      ...item,
+      displayName: s.closet?.names?.[skin] ?? item.displayName,
+      ...(skin === "plum"
+        ? { skirt: s.closet?.skirt }
+        : { outfit: s.closet?.outfit }),
+    };
+  });
+  const guest = p.skin === "custom";
   if (guest) cast.splice(1, 0, p);
-  const choose = (skin: Pet["skin"]) => {
-    if (skin !== p.skin) void run({ op: "selectPet", skin });
-  };
+  const active = cast.some((item) => item.skin === p.skin);
   return (
     <section className="wardrobe" data-reduced={s.prefs.reduced}>
       <div
@@ -97,9 +216,12 @@ export function Wardrobe({ s, run }: Props) {
         data-selected={p.skin}
         data-guest={guest}
       >
-        <div className="spotlight" aria-hidden="true">
-          <i />
-        </div>
+        <Backdrop run={run} />
+        {active && (
+          <div className="spotlight" aria-hidden="true">
+            <i />
+          </div>
+        )}
         {cast.map((item) => {
           const selected = p.skin === item.skin;
           return (
@@ -109,9 +231,39 @@ export function Wardrobe({ s, run }: Props) {
               key={item.skin}
               aria-pressed={selected}
               aria-label={item.displayName}
-              onClick={() => choose(item.skin)}
+              onKeyDown={(e) => {
+                if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+                const next =
+                  e.key === "ArrowLeft"
+                    ? e.currentTarget.previousElementSibling
+                    : e.currentTarget.nextElementSibling;
+                if (
+                  next instanceof HTMLButtonElement &&
+                  next.classList.contains("performer")
+                ) {
+                  e.preventDefault();
+                  next.focus();
+                  next.click();
+                }
+              }}
+              onClick={() => {
+                const skin = item.skin;
+                if (skin !== "citrus" && skin !== "plum") return;
+                if (!selected) void run({ op: "selectPet", skin });
+                else if (!s.prefs.reduced) replay((n) => n + 1);
+              }}
             >
-              <Portrait p={item} greet={selected && !s.prefs.reduced} />
+              <Portrait
+                key={selected ? greeting : 0}
+                p={item}
+                casting={
+                  s.prefs.reduced
+                    ? undefined
+                    : selected
+                      ? "selected"
+                      : "waiting"
+                }
+              />
               <span>
                 {selected && <Check aria-hidden="true" />}
                 <b>{item.displayName}</b>
@@ -133,53 +285,37 @@ export function Wardrobe({ s, run }: Props) {
           choose={(skirt) => void run({ op: "skirt", skirt })}
         />
       )}
-      <details
-        ref={drawer}
-        className="fold"
-        onToggle={(e) => expand(e.currentTarget.open)}
-      >
-        <summary>
-          <Settings2 size={17} />
-          更多装扮
-          <ChevronDown size={17} />
-        </summary>
-        {more && (
-          <>
-            <div className="line alternatives">
-              {(["fox", "bun"] as const).map((skin) => (
-                <button
-                  key={skin}
-                  aria-pressed={skin === p.skin}
-                  onClick={() => choose(skin)}
-                >
-                  <Portrait p={candidate(skin)} />
-                  {candidate(skin).displayName}
-                </button>
-              ))}
-              {customName && (
-                <button
-                  aria-pressed={p.skin === "custom"}
-                  onClick={() => choose("custom")}
-                >
-                  {customName}
-                </button>
-              )}
-              <button onClick={() => void run({ op: "import" })}>
-                <Upload />
-                {customName ? "替换导入宠物" : "导入宠物"}
-              </button>
-            </div>
-            <ArtTools key={p.skin} s={s} run={run} />
-          </>
-        )}
-      </details>
+      <div className="wardrobe-tools" ref={drawer}>
+        <div className="line wardrobe-toolbar">
+          {active && <NamePicker key={p.skin} s={s} run={run} />}
+          {customName && !guest && (
+            <button
+              className="custom-choice"
+              onClick={() => void run({ op: "selectPet", skin: "custom" })}
+            >
+              {customName}
+            </button>
+          )}
+          <button
+            aria-expanded={more}
+            aria-controls="art-drawer"
+            onClick={() => expand(!more)}
+          >
+            <Settings2 />
+            导入与动作
+            <ChevronDown />
+          </button>
+        </div>
+        <div id="art-drawer" hidden={!more}>
+          {more && <ArtTools key={p.skin} s={s} run={run} />}
+        </div>
+      </div>
     </section>
   );
 }
 
 function ArtTools({ s, run }: Props) {
   const p = s.pet;
-  const [name, setName] = useState<string>();
   const [drag, setPoint] = useState<Pet["anchor"]>();
   const anchor = drag ?? p.anchor;
   const [slot, pickSlot] = useState<Slot>("idle");
@@ -193,14 +329,6 @@ function ArtTools({ s, run }: Props) {
       slot,
       frames: action === "strip" ? frames : 1,
       fps: action === "strip" ? fps : 1,
-    });
-  const save = (change: { name?: string; anchor?: Pet["anchor"] }) =>
-    run({
-      op: "save",
-      skin: p.skin,
-      name: p.displayName,
-      anchor: p.anchor,
-      ...change,
     });
   const point = (e: React.PointerEvent<HTMLDivElement>) => {
     const rect = e.currentTarget
@@ -216,6 +344,12 @@ function ArtTools({ s, run }: Props) {
     <>
       <div className="art-tools">
         <div className="line">
+          <button onClick={() => void run({ op: "import" })}>
+            <Upload />
+            {p.skin === "custom" || s.closet?.names?.custom
+              ? "替换导入宠物"
+              : "导入宠物"}
+          </button>
           <button onClick={() => applyArt("atlas")}>
             <Upload />
             导入 Codex 图集
@@ -310,7 +444,7 @@ function ArtTools({ s, run }: Props) {
             if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
             const anchor = point(e);
             setPoint(undefined);
-            void save({ anchor });
+            void run({ op: "save", skin: p.skin, anchor });
           }}
           onPointerCancel={() => setPoint(undefined)}
           onPointerMove={(e) => {
@@ -333,23 +467,7 @@ function ArtTools({ s, run }: Props) {
           </div>
         </div>
         <div>
-          <label>
-            宠物名字
-            <input
-              value={name ?? p.displayName}
-              maxLength={18}
-              onChange={(e) => setName(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.nativeEvent.isComposing)
-                  e.currentTarget.blur();
-              }}
-              onBlur={(e) => {
-                const name = e.target.value.trim();
-                setName(undefined);
-                if (name && name !== p.displayName) void save({ name });
-              }}
-            />
-          </label>
+          <strong>脚底位置</strong>
           <p>在预览上点选或拖动脚底位置。</p>
           <small>
             横向 {Math.round(anchor.x * 100)}% · 纵向{" "}

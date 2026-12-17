@@ -1,8 +1,8 @@
-// 绘制角色、选角挥手、在线标记、关心气泡和任务提示，处理像素命中、单击、拖拽及独立预览。
+// 绘制角色、选角待机、在线标记、关心气泡和任务提示，处理像素命中、单击、拖拽及独立预览。
 import type { Slot, LocalPet } from "./artwork";
 import React, { useEffect, useRef } from "react";
 import { Continuity } from "./continuity";
-import { drawCompanion, poseTransition } from "./companion";
+import { castingPose, drawCompanion } from "./companion";
 import type { Snapshot, Scene } from "./model";
 import type { BodyFrame } from "./physics";
 import { paint } from "./paint";
@@ -14,10 +14,10 @@ import { PetGesture, hitTarget, type Hits } from "./gesture";
 import { stageNotice, together } from "./attention";
 export function Portrait({
   p,
-  greet = false,
+  casting,
 }: {
   p: LocalPet;
-  greet?: boolean;
+  casting?: "selected" | "waiting";
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const track = p.tracks?.idle;
@@ -26,31 +26,59 @@ export function Portrait({
       ctx = canvas.getContext("2d")!;
     if (!track) {
       canvas.width = canvas.height = 256;
-      const animate =
-        greet &&
-        (p.skin === "citrus" || p.skin === "plum") &&
-        !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const motion =
+        casting && (p.skin === "citrus" || p.skin === "plum")
+          ? window.matchMedia("(prefers-reduced-motion: reduce)")
+          : undefined;
       const start = performance.now();
-      let raf = 0;
+      let raf = 0,
+        last = -Infinity;
       function draw(now: number) {
-        const ms = now - start;
-        const frame = animate
-          ? poseTransition(
-              "wave",
-              ms,
-              1300,
-              0,
+        const animate = motion && !motion.matches;
+        if (animate) {
+          raf = requestAnimationFrame(draw);
+          if (now - last < 1000 / 32 || document.hidden) return;
+        }
+        last = now;
+        const pose = animate
+          ? castingPose(
+              Math.max(0, now - start),
               p.skin === "plum" ? "plum" : (p.outfit ?? "berry"),
-              0,
-              false,
+              casting === "selected",
             )
-          : 0;
+          : undefined;
         ctx.clearRect(0, 0, 256, 256);
-        drawCompanion(ctx, p.skin, "rest", 0, 0, 1, frame, p.outfit, p.skirt);
-        if (animate && ms < 1300) raf = requestAnimationFrame(draw);
+        ctx.save();
+        if (pose) {
+          ctx.translate(128, 222);
+          ctx.rotate(pose.tilt);
+          ctx.scale(1, pose.breath);
+          ctx.translate(-128, -222);
+        }
+        drawCompanion(
+          ctx,
+          p.skin,
+          "rest",
+          0,
+          0,
+          1,
+          pose?.frame ?? 0,
+          p.outfit,
+          p.skirt,
+        );
+        ctx.restore();
       }
+      const refresh = () => {
+        cancelAnimationFrame(raf);
+        last = -Infinity;
+        draw(performance.now());
+      };
+      motion?.addEventListener("change", refresh);
       draw(start);
-      return () => cancelAnimationFrame(raf);
+      return () => {
+        motion?.removeEventListener("change", refresh);
+        cancelAnimationFrame(raf);
+      };
     }
     const img = new Image();
     img.onload = () => {
@@ -62,7 +90,7 @@ export function Portrait({
     return () => {
       img.onload = null;
     };
-  }, [track?.image, track?.frames, p.skin, p.outfit, p.skirt, greet]);
+  }, [track?.image, track?.frames, p.skin, p.outfit, p.skirt, casting]);
   return <canvas className="portrait" ref={ref} aria-label={p.displayName} />;
 }
 export function Stage({

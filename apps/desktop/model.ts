@@ -185,7 +185,14 @@ export const command = z.discriminatedUnion("op", [
   z.object({ op: z.literal("message"), pair: uuid, text: newMessage }),
   z.object({ op: z.literal("outfit"), outfit: z.enum(outfits) }),
   z.object({ op: z.literal("skirt"), skirt: z.enum(skirts) }),
-  z.object({ op: z.literal("selectPet"), skin }),
+  z.object({
+    op: z.literal("selectPet"),
+    skin: z.enum(["citrus", "plum", "custom"]),
+  }),
+  z.object({
+    op: z.literal("backdrop"),
+    action: z.enum(["read", "choose", "reset"]),
+  }),
   z.object({ op: z.literal("import") }),
   z.object({
     op: z.literal("ambient"),
@@ -254,8 +261,8 @@ export const command = z.discriminatedUnion("op", [
   z.object({
     op: z.literal("save"),
     outfit: z.enum(outfits).optional(),
-    name: petName,
-    anchor,
+    name: petName.optional(),
+    anchor: anchor.optional(),
     skin,
   }),
   z.object({
@@ -369,6 +376,8 @@ export type Bridge = {
     error?: string;
     code?: string;
     state?: Snapshot;
+    openWardrobe?: boolean;
+    backdrop?: string | null;
     update?: UpdateInfo;
   }>;
   listen: (fn: (state: Snapshot) => void) => void;

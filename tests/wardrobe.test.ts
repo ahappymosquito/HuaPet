@@ -1,4 +1,4 @@
-// 验证选角舞台的默认内容、即时保存、跨角色恢复和自定义素材隔离。
+// 验证选角舞台的互动、待机、即时保存、跨角色恢复和自定义背景隔离。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
@@ -8,6 +8,9 @@ import { Wardrobe } from "../apps/desktop/wardrobe";
 import { command } from "../apps/desktop/model";
 import { skirts, skirtNames } from "../apps/desktop/artwork";
 import { builtin, pet } from "../packages/protocol";
+import { castingPose } from "../apps/desktop/companion";
+import { importBackdrop } from "../apps/desktop/import-art";
+import sharp from "sharp";
 
 test("选角首页只展示两位主角、当前三套衣服和折叠入口", (t) => {
   const db = new Local(":memory:");
@@ -30,10 +33,13 @@ test("选角首页只展示两位主角、当前三套衣服和折叠入口", (t
   const first = render();
   assert.match(first, /class="spotlight"/);
   assert.match(first, /data-selected="citrus"/);
-  assert.match(first, /更多装扮/);
+  assert.match(first, /导入与动作/);
+  assert.match(first, /换背景/);
+  assert.match(first, /宠物名字/);
+  assert.match(first, /id="pet-name"[^>]+value="噜噜"/);
   assert.match(first, /草莓裤/);
   assert.doesNotMatch(first, /保存|橘子|雪团|PNG|Codex|试穿|帧率/);
-  assert.equal(first.match(/<button/g)?.length, 5);
+  assert.equal(first.match(/class="performer"/g)?.length, 2);
   assert.equal(first.match(/aria-pressed="true"/g)?.length, 2);
   db.selectPet("plum");
   for (const skirt of skirts) {
@@ -45,8 +51,74 @@ test("选角首页只展示两位主角、当前三套衣服和折叠入口", (t
     );
     assert.doesNotMatch(html, /草莓裤|保存/);
   }
-  db.selectPet("fox");
-  assert.match(render(), /data-selected="fox" data-guest="true"/);
+  for (const skin of ["fox", "bun"] as const) {
+    assert.equal(command.safeParse({ op: "selectPet", skin }).success, false);
+    db.set("pet", builtin(skin));
+    assert.doesNotMatch(render(), /橘子|雪团|spotlight/);
+  }
+});
+
+test("选中后循环挥手以外的小动作，候选角色也有独立的待机节奏", () => {
+  for (const style of ["plum", "berry", "melon", "orange"] as const) {
+    for (const selected of [true, false]) {
+      const frames = new Set<number>();
+      for (let ms = 1600; ms < 24000; ms += 50) {
+        const pose = castingPose(ms, style, selected);
+        if (typeof pose.frame === "number") frames.add(pose.frame);
+        assert.ok(
+          Math.abs(pose.tilt) < 0.03 && Math.abs(pose.breath - 1) < 0.01,
+        );
+      }
+      assert.ok(frames.size > 8);
+      assert.ok(
+        [...frames].some(
+          (i) => Math.floor(i / 6) === (style === "plum" ? 8 : 11),
+        ),
+      );
+    }
+  }
+  assert.notDeepEqual(
+    castingPose(3000, "berry", false),
+    castingPose(3000, "plum", false),
+  );
+});
+
+test("名字可独立编辑，背景只允许本机选择、读取和恢复", () => {
+  assert.ok(
+    command.safeParse({ op: "save", skin: "plum", name: "桃桃" }).success,
+  );
+  assert.ok(
+    !command.safeParse({ op: "save", skin: "plum", name: " " }).success,
+  );
+  for (const action of ["choose", "read", "reset"]) {
+    assert.deepEqual(
+      command.parse({ op: "backdrop", action, path: "ignored" }),
+      { op: "backdrop", action },
+    );
+  }
+  assert.ok(!command.safeParse({ op: "backdrop", action: "url" }).success);
+});
+
+test("舞台背景自动转正、居中裁剪和清除元数据，拒绝坏图及超限文件", async () => {
+  for (const format of ["png", "jpeg", "webp"] as const) {
+    const input = await sharp({
+      create: { width: 300, height: 400, channels: 3, background: "#d49063" },
+    })
+      .withMetadata({ orientation: 6 })
+      .toFormat(format)
+      .toBuffer();
+    const bytes = Buffer.from(await importBackdrop(input), "base64");
+    const meta = await sharp(bytes).metadata();
+    assert.equal(meta.format, "webp");
+    assert.equal(meta.width, 1760);
+    assert.equal(meta.height, 880);
+    assert.equal(meta.exif, undefined);
+  }
+  await assert.rejects(importBackdrop(Buffer.from("invalid")), /静态背景/);
+  await assert.rejects(
+    importBackdrop(Buffer.alloc(10 * 1024 * 1024 + 1)),
+    /10 MiB/,
+  );
 });
 
 test("切换角色保留各自的名字、脚底、服装和动作，导入素材不进入缩略信息或共享协议", (t) => {

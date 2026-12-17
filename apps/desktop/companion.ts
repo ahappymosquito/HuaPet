@@ -281,6 +281,34 @@ export function poseTransition(
   const u = (radius - hi) / (2 * radius);
   return { from, to, amount: u * u * (3 - 2 * u) };
 }
+// 两只角色的待机节奏错开。每段表演在站立帧衔接，服装缩略图不进入此时间轴。
+export function castingPose(
+  ms: number,
+  style: Outfit | "plum",
+  selected: boolean,
+) {
+  const sister = style === "plum";
+  const greet = selected && ms < 1300;
+  const clock = selected
+    ? Math.max(0, ms - 1300)
+    : ms * 0.82 + (sister ? 900 : 2100);
+  const beat = Math.floor(clock / 4600) % 4;
+  const t = clock % 4600;
+  const trick = beat === 1 ? (sister ? "peek" : "twist") : "kiss";
+  const special = beat === 1 || (selected && beat === 3);
+  const idleTime = special ? (Math.max(0, t - 1800) * 4600) / 2800 : t;
+  const frame = greet
+    ? poseTransition("wave", ms, 1300, 0, style, 0, false)
+    : special && t < 1800
+      ? poseTransition(trick, t, 1800, 0, style, 0, false)
+      : poseTransition("idle", idleTime, 4600, idleTime, style, 0, false);
+  const phase = ms * (sister ? 0.0031 : 0.0027) + (sister ? 1.5 : 0);
+  return {
+    frame,
+    tilt: Math.sin(phase * 0.5) * (selected ? 0.028 : 0.018),
+    breath: 1 + 0.009 * Math.sin(phase),
+  };
+}
 export function drawCompanion(
   c: Ink,
   skin: Pet["skin"],

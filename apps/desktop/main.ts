@@ -1,4 +1,4 @@
-// 管理置顶舞台、即时设置、配对信箱、Codex 唤起与接入确认、托盘和手势。
+// 管理置顶舞台、设置、天气关心、配对信箱、Codex 接入与唤起、托盘和手势。
 import {
   app,
   BrowserWindow,
@@ -43,7 +43,10 @@ import { Sync } from "./sync";
 import { CodexController } from "./codex-controller";
 import { activateCodex } from "./codex-app";
 import { demoOuting, journey } from "./journey";
-import { statusNames } from "./tasks";
+import { statusNames, taskNotice } from "./tasks";
+import { WeatherCare } from "./weather";
+import { readWeather } from "./weather-source";
+let weather: WeatherCare;
 let codex: CodexController;
 declare const UPDATE_KEY: string, DESKTOP_VERSION: string;
 const profile = process.env.HUAPET_PROFILE || "Pajamas";
@@ -313,6 +316,7 @@ function currentTrip() {
 function snapshot() {
   return {
     ...client.state(),
+    weather: weather.state(),
     desktopSize: desk.body.size,
     intro: db.get("hookIntro", false),
     pet: localPet(),
@@ -361,6 +365,7 @@ function notify() {
 function stageState(state: ReturnType<typeof snapshot>) {
   return {
     ...state,
+    weather: undefined,
     profile: undefined,
     peerProfile: undefined,
     mail: state.mail
@@ -368,6 +373,21 @@ function stageState(state: ReturnType<typeof snapshot>) {
       .slice(0, 1)
       .map((m) => ({ ...m, text: undefined })),
   };
+}
+function hintWeather() {
+  if (
+    quitting ||
+    !weather.state()?.suggestion ||
+    locked ||
+    hidden ||
+    currentTrip()?.current ||
+    !desk.canHint(performance.now()) ||
+    taskNotice(codex.state)?.urgent ||
+    notificationsBusy()
+  )
+    return;
+  const hint = weather.takeHint();
+  if (hint) play({ motion: "quilt", hint });
 }
 function play(scene: Scene) {
   if (quitting) return;
@@ -543,6 +563,14 @@ async function execute(
     db.set("profile", { ...db.profile, ...c.patch });
     notify();
     if (client.pair) void client.sync();
+    return {};
+  }
+  if (c.op === "weather") {
+    void weather.configure(c.city);
+    return {};
+  }
+  if (c.op === "care") {
+    weather.act(c, (pair, text) => client.message(pair, text));
     return {};
   }
   if (c.op === "message") {
@@ -768,6 +796,10 @@ function makeClient() {
 }
 async function start() {
   db = new Local(join(app.getPath("userData"), "home.sqlite"));
+  weather = new WeatherCare(db, readWeather, () => {
+    notify();
+    hintWeather();
+  });
   if (!db.get("introduced", false)) db.set("hookIntro", true);
   client = makeClient();
   const staged = db.get("upgradePending", "");
@@ -920,6 +952,7 @@ async function start() {
   });
   powerMonitor.on("resume", () => {
     visibility();
+    void weather.tick();
     void client.sync();
   });
   setInterval(visibility, 1100);
@@ -954,8 +987,11 @@ async function start() {
     const now = performance.now();
     if (!quitting && now - lastPulse > 45) desk.tick(now, hosting);
   }, 50);
+  void weather.tick();
   setInterval(() => {
-    if (db.prune()) notify();
+    if (db.prune() || (weather.state() && !client.server)) notify();
+    void weather.tick();
+    hintWeather();
     void client.sync();
   }, 60000);
   client.connect();

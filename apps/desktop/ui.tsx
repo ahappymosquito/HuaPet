@@ -1,4 +1,4 @@
-// HuaPet 小窝与舞台入口，连接侧栏资料、即时设置、配对向导和双人信箱。
+// HuaPet 小窝与舞台入口，连接资料、设置、天气关心、配对向导和双人信箱。
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -18,6 +18,7 @@ import {
 import { dress, prepareTransition } from "./companion";
 import { routines } from "./exchange";
 import { Stage, Portrait } from "./canvas";
+import { WeatherCard, WeatherSettings } from "./weather-panel";
 import { wardrobe } from "./artwork";
 import { CodexSettings, HookDemo, OutfitPicker } from "./pairing";
 import {
@@ -929,6 +930,7 @@ function App() {
                   <Stage state={s} scene={scene} />
                 )}
               </section>
+              <WeatherCard s={s} run={run} />
               <div className="row title">
                 <h2>陪它玩一会儿</h2>
                 <button onClick={() => page(1)}>
@@ -973,6 +975,7 @@ function App() {
           {tab === 5 && (
             <>
               <Personalization s={s} run={run} />
+              <WeatherSettings s={s} run={run} />
               <UpdateSettings run={run} />
             </>
           )}
@@ -1131,6 +1134,7 @@ function App() {
           )}
           {tab === 3 && (
             <>
+              <WeatherCard s={s} run={run} inbox />
               <Mailbox
                 key={s.pair ?? "local"}
                 s={s}

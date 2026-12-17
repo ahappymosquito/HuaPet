@@ -1,4 +1,4 @@
-/* HuaPet 双人桌宠的侧栏身份、即时设置、配对向导、限时信箱和透明舞台。 */
+/* HuaPet 双人桌宠的侧栏身份、即时设置、天气关心、配对向导、信箱和透明舞台。 */
 :root {
   --sky: #db9161;
   --primary: #974124;
@@ -827,6 +827,40 @@ output {
 .fold + .updating {
   margin-top: 0;
   border-top: 0;
+}
+.weather-settings[open] {
+  padding-bottom: 16px;
+}
+.weather-settings summary small {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.weather-settings form {
+  margin: 12px 0;
+}
+.weather-settings input {
+  flex: 1;
+  min-width: 130px;
+  margin: 0;
+}
+.weather-card {
+  margin: 14px 0;
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: var(--tint);
+  overflow-wrap: anywhere;
+}
+.weather-card .line,
+.weather-settings .line {
+  flex-wrap: wrap;
+}
+.weather-card .line > svg {
+  color: var(--primary);
+}
+.weather-card p,
+.weather-settings p {
+  margin: 6px 0 12px;
 }
 .mail-head {
   padding: 0 0 16px;

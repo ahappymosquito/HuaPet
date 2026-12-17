@@ -1,4 +1,4 @@
-// 桌面窗口共享的即时设置、身份、限时消息、Codex 联动和装扮命令，不含中转凭据。
+// 桌面窗口共享的设置、天气关心、身份、限时消息、Codex 联动和装扮命令，不含中转凭据。
 import { displayModes } from "./tasks";
 import { slotNames, outfits, type LocalPet, type Slot } from "./artwork";
 import type { BodyFrame } from "./physics";
@@ -187,6 +187,26 @@ const schedule = z.object({
 });
 export type Schedule = z.infer<typeof schedule>;
 export const command = z.discriminatedUnion("op", [
+  // null 关闭，空串使用本机网络位置，其余为用户指定的城市。
+  z
+    .object({
+      op: z.literal("weather"),
+      city: z
+        .string()
+        .trim()
+        .max(60)
+        .regex(/^[\p{L}\p{M} .,'·，-]*$/u)
+        .nullable(),
+    })
+    .strict(),
+  z
+    .object({
+      op: z.literal("care"),
+      pair: uuid,
+      reading: uuid,
+      action: z.enum(["send", "skip"]),
+    })
+    .strict(),
   z.object({ op: z.literal("preferences"), patch: prefs.partial().strict() }),
   z.object({ op: z.literal("profile"), patch: profile.partial() }),
   z.object({ op: z.literal("message"), pair: uuid, text: shortText }),
@@ -288,6 +308,7 @@ export type Mail = Letter & {
   pending?: boolean;
 };
 export type Snapshot = {
+  weather?: import("./weather").WeatherState;
   profile?: z.infer<typeof profile>;
   peerProfile?: z.infer<typeof profile>;
   messages?: boolean;
@@ -317,7 +338,13 @@ export type Snapshot = {
 export type Interaction = Letter["kind"] | NonNullable<Letter["answer"]>;
 // 舞台只从本机 Snapshot 取角色，互动指令不能携带另一端的形象。
 export type Scene =
-  | { motion: Motion; exchange?: never; letterId?: never; slot?: Slot }
+  | {
+      motion: Motion;
+      exchange?: never;
+      letterId?: never;
+      slot?: Slot;
+      hint?: string;
+    }
   | { motion: Interaction; exchange: "in" | "out"; letterId?: string };
 declare global {
   interface Window {

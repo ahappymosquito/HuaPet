@@ -1,4 +1,4 @@
-// 构建桌面程序、独立 Hook 与素材，完整构建同时打包中转并更新本机便携版。
+// 构建桌面程序、独立 Hook 与含补帧的图集，完整构建同时打包中转并更新本机便携版。
 import "./build-hook.mjs";
 import { readFileSync } from "node:fs";
 const signing = process.platform === "win32" ? await import("./signing.mjs") : undefined;
@@ -10,6 +10,7 @@ import { build } from "esbuild";
 import { mkdir, writeFile, copyFile, cp } from "node:fs/promises";
 import { createCanvas, Path2D } from "@napi-rs/canvas";
 import pngToIco from "png-to-ico";
+import sharp from "sharp";
 import { tsImport } from "tsx/esm/api";
 const { costume } = await tsImport("./costume.ts", import.meta.url);
 const { drawCompanion, dress } = await tsImport(
@@ -79,7 +80,17 @@ await Promise.all([
 Object.assign(globalThis, { Path2D });
 const texture = await costume();
 dress(texture);
-await copyFile("apps/desktop/art/frames.png", "dist/costume.png");
+// 直接编码画布的预乘 RGBA，避免重复编解码或重新量化原画的调色板。
+await sharp(texture.data(), {
+  raw: {
+    width: texture.width,
+    height: texture.height,
+    channels: 4,
+    premultiplied: true,
+  },
+})
+  .png({ compressionLevel: 9 })
+  .toFile("dist/costume.png");
 const icon = createCanvas(256, 256);
 drawCompanion(icon.getContext("2d"), "citrus", "wave", 0, 0, 1, 9);
 const home = createCanvas(1440, 520);

@@ -1,4 +1,4 @@
-// 从离屏舞台验证任务提醒及点击范围、装扮配色、Hook 试穿、刷新节奏、动作连续性和信件。
+// 离屏验证补帧图集、装扮配色、任务提醒与试穿、刷新节奏、动作连续性和信件。
 import { hitTarget, type Hits } from "../apps/desktop/gesture";
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
@@ -21,6 +21,8 @@ import {
   drawCompanion,
   dress,
   frameCount,
+  columns,
+  originalFrames,
   frameSize as cell,
 } from "../apps/desktop/companion";
 import { costume } from "../scripts/costume";
@@ -48,7 +50,7 @@ test("图集每格都包含完整角色，透明边距不会采到相邻格", ()
     }
   }
 });
-test("四套服饰的每项表演都有多格原画，时间轴覆盖整张图集", () => {
+test("四套服饰的每项表演都有多格姿势，时间轴覆盖整张图集", () => {
   for (const style of [...outfits, "plum"] as const) {
     const used = new Set();
     for (const motion of [
@@ -73,6 +75,49 @@ test("四套服饰的每项表演都有多格原画，时间轴覆盖整张图�
       assert.ok(frames.size >= 2, motion);
     }
     assert.equal(used.size, frameCount, style);
+  }
+});
+test("待机和步态各 12 格，挥爪和两组任务动作各 10 格，补帧与原画内容不同", () => {
+  const ctx = atlas.getContext("2d");
+  const counts = { idle: 12, walk: 12, wave: 10, code: 10, read: 10 };
+  for (const [group, style] of ([...outfits, "plum"] as const).entries()) {
+    const added = new Set<number>();
+    for (const motion of Object.keys(counts) as (keyof typeof counts)[]) {
+      const len = motion === "idle" ? 4600 : duration(motion);
+      const frames = new Set<number>();
+      for (let step = 0; step < 1000; step++) {
+        const t = step / 1000;
+        if (motion !== "idle" && motion !== "walk" && (t < 0.025 || t >= 0.975))
+          continue;
+        const f = poseFrame(
+          motion,
+          t * len,
+          len,
+          t * len,
+          style,
+          (t * 84) / 256,
+          false,
+        );
+        frames.add(f);
+        if (f >= originalFrames) added.add(f);
+      }
+      const poses = new Set<string>();
+      for (const f of frames) {
+        const x = (group * columns + (f % columns)) * cell;
+        const y = Math.floor(f / columns) * cell;
+        poses.add(
+          createHash("sha256")
+            .update(ctx.getImageData(x, y, cell, cell).data)
+            .digest("hex"),
+        );
+      }
+      assert.equal(poses.size, counts[motion], style + " " + motion);
+    }
+    assert.equal(added.size, 24);
+    assert.equal(
+      poseFrame("walk", 720, 720, 720, style, 84 / 256, false),
+      poseFrame("walk", 0, 720, 0, style, 0, false),
+    );
   }
 });
 function render(scale = 1) {
@@ -203,8 +248,15 @@ test("挥爪的换格幅度分摊到多个刷新周期，躯干保持不透明",
   const { view, frame } = render();
   view.pet = builtin("citrus");
   view.scene = { motion: "wave" };
-  // 挥爪铺满动作中间 95% 的时间，共 16 拍，检查第一拍到第二拍。
-  const boundary = duration("wave") * (0.025 + 0.95 / 16);
+  // 从播放表找实际的首次抬爪，避免调整节拍后采样窗口跨越两次换格。
+  const length = duration("wave");
+  let boundary = Math.ceil(length * 0.025);
+  while (
+    boundary < length &&
+    poseFrame("wave", boundary, length, boundary, "berry", 0, false) === 6
+  )
+    boundary++;
+  assert.ok(boundary < length);
   const difference = (a: Buffer, b: Buffer) => {
     let delta = 0;
     for (let i = 0; i < a.length; i++) delta += Math.abs(a[i] - b[i]);

@@ -1,11 +1,14 @@
-// 按时间或步幅选择脚底对齐的原画，处理噜妹裙装配色与换格混合，保留狐狸和兔子的矢量绘制。
+// 按时间或步幅选择原画和补帧，处理噜妹裙装配色与换格混合，保留狐狸和兔子的矢量绘制。
 import { animal, type Ink, type Pose } from "../../packages/animals";
 import type { Pet } from "../../packages/protocol";
 import { outfits, type Outfit, type Skirt } from "./artwork";
 import type { Motion } from "./model";
 export const frameSize = 176,
-  frameCount = 180,
+  originalFrames = 180,
+  frameCount = originalFrames + 24,
   columns = 6;
+// 保留前 30 行的旧编号。追加的四行按每套装扮连续编址。
+export const extra = { idle: 180, walk: 186, wave: 192, code: 196, read: 200 };
 let sheet: CanvasImageSource;
 let layer: Ink;
 let makeCanvas: () => HTMLCanvasElement;
@@ -23,7 +26,7 @@ export function dress(texture: CanvasImageSource) {
 
 // 在 176 像素原画坐标中避开低头时的帽檐、手中道具和遮住裙子的被子、浴桶。
 function fabricArea(index: number, x: number, y: number) {
-  const row = Math.floor(index / columns),
+  const row = index >= extra.read ? 5 : Math.floor(index / columns),
     pose = index % columns;
   if (row === 21 || row === 22) return false;
   if (row === 2) return y >= [132, 108, 94, 110, 110, 132][pose];
@@ -109,25 +112,27 @@ function skirtFrame(index: number, skirt: Skirt, x: number, y: number) {
   return canvas;
 }
 
-// 每组 6 幅。数字是从 0 开始的列号，重复的数字让表情多停一拍。
-function row(index: number, order = "012345") {
-  return [...order].map((n) => index * columns + Number(n));
+// 数字取原画，A–F 取该动作的补帧，重复字符保留停顿。
+function row(index: number, order = "012345", start = 0) {
+  return [...order].map((n) =>
+    n >= "A" ? start + n.charCodeAt(0) - 65 : index * columns + Number(n),
+  );
 }
-const wave = row(1, "0121212333444215"),
+const wave = row(1, "0A1B2B1B2B1B2C333D4442B1A5", extra.wave),
   bow = row(7, "011233324455"),
   dance = row(11, "0122134431");
 const clips: Record<Motion, number[]> = {
   idle: row(0),
-  walk: row(3),
-  zoom: row(3, "123450"),
+  walk: row(3, "0A1B2C3D4E5F", extra.walk),
+  zoom: row(3, "1B2C3D4E5F0A", extra.walk),
   wave,
   jump: row(2),
   cheer: row(2),
   held: row(2, "3443"),
   air: row(2, "2343"),
   land: row(2, "45501"),
-  code: row(4, "001212323232212344555410"),
-  read: row(5, "00011121233344455541"),
+  code: row(4, "00A1B2B1B2C3C2C3C2C3C2B1B2C3D44455554D3C2B1A0", extra.code),
+  read: row(5, "000111A22BB333C444555544D10", extra.read),
   spin: row(6, "00123455"),
   twist: dance,
   wiggle: row(6, "1233321"),
@@ -171,7 +176,7 @@ const clips: Record<Motion, number[]> = {
   tea: row(10, "12234435"),
   nap: row(9, "01234455"),
   music: row(11, "122143445"),
-  pat: row(1, "123424"),
+  pat: row(1, "1B2C3D424", extra.wave),
   kiss: row(10, "122344445"),
   thanks: bow,
   cuddle: row(10, "01123335"),
@@ -179,10 +184,10 @@ const clips: Record<Motion, number[]> = {
   nuzzle: row(10, "23355532"),
 };
 const idle = {
-  orange: row(0, "0000000000001122233333444555555000000"),
-  berry: row(0, "00000000011122333344455544000000000"),
-  melon: row(0, "00000001122233333444555100000000000"),
-  plum: row(0, "00000000112222333444555421000000000"),
+  orange: row(0, "0000000000A11B22C3333D44E55555F000000", extra.idle),
+  berry: row(0, "00000000A11B22C333D44E555E4F0000000", extra.idle),
+  melon: row(0, "000000A11B22C3333D44E555F1A00000000", extra.idle),
+  plum: row(0, "0000000A11B222C33D44E55E4F2B1A00000", extra.idle),
 };
 const cycles: Partial<Record<Motion, number>> = {
   wave: 1,
@@ -255,7 +260,7 @@ export function poseTransition(
   stride: number,
   asleep: boolean,
 ): number | Transition {
-  // 在换格前后各取 24 ms。行走按实际步幅取样，停步时不靠时间继续走。
+  // 短互动中的挥爪也要留出完整姿势，混合区间不能跨过相邻两次换格。
   const at = (offset: number) =>
     poseFrame(
       m,
@@ -266,7 +271,12 @@ export function poseTransition(
       Math.max(0, stride + (m === "walk" ? (offset * 84) / (720 * 256) : 0)),
       asleep,
     );
-  const radius = 24;
+  const radius =
+    m === "wave" || m === "flower" || m === "code" || m === "read"
+      ? Math.min(36, (length * 0.45) / (clips[m].length * (cycles[m] ?? 1)))
+      : m === "idle"
+        ? 36
+        : 24;
   const from = at(-radius),
     to = at(radius);
   if (from === to) return from;

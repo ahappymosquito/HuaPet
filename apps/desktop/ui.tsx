@@ -1,4 +1,4 @@
-// HuaPet 小窝、装扮与舞台入口，连接双人状态、设置、正式版更新、天气关心、配对向导和信箱。
+// HuaPet 小窝、装扮与舞台入口，连接双人状态、设置、正式版更新、天气关心、配对与 Codex 联动、信箱。
 import { Pair } from "./friends";
 import { PairPresence } from "./teammates";
 import React, { useEffect, useState } from "react";
@@ -22,7 +22,7 @@ import { Stage } from "./canvas";
 import { UpdateButton } from "./update-button";
 import { WeatherCard, WeatherSettings } from "./weather-panel";
 import { Wardrobe } from "./wardrobe";
-import { CodexSettings, HookDemo } from "./pairing";
+import { CodexSettings } from "./pairing";
 import {
   Identity,
   Personalization,
@@ -922,10 +922,7 @@ function App() {
           {tab === 4 && (
             <>
               {s.codex && !friends && (
-                <>
-                  <HookDemo s={s} run={run} />
-                  <CodexSettings state={s.codex} run={run} />
-                </>
+                <CodexSettings s={s} state={s.codex} run={run} />
               )}
               <div hidden={!!s.codex && !friends}>
                 <Pair s={s} run={run} page={page} />

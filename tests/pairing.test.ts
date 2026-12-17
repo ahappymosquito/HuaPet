@@ -1,4 +1,4 @@
-// 验证双人状态、配对流程、消息与 Codex 提示的优先级、点击目标、个人设置、服装选择和首次接入。
+// 验证角色名与双人状态、配对流程、消息与 Codex 提示的优先级、点击目标、个人设置、服装选择和首次接入。
 import { stageNotice } from "../apps/desktop/attention";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -38,7 +38,21 @@ test("自己始终在线，只有当前伙伴的实时连接能让石像亮起",
   const waiting = render({});
   assert.match(waiting, /data-player="me" data-active="true"/);
   assert.match(waiting, /data-player="partner" data-active="false"/);
-  assert.match(waiting, /待连接/);
+  assert.match(
+    waiting,
+    /data-skin="citrus".*噜噜.*data-skin="plum".*撸妹.*待连接/,
+  );
+  assert.equal(waiting.match(/class="portrait"/g)?.length, 2);
+  db.savePet({ ...db.localPet, displayName: "大橘" });
+  db.selectPet("plum");
+  db.savePet({ ...db.localPet, displayName: "小花" });
+  const swapped = render({ pet: db.localPet, closet: db.closet });
+  assert.match(
+    swapped,
+    /data-active="true"[^>]+data-skin="plum".*小花.*data-active="false"[^>]+data-skin="citrus".*大橘/,
+  );
+  db.selectPet("citrus");
+  assert.match(render({ pet: db.localPet, closet: db.closet }), /大橘.*小花/);
   assert.doesNotMatch(waiting, /另一半|lucide-heart/);
   const pair = "current";
   const duet = {
@@ -213,7 +227,7 @@ test("审批、提问与来信同时到达时，显示内容和点击目标一�
     );
   }
 });
-test("三款缩略图都能单独选中，首次演示只展示经典噜噜", (t) => {
+test("三款缩略图都能单独选中，Codex 演示随当前角色切换且可重播", (t) => {
   const db = new Local(":memory:");
   t.after(() => db.db.close());
   const s: Snapshot = {
@@ -240,20 +254,12 @@ test("三款缩略图都能单独选中，首次演示只展示经典噜噜", (t
   const demo = renderToStaticMarkup(
     createElement(HookDemo, { s: { ...s, intro: true }, run }),
   );
-  assert.ok(demo.includes("经典噜噜演示"));
+  assert.match(demo, /噜噜的任务演示.*跳过演示.*处理中/);
   assert.equal(demo.match(/<canvas/g)?.length, 1);
-  for (const label of [
-    "跳过演示",
-    "处理中",
-    "请确认审批",
-    "等你回复",
-    "有回复",
-  ])
-    assert.ok(demo.includes(label));
   const other = renderToStaticMarkup(
     createElement(HookDemo, { s: { ...s, pet: builtin("plum") }, run }),
   );
-  assert.equal(other, "");
+  assert.match(other, /撸妹的任务演示.*预览任务提醒/);
   assert.equal(peerName(s), "待配对");
   const settings = renderToStaticMarkup(
     createElement(Personalization, { s, run }),
@@ -318,11 +324,26 @@ test("本机试穿保留昵称、横条、设置和配对，其他角色不能�
   assert.throws(() => db.setOutfit("berry"), /选用噜噜/);
   assert.deepEqual(db.get("artwork", null), { ...art, outfit: "melon" });
 });
-test("未安装时提示两个范围和审核步骤，监听后可自检，显示真实事件时间", () => {
+test("未安装时提示两个范围和审核步骤，监听后可自检，显示真实事件时间", (t) => {
+  const db = new Local(":memory:");
+  t.after(() => db.db.close());
+  const s: Snapshot = {
+    pet: db.localPet,
+    prefs: db.prefs,
+    online: false,
+    actionsOnly: true,
+    mail: [],
+    pending: 0,
+  };
   const run = async () => assert.fail("查看指引不应修改 Hook");
-  const render = (installed?: string, runtime: "node" | "exe" = "node") =>
+  const render = (
+    installed?: string,
+    runtime: "node" | "exe" = "node",
+    overrides: Partial<NonNullable<Snapshot["codex"]>> = {},
+  ) =>
     renderToStaticMarkup(
       createElement(CodexSettings, {
+        s,
         state: {
           enabled: !!installed,
           listening: !!installed,
@@ -330,6 +351,7 @@ test("未安装时提示两个范围和审核步骤，监听后可自检，显�
           runtime,
           tasks: [],
           last: installed ? 1 : undefined,
+          ...overrides,
         },
         run,
       }),
@@ -339,10 +361,26 @@ test("未安装时提示两个范围和审核步骤，监听后可自检，显�
     "仅接入指定项目",
     "一键接入 Codex",
     "/hooks",
-    "尚未收到真实事件",
+    "连接本机 Codex",
   ])
     assert.ok(initial.includes(label));
-  assert.match(initial, /<button disabled="">本机自检/);
+  assert.doesNotMatch(initial, /本机自检|移除花伴 Hook|暂停联动/);
+  const pending = render("project", "node", { last: undefined });
+  assert.match(pending, /等待首次任务.*hook-help" open=""/);
+  assert.match(
+    render("project", "node", { enabled: false, listening: false }),
+    /联动已暂停.*恢复联动/,
+  );
+  assert.match(
+    render("project", "node", { listening: false }),
+    /本机通道未连接.*重新接入并自检/,
+  );
+  assert.match(
+    render("project", "node", {
+      tasks: [{ status: "waiting", key: 2, at: 99 }],
+    }),
+    /本机任务.*任务 2 · 请确认审批.*忽略本轮/,
+  );
   const live = render("project/.codex/hooks.json");
   for (const label of ["简短状态", "仅数量", "关闭提示", "打开 Codex"])
     assert.ok(live.includes(label));

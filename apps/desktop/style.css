@@ -1,4 +1,4 @@
-/* HuaPet 侧栏身份、双人传球状态与更新入口、聚光灯选角、即时设置、天气关心、配对向导、信箱和透明舞台。 */
+/* HuaPet 侧栏身份、双宠在线状态与更新入口、聚光灯选角、即时设置、天气关心、配对与 Codex 联动、信箱和透明舞台。 */
 :root {
   --sky: #db9161;
   --primary: #974124;
@@ -262,49 +262,57 @@ footer .update-icon:disabled {
   width: 100%;
   color: var(--ink);
   text-align: center;
+  position: relative;
 }
-.players {
-  grid-column: 1 / -1;
+.player {
+  position: relative;
+  min-width: 0;
+}
+.player .portrait {
+  display: block;
   width: 100%;
   height: auto;
-  margin-bottom: 2px;
-  --suit: #f8a52d;
-  --edge: #673713;
-  --trim: #fff1ba;
+  aspect-ratio: 1;
+  margin: 0 auto -4px;
+  transition: filter 0.38s;
 }
-.players [data-player="partner"] {
-  --suit: #5bc8be;
-  --edge: #154854;
-  --trim: #ddfff2;
+.player[data-active="false"] .portrait {
+  filter: grayscale(1) brightness(0.86) contrast(0.86);
 }
-.players [data-active="false"] {
-  --suit: #c3c7c9;
-  --edge: #64696e;
-  --trim: #e1e4e4;
+.team-ball {
+  position: absolute;
+  left: 45%;
+  top: 18%;
+  width: 10%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 30% 30%, #fff6ca 3%, transparent 30%),
+    linear-gradient(40deg, #eb8c32 42%, #fff3c9 42% 57%, #ec8b34 57%);
+  box-shadow: inset -1px -2px 2px #a6562166;
 }
 @media (prefers-reduced-motion: no-preference) {
   .team-pass {
-    transform-origin: 73px 11px;
-    animation: pass-ball 1.3s linear infinite alternate;
+    animation: pass-ball 1.55s linear infinite alternate;
   }
 }
 @keyframes pass-ball {
   0%,
   12% {
-    transform: translate(-11px, 11px) rotate(-70deg);
+    transform: translate(-70%, 90%) rotate(-70deg);
   }
   31% {
-    transform: translate(-6px, 3px) rotate(-35deg);
+    transform: translate(-35%, 18%) rotate(-35deg);
   }
   50% {
-    transform: translate(-1px, 0);
+    transform: translate(0, -5%);
   }
   69% {
-    transform: translate(4px, 3px) rotate(35deg);
+    transform: translate(35%, 18%) rotate(35deg);
   }
   88%,
   100% {
-    transform: translate(9px, 11px) rotate(70deg);
+    transform: translate(70%, 90%) rotate(70deg);
   }
 }
 .player b {
@@ -780,29 +788,55 @@ output {
   margin: 12px 0;
 }
 .hook-demo {
-  display: grid;
-  grid-template-columns: 30% minmax(0, 1fr);
-  gap: 16px;
-  padding: 16px;
-  border-radius: 18px;
-  border: 1px solid var(--line);
-  background: var(--paper);
+  text-align: center;
 }
 .hook-stage {
   position: relative;
+  height: 132px;
   overflow: hidden;
-  min-height: 208px;
-  border-radius: 12px;
-  background: #ffead1 url("./room.png") 76% center / auto 100% no-repeat;
+  background: radial-gradient(
+    ellipse 42% 5% at 50% 91%,
+    #a8662a4d,
+    transparent
+  );
 }
 .hook-stage .stage {
   position: absolute;
-  width: 242px;
-  height: 242px;
+  width: 250px;
+  height: 250px;
   left: 50%;
   transform: translateX(-50%);
-  bottom: -14px;
-  cursor: default;
+  bottom: -26px;
+  pointer-events: none;
+}
+.hook-demo button {
+  padding: 4px 6px;
+  font-size: 13px;
+  color: var(--primary);
+}
+.hook-demo svg {
+  width: 14px;
+}
+.hook-overview {
+  grid-template-columns: 30% minmax(0, 1fr);
+  padding: 12px 4%;
+  gap: 5%;
+}
+.hook-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 12px 0 4px;
+  gap: 4px;
+}
+.hook-actions button {
+  padding-inline: 10px;
+}
+.hook-actions .primary {
+  margin: 0;
+}
+.hook-overview small {
+  margin-top: 4px;
 }
 .wardrobe {
   container-type: inline-size;
@@ -940,8 +974,8 @@ output {
   transform: scale(0.83);
   filter: brightness(0.74) saturate(0.8);
   transition:
-    transform 260ms ease-out,
-    filter 260ms;
+    transform 400ms cubic-bezier(0.22, 0.7, 0.28, 1),
+    filter 360ms;
 }
 .performer:is(:hover, :focus-visible) .portrait {
   transform: scale(0.91);
@@ -1028,7 +1062,7 @@ output {
 }
 .pet-name input {
   width: clamp(150px, 28cqw, 228px);
-  padding: 7px 32px 7px 12px;
+  padding: 7px 12px;
   margin: 0;
   border-color: var(--line);
   background: var(--paper);
@@ -1037,28 +1071,11 @@ output {
   outline: 2px solid var(--sky);
   outline-offset: 0;
 }
-.pet-name > svg {
+.pet-name [role="alert"] {
   position: absolute;
-  right: 10px;
-  color: var(--muted);
-  pointer-events: none;
-}
-.name-options {
-  position: absolute;
-  bottom: calc(100% + 6px);
+  top: 100%;
   right: 0;
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  width: clamp(150px, 28cqw, 228px);
-  padding: 5px;
-  background: white;
-  border-radius: 12px;
-  border: 1px solid var(--line);
-  box-shadow: 0 6px 24px #521f1526;
-  z-index: 2;
-}
-.name-options button {
-  padding: 7px 4px;
+  color: var(--red);
 }
 .outfit-picker {
   display: grid;
@@ -1125,45 +1142,6 @@ output {
     gap: 4px;
   }
 }
-.hook-demo {
-  align-items: center;
-  margin-bottom: 20px;
-}
-.hook-demo h2 {
-  margin-top: 6px;
-}
-.hook-demo button {
-  margin-top: 8px;
-  padding-left: 0;
-  color: var(--primary);
-}
-.demo-progress {
-  display: flex;
-  gap: 5px;
-}
-.demo-progress span {
-  width: 32px;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--line);
-}
-.demo-progress [data-active="true"] {
-  background: var(--primary);
-}
-.hook-overview h2 {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.hook-overview h2 svg {
-  color: var(--primary);
-}
-.hook-overview small {
-  margin-top: 5px;
-}
-.hook-settings p {
-  margin: 12px 0;
-}
 .hook-settings .line {
   flex-wrap: wrap;
   gap: 8px;
@@ -1195,7 +1173,7 @@ output {
   padding: 6px 12px;
   background: var(--tint);
 }
-.hook-settings .help button,
+.hook-help button,
 .size-setting .row button {
   background: var(--tint);
   color: var(--primary);
@@ -1207,12 +1185,9 @@ output {
   padding: 2px 4px;
   border-radius: 4px;
 }
-.hook-settings select {
-  flex-shrink: 0;
-}
-.hook-settings label.row {
+.hook-settings .team-option input {
+  flex: none;
   margin: 0;
-  padding: 18px 0;
 }
 .task-line {
   padding: 6px 0;
@@ -1270,23 +1245,12 @@ output {
 .fold .row:last-child {
   border: 0;
 }
-.fold input[type="checkbox"],
-.hook-overview input[type="checkbox"] {
+.fold input[type="checkbox"] {
   margin: 0;
   cursor: pointer;
 }
-.fold.help {
-  margin-top: 18px;
-  padding: 0 16px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--paper);
-}
-.fold.help[open] {
-  padding-bottom: 16px;
-}
-.fold.help button {
-  margin-left: 26px;
+.hook-help button {
+  margin: 0 0 14px 26px;
 }
 .fold + .updating {
   margin-top: 0;

@@ -1,7 +1,13 @@
-// 配对页的首次经典噜噜演示、Codex 连接状态、人工审批提醒和审核帮助。
+// 用当前桌宠预览 Codex 事件，按接入进度展示下一步、本机任务、提醒偏好与 Hook 管理。
 import React, { useEffect, useState } from "react";
-import { ChevronDown, CircleHelp, CircleCheck, Plug } from "lucide-react";
-import { builtin } from "../../packages/protocol";
+import {
+  ChevronDown,
+  CircleHelp,
+  Settings2,
+  ExternalLink,
+  Play,
+  Pause,
+} from "lucide-react";
 import { Stage } from "./canvas";
 import type { Bridge, Command, Snapshot } from "./model";
 import {
@@ -14,53 +20,81 @@ import {
 type Run = (command: Command, message?: string) => ReturnType<Bridge["run"]>;
 
 export function HookDemo({ s, run }: { s: Snapshot; run: Run }) {
-  const [step, select] = useState(s.intro ? 0 : hookScenes.length);
+  const [step, select] = useState(
+    s.intro && !s.prefs.reduced ? 0 : hookScenes.length,
+  );
   const example = hookScenes[step];
   useEffect(() => {
     if (s.intro) void run({ op: "introSeen" });
   }, []);
   useEffect(() => {
     if (!example) return;
-    const timer = setTimeout(() => select(step + 1), 3000);
+    const timer = setTimeout(() => select(step + 1), 3200);
     return () => clearTimeout(timer);
   }, [step]);
-  if (!example) return null;
+  const status = s.codex?.tasks[0]?.status;
+  const slot =
+    status === "waiting" || status === "input"
+      ? "waiting"
+      : status === "reply"
+        ? "review"
+        : "running";
   return (
-    <section className="hook-demo" aria-label="经典噜噜演示">
+    <div className="hook-demo" aria-label={s.pet.displayName + "的任务演示"}>
       <div className="hook-stage">
-        <Stage
-          state={{ ...s, pet: { ...builtin("citrus"), outfit: "orange" } }}
-          preview={example.scene.slot}
-        />
+        <Stage state={s} preview={example?.scene.slot ?? slot} />
       </div>
-      <div>
-        <small>
-          初次见面 · {step + 1} / {hookScenes.length}
-        </small>
-        <h2 aria-live="polite">{statusNames[example.status]}</h2>
-        <p>{example.detail}</p>
-        <div className="demo-progress">
-          {hookScenes.map(({ status }, i) => (
-            <span
-              key={status}
-              title={statusNames[status]}
-              data-active={i <= step}
-            />
-          ))}
-        </div>
-        <button onClick={() => select(hookScenes.length)}>跳过演示</button>
-      </div>
-    </section>
+      {example ? (
+        <button
+          aria-label="跳过演示"
+          title="跳过演示"
+          onClick={() => select(hookScenes.length)}
+        >
+          <Pause /> {step + 1}/{hookScenes.length} ·{" "}
+          {statusNames[example.status]}
+        </button>
+      ) : (
+        <button onClick={() => select(0)}>
+          <Play />
+          预览任务提醒
+        </button>
+      )}
+    </div>
   );
 }
 
-export function CodexSettings({ state, run }: { state: CodexState; run: Run }) {
+export function CodexSettings({
+  state,
+  run,
+  s,
+}: {
+  state: CodexState;
+  run: Run;
+  s: Snapshot;
+}) {
   const act = (task: Extract<Command, { op: "codex" }>["task"], key?: number) =>
     run({ op: "codex", task, key });
   const installed = !!state.installed;
   const ready = installed && state.listening && state.enabled;
   const verified = ready && !!state.last;
-  const action = installed ? "重新接入并自检" : "一键接入 Codex";
+  const title = !installed
+    ? "连接本机 Codex"
+    : !state.enabled
+      ? "联动已暂停"
+      : !state.listening
+        ? "本机通道未连接"
+        : verified
+          ? "Codex 已连接"
+          : "等待首次任务";
+  const tip = !installed
+    ? "接入后，桌宠会提醒你回复和审批。任务只在本机显示。"
+    : !state.enabled
+      ? "已保留配置，恢复后继续接收任务提醒。"
+      : !state.listening
+        ? "请重新接入并检查本机通道。"
+        : verified
+          ? "桌宠正在接收这台电脑上的任务提醒。"
+          : "在 Codex 审核花伴 Hook，再发一条新任务验证连接。";
   const helper =
     state.runtime === "exe"
       ? "HuaPetHook.exe"
@@ -69,61 +103,74 @@ export function CodexSettings({ state, run }: { state: CodexState; run: Run }) {
         : "huapet-codex-v1.cjs 或 HuaPetHook.exe";
   return (
     <section className="hook-settings">
-      <div className="row hook-overview">
+      <div className="team-intro hook-overview">
+        <HookDemo s={s} run={run} />
         <div>
-          <h2>
-            {verified ? <CircleCheck /> : <Plug />}
-            {verified
-              ? "已收到 Codex 事件"
-              : ready
-                ? "正在监听"
-                : installed
-                  ? "已暂停接收"
-                  : "连接本机 Codex"}
-          </h2>
-          <small aria-live="polite">
-            {state.last
-              ? "最近收到事件 " + new Date(state.last).toLocaleString()
-              : "尚未收到真实事件"}
-          </small>
+          <h2 aria-live="polite">{title}</h2>
+          <p>{tip}</p>
+          {installed && state.last && (
+            <small>最近收到事件 {new Date(state.last).toLocaleString()}</small>
+          )}
+          <div className="hook-actions">
+            {!installed ? (
+              <>
+                <button className="primary" onClick={() => act("connect")}>
+                  一键接入 Codex
+                </button>
+                <button onClick={() => act("project")}>仅接入指定项目</button>
+              </>
+            ) : !state.enabled ? (
+              <button className="primary" onClick={() => act("enable")}>
+                <Play />
+                恢复联动
+              </button>
+            ) : !state.listening ? (
+              <button className="primary" onClick={() => act("connect")}>
+                重新接入并自检
+              </button>
+            ) : (
+              <>
+                <button className="primary" onClick={() => act("open")}>
+                  <ExternalLink />
+                  打开 Codex
+                </button>
+                <button onClick={() => act("disable")}>
+                  <Pause />
+                  暂停联动
+                </button>
+              </>
+            )}
+          </div>
+          {!installed && <small>默认接入当前用户的全部项目。</small>}
         </div>
-        {!installed ? (
-          <button className="primary" onClick={() => act("connect")}>
-            {action}
-          </button>
-        ) : (
-          <label className="line">
-            跟随 Codex
-            <input
-              type="checkbox"
-              checked={state.enabled}
-              onChange={() => act(state.enabled ? "disable" : "enable")}
-            />
-          </label>
-        )}
       </div>
-      <p>
-        两个人可以各自在工作电脑上接入。任务和审批只在本机提醒，对方只能看到你手动设置的状态。
-      </p>
-      {!installed && (
-        <div className="line">
-          <small>默认适用于当前用户的所有项目。</small>
-          <button onClick={() => act("project")}>仅接入指定项目</button>
-        </div>
-      )}
       {state.note && (
         <p className="hook-note" role="status">
           {state.note}
         </p>
       )}
+      {state.tasks.length > 0 && (
+        <section>
+          <h3>本机任务</h3>
+          {state.tasks.map((t) => (
+            <div className="row task-line" key={t.key}>
+              <button onClick={() => act("open", t.key)}>
+                任务 {t.key} · {statusNames[t.status]}
+                <small>{new Date(t.at).toLocaleTimeString()}</small>
+              </button>
+              <button onClick={() => act("ignore", t.key)}>忽略本轮</button>
+            </div>
+          ))}
+        </section>
+      )}
       <details
-        className="fold help"
+        className="fold team-devices hook-help"
         key={String(verified) + String(ready)}
         open={!verified && ready}
       >
         <summary>
           <CircleHelp size={18} />
-          如何在 Codex 批准 Hook？
+          如何审核 Hook 并验证连接？
           <ChevronDown size={18} />
         </summary>
         <ol>
@@ -131,7 +178,7 @@ export function CodexSettings({ state, run }: { state: CodexState; run: Run }) {
             <strong>在 HuaPet 接入</strong>
             <small>
               {installed
-                ? "已登记。需要修复时，展开「接入方式与自检」重新接入。"
+                ? "已登记。若需修复，请展开「接入管理与自检」。"
                 : "点击「一键接入 Codex」，核对弹窗里的命令和位置，确认后自动自检。"}
               自检只验证本机通道。
             </small>
@@ -154,15 +201,15 @@ export function CodexSettings({ state, run }: { state: CodexState; run: Run }) {
             <strong>发一条测试任务</strong>
             <small>
               保持 HuaPet 运行，在目标项目新开 Codex
-              对话，发送「请回复收到」。回来看「最近收到事件」的时间。项目级规则需在受信任的项目内使用。
+              对话，发送「请回复收到」。返回这里查看最近收到事件的时间。项目级规则需在受信任的项目内使用。
             </small>
           </li>
         </ol>
-        <button onClick={() => act("open")}>打开 Codex</button>
+        {!ready && <button onClick={() => act("open")}>打开 Codex</button>}
       </details>
-      <label className="row">
+      <label className="team-option">
         <span>
-          桌宠任务提示
+          <strong>桌宠任务提示</strong>
           <small>需要你回复时优先提醒。</small>
         </span>
         <select
@@ -176,11 +223,11 @@ export function CodexSettings({ state, run }: { state: CodexState; run: Run }) {
           <option value="off">关闭提示</option>
         </select>
       </label>
-      <label className="row">
+      <label className="team-option">
         <span>
-          手动审批提醒
+          <strong>手动审批提醒</strong>
           <small>
-            使用「帮我审批」时保持关闭。若由你手动审批，开启后也会提醒未注明审核人的请求。
+            使用「帮我审批」时请关闭。开启会提醒未注明审核人的请求。
           </small>
         </span>
         <input
@@ -191,23 +238,9 @@ export function CodexSettings({ state, run }: { state: CodexState; run: Run }) {
           }
         />
       </label>
-      {state.tasks.length > 0 && (
-        <section>
-          <h3>本机任务</h3>
-          {state.tasks.map((t) => (
-            <div className="row task-line" key={t.key}>
-              <button onClick={() => act("open", t.key)}>
-                任务 {t.key} · {statusNames[t.status]}
-                <small>{new Date(t.at).toLocaleTimeString()}</small>
-              </button>
-              <button onClick={() => act("ignore", t.key)}>忽略本轮</button>
-            </div>
-          ))}
-        </section>
-      )}
-      <details className="fold" open={!!state.note && !verified && installed}>
+      <details className="fold team-devices">
         <summary>
-          接入方式与自检
+          <Settings2 size={16} /> 接入管理与自检
           <ChevronDown size={18} />
         </summary>
         <small>
@@ -223,12 +256,12 @@ export function CodexSettings({ state, run }: { state: CodexState; run: Run }) {
         </small>
         {state.installed && <small>配置位置 · {state.installed}</small>}
         <div className="line">
-          <button disabled={!ready} onClick={() => act("probe")}>
-            本机自检
-          </button>
+          {ready && <button onClick={() => act("probe")}>本机自检</button>}
           {installed && (
             <>
-              <button onClick={() => act("connect")}>{action}</button>
+              {(!state.enabled || state.listening) && (
+                <button onClick={() => act("connect")}>重新接入并自检</button>
+              )}
               <button
                 className="danger"
                 onClick={() =>

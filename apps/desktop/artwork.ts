@@ -1,5 +1,5 @@
-// 本机装扮、动作槽位、Codex 图集时长和方向选帧。网络宠物包沿用四轨协议。
-import type { Pet } from "../../packages/protocol";
+// 本机角色与备用角色的名字和装扮、动作槽位、Codex 图集时长和方向选帧。网络宠物包沿用四轨协议。
+import { builtin, type Pet } from "../../packages/protocol";
 export const slots = {
   idle: "待机",
   right: "向右走",
@@ -48,6 +48,25 @@ export type Art = {
   bindings?: Partial<Record<Slot, Strip>>;
 };
 export type LocalPet = Pet & Art;
+export type Closet = Pick<Art, "outfit" | "skirt"> & {
+  names?: Partial<Record<Pet["skin"], string>>;
+};
+
+// 装扮舞台与双人状态共用本机的两只角色。当前角色优先，衣柜只记录上次切走时的样子。
+export function castPet(
+  { pet, closet }: { pet: LocalPet; closet?: Closet },
+  skin: "citrus" | "plum",
+): LocalPet {
+  if (pet.skin === skin) return pet;
+  const item = builtin(skin);
+  return {
+    ...item,
+    displayName: closet?.names?.[skin] ?? item.displayName,
+    ...(skin === "plum"
+      ? { skirt: closet?.skirt }
+      : { outfit: closet?.outfit }),
+  };
+}
 const timing = (n: number, ms: number, last: number) => [
   ...(Array(n - 1).fill(ms) as number[]),
   last,

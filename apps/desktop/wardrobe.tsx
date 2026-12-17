@@ -1,4 +1,4 @@
-// 本机装扮页。控制舞台待机、选角、服装、名字与背景，按需展开导入和动作编辑。
+// 本机装扮页。控制舞台待机、选角、服装、独立命名与背景，按需展开导入和动作编辑。
 import React, { useEffect, useRef, useState } from "react";
 import {
   Check,
@@ -22,7 +22,7 @@ import {
   fallback,
   type Outfit,
   type Skirt,
-  type LocalPet,
+  castPet,
   type Slot,
 } from "./artwork";
 import type { Bridge, Command, Snapshot } from "./model";
@@ -72,73 +72,61 @@ export function OutfitPicker(props: PickerProps) {
   );
 }
 
-function NamePicker({ s: { pet }, run }: Props) {
-  const [draft, setDraft] = useState<string>();
-  const input = useRef<HTMLInputElement>(null);
-  const choices =
-    pet.skin === "citrus"
-      ? ["噜噜", "橙宝", "团团", "布丁"]
-      : pet.skin === "plum"
-        ? ["噜妹", "莓莓", "桃桃", "糯米"]
-        : ["小满", "年糕", "可可", "泡芙"];
-  const finish = (value?: string) => {
-    setDraft(undefined);
-    const result = petName.safeParse(value);
+function PetName({ s: { pet }, run }: Props) {
+  const [draft, edit] = useState<string>();
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const fallback =
+    pet.skin === "custom" ? pet.displayName : builtin(pet.skin).displayName;
+  const [error, warn] = useState(false);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  function save(value: string) {
+    const result = petName.safeParse(value.trim() || fallback);
+    warn(!result.success);
     if (result.success && result.data !== pet.displayName)
       void run({ op: "save", skin: pet.skin, name: result.data });
-  };
+  }
+  function change(value: string, composing: boolean) {
+    clearTimeout(timer.current);
+    edit(value);
+    warn(false);
+    if (!composing && value.trim())
+      timer.current = setTimeout(() => save(value), 350);
+  }
   return (
-    <div
-      className="pet-name"
-      onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget)) finish(draft);
-      }}
-      onKeyDown={(e) => {
-        if (e.nativeEvent.isComposing) return;
-        if (e.key === "Escape") {
-          e.preventDefault();
-          input.current?.focus();
-          setDraft(undefined);
-        } else if (e.key === "Enter" && e.target === input.current) {
-          input.current.blur();
-        } else if (e.key === "ArrowDown" && e.target === input.current) {
-          e.preventDefault();
-          if (draft === undefined) setDraft(pet.displayName);
-          else e.currentTarget.querySelector("button")?.focus();
-        }
-      }}
-    >
+    <div className="pet-name">
       <label htmlFor="pet-name">宠物名字</label>
       <input
         id="pet-name"
-        ref={input}
         maxLength={18}
         value={draft ?? pet.displayName}
-        onFocus={(e) => {
-          setDraft(draft ?? pet.displayName);
-          e.target.select();
-        }}
-        onClick={() => setDraft(draft ?? pet.displayName)}
-        onChange={(e) => setDraft(e.target.value)}
         autoComplete="off"
+        placeholder={fallback}
+        onFocus={(e) => e.currentTarget.select()}
+        onCompositionStart={() => clearTimeout(timer.current)}
+        onCompositionEnd={(e) => change(e.currentTarget.value, false)}
+        onChange={(e) =>
+          change(
+            e.currentTarget.value,
+            (e.nativeEvent as InputEvent).isComposing,
+          )
+        }
+        onBlur={() => {
+          clearTimeout(timer.current);
+          if (draft !== undefined) save(draft);
+          edit(undefined);
+        }}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return;
+          if (e.key === "Enter") e.currentTarget.blur();
+          if (e.key === "Escape") {
+            clearTimeout(timer.current);
+            edit(undefined);
+            warn(false);
+          }
+        }}
+        aria-invalid={error}
       />
-      <ChevronDown aria-hidden="true" size={15} />
-      {draft !== undefined && (
-        <div className="name-options" role="group" aria-label="推荐名字">
-          {choices.map((name) => (
-            <button
-              type="button"
-              key={name}
-              onClick={() => {
-                input.current?.focus();
-                finish(name);
-              }}
-            >
-              {name}
-            </button>
-          ))}
-        </div>
-      )}
+      {error && <small role="alert">请用 18 字以内的有效名字</small>}
     </div>
   );
 }
@@ -197,17 +185,7 @@ export function Wardrobe({ s, run }: Props) {
   const p = s.pet;
   const customName =
     p.skin === "custom" ? p.displayName : s.closet?.names?.custom;
-  const cast: LocalPet[] = (["citrus", "plum"] as const).map((skin) => {
-    if (p.skin === skin) return p;
-    const item = builtin(skin);
-    return {
-      ...item,
-      displayName: s.closet?.names?.[skin] ?? item.displayName,
-      ...(skin === "plum"
-        ? { skirt: s.closet?.skirt }
-        : { outfit: s.closet?.outfit }),
-    };
-  });
+  const cast = [castPet(s, "citrus"), castPet(s, "plum")];
   const guest = p.skin === "custom";
   if (guest) cast.splice(1, 0, p);
   const active = cast.some((item) => item.skin === p.skin);
@@ -275,7 +253,7 @@ export function Wardrobe({ s, run }: Props) {
               }}
             >
               <Portrait
-                key={selected ? greeting : 0}
+                replay={selected ? greeting : 0}
                 p={item}
                 casting={paused ? undefined : selected ? "selected" : "waiting"}
               />
@@ -302,7 +280,7 @@ export function Wardrobe({ s, run }: Props) {
       )}
       <div className="wardrobe-tools" ref={drawer}>
         <div className="line wardrobe-toolbar">
-          {active && <NamePicker key={p.skin} s={s} run={run} />}
+          {active && <PetName key={p.skin} s={s} run={run} />}
           {customName && !guest && (
             <button
               className="custom-choice"

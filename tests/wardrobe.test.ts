@@ -1,4 +1,4 @@
-// 验证选角舞台的互动、待机、即时保存、跨角色恢复和自定义背景隔离。
+// 验证选角舞台的互动、补帧和节奏、即时保存、跨角色恢复和自定义背景隔离。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
@@ -46,10 +46,12 @@ test("选角首页只展示两位主角、当前三套衣服和折叠入口", (t
   assert.match(first, /宠物名字/);
   assert.match(first, /id="pet-name"[^>]+value="噜噜"/);
   assert.match(first, /草莓裤/);
+  assert.doesNotMatch(first, /推荐名字|name-options|橙宝|布丁|<select/);
   assert.doesNotMatch(first, /保存|橘子|雪团|PNG|Codex|试穿|帧率/);
   assert.equal(first.match(/class="performer"/g)?.length, 2);
   assert.equal(first.match(/aria-pressed="true"/g)?.length, 2);
   db.selectPet("plum");
+  assert.match(render(), /id="pet-name"[^>]+value="撸妹"/);
   for (const skirt of skirts) {
     db.setSkirt(skirt);
     const html = render();
@@ -104,6 +106,12 @@ test("Windows 关闭动画时，选角画布仍按应用选择播放，两只角
       skin === "citrus" ? "selected" : "waiting",
     );
     const images = new Set<string>();
+    for (let i = 1; i <= 60; i++) {
+      pending?.(start + (1000 * i) / 60);
+      images.add(createHash("sha256").update(canvas.data()).digest("hex"));
+    }
+    assert.ok(images.size >= 55, "60 Hz 下应持续更新呼吸和挥爪");
+    images.clear();
     for (let ms = 1400; ms <= 10000; ms += 100) {
       pending?.(start + ms);
       images.add(createHash("sha256").update(canvas.data()).digest("hex"));
@@ -120,23 +128,31 @@ test("Windows 关闭动画时，选角画布仍按应用选择播放，两只角
   }
 });
 
-test("选中后循环挥手以外的小动作，候选角色也有独立的待机节奏", () => {
-  for (const style of ["plum", "berry", "melon", "orange"] as const) {
+test("选角只慢挥一次爪后回到待机，四套都用到挥爪和表情补帧，候选角色只待机", () => {
+  for (const style of ["plum", "orange", "berry", "melon"] as const) {
     for (const selected of [true, false]) {
       const frames = new Set<number>();
-      for (let ms = 1600; ms < 24000; ms += 50) {
-        const pose = castingPose(ms, style, selected);
-        if (typeof pose.frame === "number") frames.add(pose.frame);
-        assert.ok(
-          Math.abs(pose.tilt) < 0.03 && Math.abs(pose.breath - 1) < 0.01,
-        );
+      for (let ms = 0; ms < 15800; ms += 16) {
+        const { frame, tilt, breath } = castingPose(ms, style, selected);
+        assert.ok(Math.abs(tilt) <= 0.012 && Math.abs(breath - 1) < 0.008);
+        if (typeof frame === "number") frames.add(frame);
+        else {
+          assert.ok(frame.amount >= 0 && frame.amount <= 1);
+          frames.add(frame.from);
+          frames.add(frame.to);
+        }
       }
-      assert.ok(frames.size > 8);
+      for (let i = 180; i <= 185; i++) assert.ok(frames.has(i));
+      for (let i = 192; i <= 195; i++) assert.equal(frames.has(i), selected);
       assert.ok(
-        [...frames].some(
-          (i) => Math.floor(i / 6) === (style === "plum" ? 8 : 11),
+        [...frames].every(
+          (i) => i < 12 || (i >= 180 && i <= 185) || (i >= 192 && i <= 195),
         ),
       );
+    }
+    for (const boundary of [3000, 9400, 15800]) {
+      for (const offset of [-1, 0, 1])
+        assert.equal(castingPose(boundary + offset, style, true).frame, 0);
     }
   }
   assert.notDeepEqual(

@@ -1,4 +1,4 @@
-// 按时间或步幅选择原画和补帧，处理噜妹裙装配色与换格混合，保留狐狸和兔子的矢量绘制。
+// 按时间或步幅选择原画和补帧，编排选角待机，处理撸妹裙装配色与换格混合，保留狐狸和兔子的矢量绘制。
 import { animal, type Ink, type Pose } from "../../packages/animals";
 import type { Pet } from "../../packages/protocol";
 import { outfits, type Outfit, type Skirt } from "./artwork";
@@ -291,32 +291,68 @@ export function poseTransition(
   const u = (radius - hi) / (2 * radius);
   return { from, to, amount: u * u * (3 - 2 * u) };
 }
-// 两只角色的待机节奏错开。每段表演在站立帧衔接，服装缩略图不进入此时间轴。
+// 舞台挥一次手，停在眨眼和笑脸。时刻表示到达该姿势的时间，重复帧用来停留。
+type Beat = [number, number];
+const greeting: Beat[] = [
+  [0, 0],
+  [200, 0],
+  [360, extra.wave],
+  [520, 7],
+  [680, extra.wave + 1],
+  [850, 8],
+  [1030, extra.wave + 2],
+  [1290, 9],
+  [1470, extra.wave + 3],
+  [1630, 10],
+  [1900, 10],
+  [2080, 8],
+  [2220, extra.wave + 1],
+  [2370, 7],
+  [2500, extra.wave],
+  [2680, 0],
+  [3000, 0],
+];
+function castingFrame(beats: Beat[], ms: number): number | Transition {
+  const next = beats.findIndex(([time]) => time > ms);
+  if (next <= 0) return beats[0][1];
+  const [start, from] = beats[next - 1],
+    [end, to] = beats[next];
+  if (from === to) return from;
+  // 让清晰的姿势停留一拍，避免整段都叠着两张脸。
+  const blend = Math.min(125, end - start);
+  const u = (ms - end + blend) / blend;
+  if (u <= 0) return from;
+  return { from, to, amount: u * u * (3 - 2 * u) };
+}
+// 各套服装保留自己的表情顺序。展开到 6.4 秒，原画间插入补帧，不再压缩待机或穿插快速扭身。
+function idleBeats(style: Outfit | "plum"): Beat[] {
+  const frames = idle[style];
+  return frames.map((frame, i) => [(i * 6400) / (frames.length - 1), frame]);
+}
+const rests = {
+  orange: idleBeats("orange"),
+  berry: idleBeats("berry"),
+  melon: idleBeats("melon"),
+  plum: idleBeats("plum"),
+};
 export function castingPose(
   ms: number,
   style: Outfit | "plum",
   selected: boolean,
 ) {
   const sister = style === "plum";
-  const greet = selected && ms < 1300;
   const clock = selected
-    ? Math.max(0, ms - 1300)
-    : ms * 0.82 + (sister ? 900 : 2100);
-  const beat = Math.floor(clock / 4600) % 4;
-  const t = clock % 4600;
-  const trick = beat === 1 ? (sister ? "peek" : "twist") : "kiss";
-  const special = beat === 1 || (selected && beat === 3);
-  const idleTime = special ? (Math.max(0, t - 1800) * 4600) / 2800 : t;
-  const frame = greet
-    ? poseTransition("wave", ms, 1300, 0, style, 0, false)
-    : special && t < 1800
-      ? poseTransition(trick, t, 1800, 0, style, 0, false)
-      : poseTransition("idle", idleTime, 4600, idleTime, style, 0, false);
-  const phase = ms * (sister ? 0.0031 : 0.0027) + (sister ? 1.5 : 0);
+    ? ms % 15800
+    : (ms * 0.88 + (sister ? 650 : 980)) % 6400;
+  const frame =
+    selected && clock < 3000
+      ? castingFrame(greeting, clock)
+      : castingFrame(rests[style], (selected ? clock - 3000 : clock) % 6400);
+  const phase = ms * (sister ? 0.0019 : 0.0017) + (sister ? 1.5 : 0);
   return {
     frame,
-    tilt: Math.sin(phase * 0.5) * (selected ? 0.028 : 0.018),
-    breath: 1 + 0.009 * Math.sin(phase),
+    tilt: Math.sin(phase * 0.5) * 0.012,
+    breath: 1 + 0.007 * Math.sin(phase),
   };
 }
 export function drawCompanion(

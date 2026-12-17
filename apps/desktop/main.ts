@@ -1,4 +1,4 @@
-// 管理开发版启动页、本机选角与装扮、桌宠自启、置顶、版本更新、天气关心、私信提醒、在线轻互动和双端动作与位置授权，以及本机 Codex 联动。
+// 管理开发版启动页、本机选角、命名与装扮、桌宠自启、置顶、版本更新、天气关心、私信提醒、在线轻互动和双端动作与位置授权，以及本机 Codex 联动。
 import { previewFor } from "./attention";
 import { showPopup } from "./popup";
 import {
@@ -702,6 +702,10 @@ async function execute(
         displayName: c.name ?? p.displayName,
         outfit: c.outfit ?? p.outfit,
       });
+      if (c.name && !c.anchor && !c.outfit) {
+        notify();
+        return {};
+      }
     } else if (c.op === "art" && c.action === "reset") {
       const p = db.localPet;
       if (p.skin !== c.skin) throw Error("当前角色已切换");

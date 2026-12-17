@@ -1,4 +1,4 @@
-// 绘制角色、选角待机、在线标记、关心气泡和任务提示，处理像素命中、单击、拖拽及独立预览。
+// 绘制角色、平滑选角待机与角色切换、在线标记、关心气泡和任务提示，处理像素命中、单击、拖拽及独立预览。
 import type { Slot, LocalPet } from "./artwork";
 import React, { useEffect, useRef } from "react";
 import { Continuity } from "./continuity";
@@ -18,6 +18,8 @@ export function paintPortrait(
   canvas: HTMLCanvasElement,
   p: LocalPet,
   casting?: Casting,
+  frame = 0,
+  previous?: HTMLCanvasElement,
 ) {
   const ctx = canvas.getContext("2d")!;
   canvas.width = canvas.height = 256;
@@ -29,9 +31,10 @@ export function paintPortrait(
   function draw(now: number) {
     if (animate) {
       raf = requestAnimationFrame(draw);
-      if (now - last < 1000 / 32 || document.hidden) return;
+      if (document.hidden || now - last < 1000 / 60 - 1) return;
+      if (now - last < 40) last += 1000 / 60;
+      else last = now;
     }
-    last = now;
     const pose = animate
       ? castingPose(
           Math.max(0, now - start),
@@ -54,11 +57,25 @@ export function paintPortrait(
       0,
       0,
       1,
-      pose?.frame ?? 0,
+      pose?.frame ?? frame,
       p.outfit,
       p.skirt,
     );
     ctx.restore();
+    // 切换角色、衣服或重播时从上一张实际画面过渡，透明边缘按同一权重相加。
+    if (previous) {
+      const fade = Math.max(0, 1 - (now - start) / 180);
+      if (fade) {
+        ctx.save();
+        ctx.globalCompositeOperation = "destination-in";
+        ctx.globalAlpha = 1 - fade;
+        ctx.fillRect(0, 0, 256, 256);
+        ctx.globalCompositeOperation = "lighter";
+        ctx.globalAlpha = fade;
+        ctx.drawImage(previous, 0, 0, 256, 256);
+        ctx.restore();
+      } else previous = undefined;
+    }
   }
   draw(start);
   return () => {
@@ -66,12 +83,36 @@ export function paintPortrait(
   };
 }
 
-export function Portrait({ p, casting }: { p: LocalPet; casting?: Casting }) {
+export function Portrait({
+  p,
+  casting,
+  frame = 0,
+  replay = 0,
+}: {
+  p: LocalPet;
+  casting?: Casting;
+  frame?: number;
+  replay?: number;
+}) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const rendered = useRef(false);
   const track = p.tracks?.idle;
   useEffect(() => {
     const canvas = ref.current!;
-    if (!track) return paintPortrait(canvas, p, casting);
+    if (!track) {
+      let previous: HTMLCanvasElement | undefined;
+      if (
+        casting &&
+        rendered.current &&
+        (p.skin === "plum" || p.skin === "citrus")
+      ) {
+        previous = document.createElement("canvas");
+        previous.width = previous.height = 256;
+        previous.getContext("2d")!.drawImage(canvas, 0, 0);
+      }
+      rendered.current = true;
+      return paintPortrait(canvas, p, casting, frame, previous);
+    }
     const ctx = canvas.getContext("2d")!;
     const img = new Image();
     img.onload = () => {
@@ -83,7 +124,16 @@ export function Portrait({ p, casting }: { p: LocalPet; casting?: Casting }) {
     return () => {
       img.onload = null;
     };
-  }, [track?.image, track?.frames, p.skin, p.outfit, p.skirt, casting]);
+  }, [
+    track?.image,
+    track?.frames,
+    p.skin,
+    p.outfit,
+    p.skirt,
+    casting,
+    frame,
+    replay,
+  ]);
   return <canvas className="portrait" ref={ref} aria-label={p.displayName} />;
 }
 export function Stage({

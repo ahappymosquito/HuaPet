@@ -1,4 +1,4 @@
-// 桌面窗口共享的启动页、即时设置、天气关心、在线互动、更新状态、身份、永久信箱、Codex 联动和装扮命令，不含中转凭据。
+// 桌面窗口共享的启动页、即时设置、天气关心、在线互动、更新状态、身份、衣柜、永久信箱、Codex 联动和装扮命令，不含中转凭据。
 import { targets } from "./gesture";
 import { displayModes } from "./tasks";
 import {
@@ -7,8 +7,7 @@ import {
   skirts,
   type LocalPet,
   type Slot,
-  type Outfit,
-  type Skirt,
+  type Closet,
 } from "./artwork";
 import type { BodyFrame } from "./physics";
 import { z } from "zod";
@@ -319,11 +318,7 @@ export type Snapshot = {
   lastSync?: number;
   codex?: import("./tasks").CodexState;
   pet: LocalPet;
-  closet?: {
-    outfit?: Outfit;
-    skirt?: Skirt;
-    names?: Partial<Record<LocalPet["skin"], string>>;
-  };
+  closet?: Closet;
   prefs: z.infer<typeof prefs>;
   mail: Mail[];
   preview?: { id: string; label: string };

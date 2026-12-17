@@ -8,7 +8,11 @@ import { Wardrobe } from "../apps/desktop/wardrobe";
 import { command } from "../apps/desktop/model";
 import { skirts, skirtNames } from "../apps/desktop/artwork";
 import { builtin, pet } from "../packages/protocol";
-import { castingPose } from "../apps/desktop/companion";
+import { castingPose, dress } from "../apps/desktop/companion";
+import { paintPortrait } from "../apps/desktop/canvas";
+import { costume } from "../scripts/costume";
+import { createCanvas } from "@napi-rs/canvas";
+import { createHash } from "node:crypto";
 import { importBackdrop } from "../apps/desktop/import-art";
 import sharp from "sharp";
 
@@ -35,6 +39,10 @@ test("选角首页只展示两位主角、当前三套衣服和折叠入口", (t
   assert.match(first, /data-selected="citrus"/);
   assert.match(first, /导入与动作/);
   assert.match(first, /换背景/);
+  assert.match(first, /aria-label="暂停待机动作"/);
+  db.set("prefs", { reduced: true });
+  assert.match(render(), /aria-label="播放待机动作"/);
+  db.set("prefs", { reduced: false });
   assert.match(first, /宠物名字/);
   assert.match(first, /id="pet-name"[^>]+value="噜噜"/);
   assert.match(first, /草莓裤/);
@@ -55,6 +63,60 @@ test("选角首页只展示两位主角、当前三套衣服和折叠入口", (t
     assert.equal(command.safeParse({ op: "selectPet", skin }).success, false);
     db.set("pet", builtin(skin));
     assert.doesNotMatch(render(), /橘子|雪团|spotlight/);
+  }
+});
+
+test("Windows 关闭动画时，选角画布仍按应用选择播放，两只角色挥手后继续换帧，静态缩略图不调度", async (t) => {
+  dress((await costume()) as unknown as CanvasImageSource);
+  let pending: FrameRequestCallback | undefined;
+  const env = {
+    window: {
+      matchMedia: () => ({
+        matches: true,
+        addEventListener() {},
+        removeEventListener() {},
+      }),
+    },
+    document: { hidden: false },
+    requestAnimationFrame: (fn: FrameRequestCallback) => {
+      pending = fn;
+      return 1;
+    },
+    cancelAnimationFrame: () => {
+      pending = undefined;
+    },
+  };
+  for (const [key, value] of Object.entries(env)) {
+    const old = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+    t.after(() => {
+      if (old) Object.defineProperty(globalThis, key, old);
+      else Reflect.deleteProperty(globalThis, key);
+    });
+  }
+  for (const skin of ["citrus", "plum"] as const) {
+    const canvas = createCanvas(256, 256);
+    const p = { ...builtin(skin), outfit: "orange" as const };
+    const start = performance.now();
+    const stop = paintPortrait(
+      canvas as unknown as HTMLCanvasElement,
+      p,
+      skin === "citrus" ? "selected" : "waiting",
+    );
+    const images = new Set<string>();
+    for (let ms = 1400; ms <= 10000; ms += 100) {
+      pending?.(start + ms);
+      images.add(createHash("sha256").update(canvas.data()).digest("hex"));
+    }
+    stop();
+    assert.ok(
+      images.size > 20,
+      skin + " 在 87 次采样中只有 " + images.size + " 幅画面",
+    );
+    assert.equal(pending, undefined);
+    const dispose = paintPortrait(canvas as unknown as HTMLCanvasElement, p);
+    assert.equal(pending, undefined);
+    dispose();
   }
 });
 

@@ -1,9 +1,11 @@
-// 本机装扮页。舞台选角和服装即时生效，名字与背景直接修改，按需展开导入和动作编辑。
+// 本机装扮页。控制舞台待机、选角、服装、名字与背景，按需展开导入和动作编辑。
 import React, { useEffect, useRef, useState } from "react";
 import {
   Check,
   ChevronDown,
   Image as ImageIcon,
+  Pause,
+  Play,
   RotateCcw,
   Settings2,
   Upload,
@@ -186,6 +188,8 @@ function Backdrop({ run }: Pick<Props, "run">) {
 export function Wardrobe({ s, run }: Props) {
   const [more, expand] = useState(false);
   const [greeting, replay] = useState(0);
+  const [paused, setPaused] = useState(s.prefs.reduced);
+  const motionLabel = paused ? "播放待机动作" : "暂停待机动作";
   const drawer = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (more) drawer.current?.scrollIntoView({ block: "nearest" });
@@ -208,7 +212,7 @@ export function Wardrobe({ s, run }: Props) {
   if (guest) cast.splice(1, 0, p);
   const active = cast.some((item) => item.skin === p.skin);
   return (
-    <section className="wardrobe" data-reduced={s.prefs.reduced}>
+    <section className="wardrobe" data-reduced={paused}>
       <div
         className="casting"
         role="group"
@@ -217,6 +221,23 @@ export function Wardrobe({ s, run }: Props) {
         data-guest={guest}
       >
         <Backdrop run={run} />
+        <div className="backdrop-controls motion-control">
+          <button
+            type="button"
+            title={motionLabel}
+            aria-label={motionLabel}
+            onClick={() => setPaused(!paused)}
+          >
+            {paused ? (
+              <>
+                <Play />
+                播放动作
+              </>
+            ) : (
+              <Pause />
+            )}
+          </button>
+        </div>
         {active && (
           <div className="spotlight" aria-hidden="true">
             <i />
@@ -250,19 +271,13 @@ export function Wardrobe({ s, run }: Props) {
                 const skin = item.skin;
                 if (skin !== "citrus" && skin !== "plum") return;
                 if (!selected) void run({ op: "selectPet", skin });
-                else if (!s.prefs.reduced) replay((n) => n + 1);
+                else if (!paused) replay((n) => n + 1);
               }}
             >
               <Portrait
                 key={selected ? greeting : 0}
                 p={item}
-                casting={
-                  s.prefs.reduced
-                    ? undefined
-                    : selected
-                      ? "selected"
-                      : "waiting"
-                }
+                casting={paused ? undefined : selected ? "selected" : "waiting"}
               />
               <span>
                 {selected && <Check aria-hidden="true" />}

@@ -666,6 +666,13 @@ output {
   color: white;
   backdrop-filter: blur(8px);
 }
+.motion-control {
+  left: 12px;
+  right: auto;
+}
+.motion-control button {
+  min-height: 35px;
+}
 .backdrop-controls button:hover {
   background: #392332e8;
   border-color: #ffe3a3;

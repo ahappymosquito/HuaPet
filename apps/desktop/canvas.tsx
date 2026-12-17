@@ -12,74 +12,67 @@ import { timeline, duration } from "./runtime";
 import { idleDeck, hintFor } from "./behavior";
 import { PetGesture, hitTarget, type Hits } from "./gesture";
 import { stageNotice, together } from "./attention";
-export function Portrait({
-  p,
-  casting,
-}: {
-  p: LocalPet;
-  casting?: "selected" | "waiting";
-}) {
+type Casting = "selected" | "waiting";
+
+export function paintPortrait(
+  canvas: HTMLCanvasElement,
+  p: LocalPet,
+  casting?: Casting,
+) {
+  const ctx = canvas.getContext("2d")!;
+  canvas.width = canvas.height = 256;
+  // 播放状态由装扮页统一决定，和桌宠一样按应用偏好播放。
+  const animate = !!casting && (p.skin === "citrus" || p.skin === "plum");
+  const start = performance.now();
+  let raf = 0,
+    last = -Infinity;
+  function draw(now: number) {
+    if (animate) {
+      raf = requestAnimationFrame(draw);
+      if (now - last < 1000 / 32 || document.hidden) return;
+    }
+    last = now;
+    const pose = animate
+      ? castingPose(
+          Math.max(0, now - start),
+          p.skin === "plum" ? "plum" : (p.outfit ?? "berry"),
+          casting === "selected",
+        )
+      : undefined;
+    ctx.clearRect(0, 0, 256, 256);
+    ctx.save();
+    if (pose) {
+      ctx.translate(128, 222);
+      ctx.rotate(pose.tilt);
+      ctx.scale(1, pose.breath);
+      ctx.translate(-128, -222);
+    }
+    drawCompanion(
+      ctx,
+      p.skin,
+      "rest",
+      0,
+      0,
+      1,
+      pose?.frame ?? 0,
+      p.outfit,
+      p.skirt,
+    );
+    ctx.restore();
+  }
+  draw(start);
+  return () => {
+    if (animate) cancelAnimationFrame(raf);
+  };
+}
+
+export function Portrait({ p, casting }: { p: LocalPet; casting?: Casting }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const track = p.tracks?.idle;
   useEffect(() => {
-    const canvas = ref.current!,
-      ctx = canvas.getContext("2d")!;
-    if (!track) {
-      canvas.width = canvas.height = 256;
-      const motion =
-        casting && (p.skin === "citrus" || p.skin === "plum")
-          ? window.matchMedia("(prefers-reduced-motion: reduce)")
-          : undefined;
-      const start = performance.now();
-      let raf = 0,
-        last = -Infinity;
-      function draw(now: number) {
-        const animate = motion && !motion.matches;
-        if (animate) {
-          raf = requestAnimationFrame(draw);
-          if (now - last < 1000 / 32 || document.hidden) return;
-        }
-        last = now;
-        const pose = animate
-          ? castingPose(
-              Math.max(0, now - start),
-              p.skin === "plum" ? "plum" : (p.outfit ?? "berry"),
-              casting === "selected",
-            )
-          : undefined;
-        ctx.clearRect(0, 0, 256, 256);
-        ctx.save();
-        if (pose) {
-          ctx.translate(128, 222);
-          ctx.rotate(pose.tilt);
-          ctx.scale(1, pose.breath);
-          ctx.translate(-128, -222);
-        }
-        drawCompanion(
-          ctx,
-          p.skin,
-          "rest",
-          0,
-          0,
-          1,
-          pose?.frame ?? 0,
-          p.outfit,
-          p.skirt,
-        );
-        ctx.restore();
-      }
-      const refresh = () => {
-        cancelAnimationFrame(raf);
-        last = -Infinity;
-        draw(performance.now());
-      };
-      motion?.addEventListener("change", refresh);
-      draw(start);
-      return () => {
-        motion?.removeEventListener("change", refresh);
-        cancelAnimationFrame(raf);
-      };
-    }
+    const canvas = ref.current!;
+    if (!track) return paintPortrait(canvas, p, casting);
+    const ctx = canvas.getContext("2d")!;
     const img = new Image();
     img.onload = () => {
       canvas.width = img.naturalWidth / track.frames;

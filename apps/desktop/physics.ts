@@ -1,4 +1,4 @@
-// 用屏幕逻辑坐标计算桌宠尺寸、运动与窗口边界，按当前显示器工作区自适应。
+// 用屏幕逻辑坐标计算桌宠尺寸、运动与窗口边界，区分自主折返和跟随行走。
 export type Point = { x: number; y: number };
 export type Area = Point & { width: number; height: number };
 export type Phase = "still" | "walk" | "held" | "air" | "settle";
@@ -103,21 +103,25 @@ export class Body {
     this.vx = clamp(this.vx * 0.86, -1850, 1850);
     this.vy = clamp(this.vy * 0.86, -1540, 1540);
   }
-  walk(distance: number) {
+  walk(distance: number, follow = false) {
     if (this.phase !== "still") return;
     const { left, right } = limits(this.area, this.size);
     this.start = this.point.x;
     const aim = (dx: number) => clamp(this.start + dx, left, right);
     this.target = aim(distance);
-    if (Math.abs(this.target - this.start) < this.size * 0.7)
+    if (!follow && Math.abs(this.target - this.start) < this.size * 0.7)
       this.target = aim(-distance);
     const dx = this.target - this.start;
-    if (Math.abs(dx) < 5) return;
+    if (Math.abs(dx) < 5) {
+      if (follow && distance) this.facing = Math.sign(distance);
+      return;
+    }
     this.facing = Math.sign(dx);
     this.phase = "walk";
     this.elapsed = 0;
     this.stride = 0;
     this.duration = 0.37 + Math.abs(dx) / (this.size * 0.72);
+    return dx;
   }
   private impact(speed: number) {
     if (speed < 120) return;

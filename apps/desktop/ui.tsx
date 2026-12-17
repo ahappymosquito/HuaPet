@@ -1,4 +1,4 @@
-// HuaPet 小窝与舞台入口，连接侧栏资料、即时设置、配对向导和双人信箱。
+// HuaPet 小窝与舞台入口，连接侧栏资料、即时设置、配对向导和双人信箱历史。
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -61,7 +61,63 @@ const icons = [Home, Paintbrush, Send, Mail, Users, Settings2];
 const entries = <T extends Record<string, string>>(o: T) =>
   Object.entries(o) as [keyof T & string, string][];
 type Run = (c: Command, message?: string) => ReturnType<Bridge["run"]>;
-function UpdateSettings({ run }: { run: Run }) {
+function Feedback({ s, version }: { s: Snapshot; version: string }) {
+  const [detail, edit] = useState("");
+  const [result, report] = useState("");
+  const body = [
+    "HuaPet " + version + " · Windows",
+    "配对 " +
+      (s.pair ? "已配对" : "未配对") +
+      " · 推送 " +
+      (s.push ? "已连接" : "未连接") +
+      " · Codex " +
+      (s.codex?.listening ? "监听中" : "未监听"),
+    "桌宠 " +
+      (s.desktopSize ?? s.prefs.size) +
+      " px · 减少动态 " +
+      (s.prefs.reduced ? "开" : "关"),
+    detail.trim(),
+  ].join("\n");
+  return (
+    <details className="fold feedback">
+      <summary>问题反馈</summary>
+      <label>
+        遇到了什么问题？
+        <textarea
+          maxLength={500}
+          rows={3}
+          placeholder="做了什么、实际发生了什么、希望看到什么"
+          value={detail}
+          onChange={(e) => {
+            edit(e.target.value);
+            report("");
+          }}
+        />
+      </label>
+      <small>附上版本、连接状态和桌宠显示设置。请勿填写密钥或私信内容。</small>
+      <div className="line">
+        <button
+          disabled={!detail.trim()}
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(body);
+              report("已复制，可粘贴给开发者");
+            } catch {
+              report("复制失败，请选中下方文字手动复制");
+            }
+          }}
+        >
+          复制反馈
+        </button>
+        <small role="status">{result}</small>
+      </div>
+      {result.startsWith("复制失败") && (
+        <textarea readOnly value={body} aria-label="反馈内容" />
+      )}
+    </details>
+  );
+}
+function UpdateSettings({ run, s }: { run: Run; s: Snapshot }) {
   const [status, show] = useState<UpdateInfo>();
   const [url, setUrl] = useState("");
   async function act(
@@ -83,6 +139,7 @@ function UpdateSettings({ run }: { run: Run }) {
   if (!status) return null;
   return (
     <section className="updating">
+      <Feedback version={status.current} s={s} />
       <h2>软件更新 · {status.current}</h2>
       <label className="row">
         <span>
@@ -586,7 +643,8 @@ function Pair({ s, run }: { s: Snapshot; run: Run }) {
       {!s.account ? (
         <>
           <p>
-            向管理员领取 A 或 B 端密钥，两人各用一把。核对中转地址后粘贴自己的密钥，连接后自动配对，无需注册。
+            向管理员领取 A 或 B
+            端密钥，两人各用一把。核对中转地址后粘贴自己的密钥，连接后自动配对，无需注册。
           </p>
           <label>
             中转地址
@@ -626,6 +684,67 @@ function Pair({ s, run }: { s: Snapshot; run: Run }) {
           </p>
           {s.peer ? (
             <>
+              <h3>一起动一动</h3>
+              <p>
+                {s.duet
+                  ? "动作已同步 · 两边都能带着对方散步、做动作。"
+                  : "双方都打开新版桌宠后，自动同步散步与小动作。"}
+              </p>
+              {s.pair && s.duet && (
+                <>
+                  <div className="line">
+                    {s.duet.mode === "asked" ? (
+                      <>
+                        <strong>对方想同步桌宠位置</strong>
+                        <button
+                          className="primary"
+                          onClick={() =>
+                            run({
+                              op: "duet",
+                              action: "accept",
+                              pair: s.pair!,
+                              request: s.duet?.request,
+                            })
+                          }
+                        >
+                          同意
+                        </button>
+                        <button
+                          onClick={() =>
+                            run({
+                              op: "duet",
+                              action: "decline",
+                              pair: s.pair!,
+                              request: s.duet?.request,
+                            })
+                          }
+                        >
+                          暂不同步
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        onClick={() =>
+                          run({
+                            op: "duet",
+                            action: s.duet?.mode === "motion" ? "ask" : "stop",
+                            pair: s.pair!,
+                          })
+                        }
+                      >
+                        {s.duet.mode === "linked"
+                          ? "停止位置同步"
+                          : s.duet.mode === "asking"
+                            ? "等待对方同意 · 取消邀请"
+                            : "让噜噜问问对方，是否同步位置"}
+                      </button>
+                    )}
+                  </div>
+                  <small>
+                    双方同意后，按各自屏幕比例同步落点。任一方可随时停止，断线后需重新邀请。
+                  </small>
+                </>
+              )}
               <details>
                 <summary>对方设备编号</summary>
                 <small>{s.peer}</small>
@@ -745,6 +864,7 @@ function App() {
     motion: Interaction;
     exchange: "in" | "out";
   }>({ motion: "heart", exchange: "out" });
+  const [mailCount, moreMail] = useState(40);
   const [focus, compose] = useState(0);
   const [opened, open] = useState(""),
     [kind, pick] = useState<keyof typeof wishes>("heart");
@@ -764,6 +884,11 @@ function App() {
       set((previous) => previous && { ...previous, codex }),
     );
     window.pet.play(play);
+    window.pet.home(() => {
+      go(0);
+      open("");
+      tell("");
+    });
     window.pet.inbox((id) => {
       go(3);
       open(id ?? "");
@@ -900,10 +1025,10 @@ function App() {
                           : s.pair
                             ? peerStatus(s)
                               ? peerName(s) + " · " + peerStatus(s)
-                              : "单击桌宠，给对方留句话。"
+                              : "点红爪印看私信，点任务气泡回 Codex。"
                             : s.codex?.enabled
-                              ? "单击桌宠打开 Codex，拖动只移动。"
-                              : "点按互动，甩动抛出，右键更多。"}
+                              ? "点桌宠回小窝，点任务气泡回 Codex。"
+                              : "点桌宠回小窝，拖动移动，右键更多。"}
                   </p>
                   <button
                     className="primary"
@@ -973,7 +1098,7 @@ function App() {
           {tab === 5 && (
             <>
               <Personalization s={s} run={run} />
-              <UpdateSettings run={run} />
+              <UpdateSettings run={run} s={s} />
             </>
           )}
           {tab === 2 && (
@@ -1165,7 +1290,7 @@ function App() {
                   </button>
                 </div>
               )}
-              {s.mail.map((m) =>
+              {s.mail.slice(0, mailCount).map((m) =>
                 m.text ? (
                   <article key={m.id} className="note-letter">
                     <button
@@ -1248,6 +1373,11 @@ function App() {
                     )}
                   </article>
                 ),
+              )}
+              {s.mail.length > mailCount && (
+                <button onClick={() => moreMail((n) => n + 40)}>
+                  查看更早的消息
+                </button>
               )}
             </>
           )}

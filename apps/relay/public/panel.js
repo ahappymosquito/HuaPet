@@ -1,4 +1,4 @@
-// HuaPet 中转后台。管理员直发、重签和撤销设备密钥，旧情侣账户可继续登录。
+// HuaPet 中转后台。管理员直发、重签和撤销设备密钥，旧情侣账户可查看历史。
 const $ = (id) => document.getElementById(id),
   content = $("content"),
   nav = $("nav");
@@ -410,7 +410,7 @@ function device(key, state) {
 }
 async function couple(s) {
   title(
-    "过去 7 天",
+    "全部心意",
     "我们的互动",
     s.total + " 封心意 · " + s.answered + " 次回礼",
   );

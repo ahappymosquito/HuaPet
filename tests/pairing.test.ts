@@ -1,4 +1,4 @@
-// 用静态渲染和内存数据库验证身份、即时设置、信箱、首次演示和 Codex 接入向导。
+// 用静态渲染和内存数据库验证身份、即时设置、永久信箱、首次演示和 Codex 接入向导。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
@@ -62,6 +62,10 @@ test("三款缩略图都能单独选中，首次演示只展示经典噜噜", (t
   );
   assert.ok(settings.includes("个性化配置") && settings.includes("跟随屏幕"));
   assert.doesNotMatch(settings, /保存|Hook/);
+  assert.ok(
+    settings.includes("开机自启") && settings.includes("桌面显示私信内容"),
+  );
+  assert.equal(s.prefs.previewMessages, false);
   const paired = {
     ...s,
     pair: "pair",
@@ -81,12 +85,11 @@ test("三款缩略图都能单独选中，首次演示只展示经典噜噜", (t
     "专注工作",
     "快捷回复表情",
     "给对方留一句话",
-    "1 小时",
-    "1 天",
-    "3 天",
-    "7 天",
+    "快捷短句",
+    "永久保存",
   ])
     assert.ok(mail.includes(name));
+  assert.ok(!mail.includes("保存周期"));
   assert.ok(
     !command.safeParse({ op: "preferences", patch: { mailHours: 20 } }).success,
   );

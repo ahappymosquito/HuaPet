@@ -1,4 +1,4 @@
-// 管理 SQLite 本机资料、桌宠设置、限时信箱、待投递队列、串门与同步游标。
+// 管理 SQLite 本机资料、桌宠设置、永久信箱、待投递队列、串门与同步游标。
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import {
@@ -24,7 +24,6 @@ export type Job = {
     version?: string;
     note?: z.infer<typeof note>;
   };
-  expires?: number;
   letter?: string;
 };
 export class Local {
@@ -34,6 +33,7 @@ export class Local {
     this.db.exec(`PRAGMA journal_mode=WAL;
    CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY,v TEXT);
    CREATE TABLE IF NOT EXISTS mail(id TEXT PRIMARY KEY,v TEXT);
+   CREATE INDEX IF NOT EXISTS by_mail_time ON mail(json_extract(v,'$.created'));
    CREATE TABLE IF NOT EXISTS queue(nonce TEXT PRIMARY KEY,v TEXT);
    CREATE TABLE IF NOT EXISTS assets(id TEXT PRIMARY KEY,v TEXT);`);
   }
@@ -110,7 +110,8 @@ export class Local {
       size: 160,
       autoSize: saved.size === undefined || saved.size === 132,
       hideFullscreen: false,
-      mailHours: 168 as const,
+      previewMessages: false,
+      autoStart: false,
       dnd: false,
       door: true,
       reduced: false,
@@ -121,38 +122,25 @@ export class Local {
       ...saved,
     };
   }
-  private cutoff(now: number) {
-    return Math.max(
-      this.get<number>("mailFloor", 0),
-      now - this.prefs.mailHours * hour,
-    );
-  }
-  prune(now = Date.now()) {
-    const cutoff = this.cutoff(now);
-    const result = this.db
-      .prepare(
-        "DELETE FROM mail WHERE json_extract(v,'$.created')<=? OR json_extract(v,'$.expires')<=?",
-      )
-      .run(cutoff, now);
-    if (result.changes) this.set("mailFloor", cutoff);
-    const expired = this.db
-      .prepare("DELETE FROM queue WHERE json_extract(v,'$.expires')<=?")
-      .run(now);
-    if (expired.changes) this.set("failed", "待发短消息已过期");
-    return !!(result.changes || expired.changes);
-  }
   mail() {
-    const now = Date.now(),
-      cutoff = this.cutoff(now);
     return this.db
-      .prepare("SELECT v FROM mail ORDER BY rowid DESC")
-      .all()
-      .map((r) => JSON.parse(String(r.v)) as Mail)
-      .filter(
-        (m) =>
-          m.created > cutoff && (m.expires === undefined || m.expires > now),
+      .prepare(
+        "SELECT v FROM mail ORDER BY json_extract(v,'$.created') DESC,rowid DESC",
       )
-      .sort((a, b) => b.created - a.created);
+      .all()
+      .map((r) => JSON.parse(String(r.v)) as Mail);
+  }
+  findMail(id: string) {
+    const row = this.db.prepare("SELECT v FROM mail WHERE id=?").get(id);
+    return row ? (JSON.parse(String(row.v)) as Mail) : undefined;
+  }
+  unread() {
+    const row = this.db
+      .prepare(
+        "SELECT v FROM mail WHERE json_extract(v,'$.seen')=0 ORDER BY json_extract(v,'$.created') DESC,rowid DESC LIMIT 1",
+      )
+      .get();
+    return row ? (JSON.parse(String(row.v)) as Mail) : undefined;
   }
   put(m: Mail) {
     this.db
@@ -201,7 +189,7 @@ export class Local {
   forget() {
     this.tx(() => {
       this.db.exec(
-        "DELETE FROM kv WHERE k IN ('messages','peerProfile','publishedProfile','mailFloor')",
+        "DELETE FROM kv WHERE k IN ('messages','permanentMail','peerProfile','publishedProfile','mailFloor')",
       );
       this.db.exec(
         "DELETE FROM assets; DELETE FROM queue; DELETE FROM mail WHERE json_extract(v,'$.mock') IS NULL; DELETE FROM kv WHERE k IN ('key','server','account','pair','peer','cursor','door','shared','schedule','actionsOnly','managed','failed','outing','lastGift')",
@@ -212,7 +200,9 @@ export class Local {
     const play: Letter[] = [];
     this.tx(() => {
       const changed = this.get("pair", null as string | null) !== data.pair;
-      const previous = new Map(this.mail().map((m) => [m.id, m]));
+      const previous = new Map(
+        data.letters.map(({ id }) => [id, this.findMail(id)]),
+      );
       if (changed || data.reset) {
         this.db.exec(
           "DELETE FROM assets; DELETE FROM mail WHERE json_extract(v,'$.mock') IS NULL",
@@ -228,6 +218,7 @@ export class Local {
       this.set("pair", data.pair);
       this.set("peer", data.peer);
       this.set("messages", !!data.messages);
+      this.set("permanentMail", !!data.permanentMail);
       this.set("peerProfile", data.peerProfile);
       this.set("outing", data.outing);
       this.set("door", data.door);
@@ -238,7 +229,7 @@ export class Local {
         this.setShared(null);
       const plan = this.plan;
       if (!plan && this.get<Plan | null>("schedule", null)) this.schedule(null);
-      const mail = new Map(this.mail().map((m) => [m.id, m]));
+      const mail = new Map<string, Mail>();
       for (const row of data.letters) {
         const old = mail.get(row.id) ?? previous.get(row.id);
         const fresh = row.incoming ? !old : !!row.answer && !old?.answer;
@@ -266,13 +257,13 @@ export class Local {
         this.db.prepare("DELETE FROM assets WHERE id=?").run(id);
         if (this.get<string | null>("shared", null) === id)
           this.setShared(null);
-        for (const m of mail.values())
+        for (const m of this.mail())
           if (m.asset?.id === id) this.put({ ...m, asset: null });
       }
-      this.prune();
-      this.db.exec(
-        "DELETE FROM assets WHERE id NOT IN (SELECT json_extract(v,'$.asset.id') FROM mail WHERE json_extract(v,'$.asset.id') IS NOT NULL)",
-      );
+      if (data.revoked.length || data.letters.length || changed || data.reset)
+        this.db.exec(
+          "DELETE FROM assets WHERE id NOT IN (SELECT json_extract(v,'$.asset.id') FROM mail WHERE json_extract(v,'$.asset.id') IS NOT NULL)",
+        );
       this.set("cursor", data.cursor);
     });
     return play;

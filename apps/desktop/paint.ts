@@ -1,4 +1,4 @@
-// 桌面与预览共用的舞台，按角色头顶定位消息气泡，绘制动作、信物和任务提示。
+// 桌面与预览共用的舞台，按角色头顶定位消息气泡及点击区域，绘制动作、信物和任务提示。
 import { drawCompanion, poseTransition } from "./companion";
 import { builtin } from "../../packages/protocol";
 import { pen, type Ink } from "../../packages/animals";
@@ -12,7 +12,9 @@ import { props } from "./props";
 const unit = (v: number) => Math.min(1, Math.max(0, v));
 const smooth = (v: number) => unit(v) ** 2 * (3 - 2 * unit(v));
 type Load = (image: string) => HTMLImageElement | undefined;
+import type { Hits, Target } from "./gesture";
 type View = {
+  noticeTarget?: Target;
   flow?: import("./continuity").Continuity;
   width: number;
   size: number;
@@ -342,6 +344,7 @@ export function drawActor(
   return { x, top: y - size * tall * (baked ? 0.85 : 0.98) };
 }
 export function paint(c: Ink, v: View) {
+  const hits: Hits = {};
   const { width, size, body, scene, pet, ms, clock, reduced } = v;
   const foot = body.foot;
   const m = scene ? timeline(scene, ms) : "idle";
@@ -462,6 +465,8 @@ export function paint(c: Ink, v: View) {
     const x = Math.min(width - w / 2 - 5, Math.max(w / 2 + 5, head.x));
     const below = above < 18 && foot.y + gap + 39 <= width;
     const y = below ? foot.y + gap + 21 : Math.max(18, above);
+    if (notice?.label)
+      hits.notice = { x, y, w, h: 42, target: v.noticeTarget ?? "codex" };
     const urgent = notice?.label && notice.urgent;
     const fill = urgent ? "#fff1df" : notice?.label ? "#effbf4" : "#fffef8";
     const edge = urgent ? "#a33b1a" : notice?.label ? "#295d4c" : "#6e4240";
@@ -485,6 +490,7 @@ export function paint(c: Ink, v: View) {
   if (notice && !notice.label) {
     const x = Math.max(17, foot.x - size * 0.39),
       y = Math.max(17, foot.y - size * 0.89);
+    hits.notice = { x, y, w: 30, h: 30, target: "codex" };
     oval(x, y, 13, 13, notice.urgent ? "#a33b1a" : "#356855", 2, "#fff");
     c.save();
     c.font = 'bold 12px "Segoe UI"';
@@ -509,6 +515,7 @@ export function paint(c: Ink, v: View) {
         oval(d * 2.7, -6, 2.3, 2.5, "white");
       }
     });
-    return badge;
+    hits.badge = badge;
   }
+  return hits;
 }

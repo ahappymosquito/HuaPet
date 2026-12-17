@@ -1,4 +1,4 @@
-// 只向本地页面提供结构化命令、信箱定位与展示事件，任务和图集分开发送。
+// 只向本地页面提供结构化命令、小窝与信箱定位与展示事件，任务和图集分开发送。
 import { contextBridge, ipcRenderer } from "electron";
 import type { Bridge } from "./model";
 const bridge: Bridge = {
@@ -8,6 +8,7 @@ const bridge: Bridge = {
   listen: (f) => void ipcRenderer.on("state", (_, s) => f(s)),
   tasks: (f) => void ipcRenderer.on("tasks", (_, s) => f(s)),
   play: (f) => void ipcRenderer.on("play", (_, s) => f(s)),
+  home: (f) => void ipcRenderer.on("home", () => f()),
   inbox: (f) => void ipcRenderer.on("inbox", (_, id) => f(id)),
   body: (fn) => {
     const update = (

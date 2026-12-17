@@ -1,4 +1,4 @@
-// 客户端与中转共享的配对资料、短消息、心意、串门和同步数据契约。
+// 客户端与中转共享的配对资料、永久私信、心意、串门和同步数据契约。
 import { z } from "zod";
 export const wishes = {
   heart: "送爱心",
@@ -94,7 +94,8 @@ export const door = z.object({
 });
 export type Door = z.infer<typeof door>;
 export const hour = 3600000;
-export const retention = z.literal([1, 24, 72, 168]);
+export const messageLimit = 60;
+export const countChars = (s: string) => Array.from(s).length;
 export const workStates = {
   unset: "未设置",
   available: "有空聊聊",
@@ -123,7 +124,14 @@ export const shortText = z
   .min(1)
   .max(120)
   .regex(/^[^\p{Cc}\p{Cs}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]+$/u);
-export const note = z.object({ text: shortText, hours: retention }).strict();
+export const newMessage = shortText.refine(
+  (s) => countChars(s) <= messageLimit,
+);
+// 已保存的旧版长消息仍可读取，旧版投递附带的期限只用于兼容识别。
+export const note = z.union([
+  z.object({ text: newMessage }).strict(),
+  z.object({ text: shortText, hours: z.literal([1, 24, 72, 168]) }).strict(),
+]);
 export const send = z
   .object({
     pair: uuid,
@@ -148,7 +156,6 @@ export const version = z.object({
 });
 export const letter = z.object({
   text: shortText.optional(),
-  expires: z.int().optional(),
   id: uuid,
   pair: uuid,
   nonce: uuid,
@@ -193,6 +200,7 @@ export type OutingState = z.infer<typeof outingState>;
 export const outingDuration = 30000;
 export const page = z.object({
   messages: z.literal(true).optional(),
+  permanentMail: z.literal(true).optional(),
   peerProfile: profile.optional(),
   outing: outingState.optional(),
   pair: uuid.nullable(),

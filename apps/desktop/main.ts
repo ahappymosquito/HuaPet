@@ -1,4 +1,6 @@
-// 管理置顶舞台、即时设置、配对信箱、Codex 唤起与接入确认、托盘和手势。
+// 管理桌宠自启、置顶、私信提醒、双端动作与位置授权，以及本机 Codex 联动。
+import { previewFor } from "./attention";
+import { showPopup } from "./popup";
 import {
   app,
   BrowserWindow,
@@ -122,12 +124,36 @@ function nap() {
   if (!desk.asleep) play({ motion: "wake" });
   refreshTray();
 }
-function doTrick(motion: keyof typeof tricks) {
+function doTrick(motion: keyof typeof tricks | "pat") {
   if (desk.asleep) return;
   if (motion === "zoom" && !db.prefs.reduced) {
     desk.walk(performance.now());
     panel.webContents.send("play", { motion });
-  } else play({ motion });
+  } else {
+    play({ motion });
+    client.move({ type: "act", motion });
+  }
+}
+function positionMenu(): MenuItemConstructorOptions[] {
+  const state = client.duet;
+  if (!state?.mode) return [];
+  const choose = (action: "ask" | "accept" | "decline" | "stop") => () => {
+    if (client.duet !== state || !client.push) return;
+    client.control(action, state.request);
+  };
+  if (state.mode === "asked")
+    return [
+      { label: "同意同步桌宠位置", click: choose("accept") },
+      { label: "暂不同步", click: choose("decline") },
+    ];
+  return [
+    state.mode === "motion"
+      ? { label: "请对方同步桌宠位置", click: choose("ask") }
+      : {
+          label: state.mode === "asking" ? "取消位置邀请" : "停止位置同步",
+          click: choose("stop"),
+        },
+  ];
 }
 function openTask(key?: number) {
   void codex
@@ -163,7 +189,7 @@ function options(): MenuItemConstructorOptions[] {
   const target = client.pair;
   const items: MenuItemConstructorOptions[] = [
     {
-      label: db.mail().some((m) => !m.seen) ? "打开未读来信" : "打开 HuaPet",
+      label: db.unread() ? "打开未读来信" : "打开 HuaPet",
       click: show,
     },
     { label: desk.asleep ? "叫醒它" : "睡到我叫醒", click: nap },
@@ -250,7 +276,7 @@ function options(): MenuItemConstructorOptions[] {
       {
         label: "摸摸头",
         enabled: !desk.asleep,
-        click: () => play({ motion: "pat" }),
+        click: () => doTrick("pat"),
       },
     );
   const trip = currentTrip();
@@ -277,30 +303,35 @@ function options(): MenuItemConstructorOptions[] {
         },
       });
     }
-  return items;
+  if (target)
+    items.splice(1, 0, { label: "给对方发消息", click: () => openPanel(true) });
+  return [...positionMenu(), ...items];
 }
 function refreshTray() {
   tray.setContextMenu(Menu.buildFromTemplate(options()));
 }
 function contextMenu(template = options()) {
+  if (desk.menu || hidden || quitting || !template.length) return;
+  const menu = Menu.buildFromTemplate(template);
   desk.menu = true;
   desk.hover(true, performance.now());
-  Menu.buildFromTemplate(template).popup({
-    window: stage,
-    callback: () => {
-      desk.menu = false;
-      desk.publish();
-    },
+  showPopup(stage, menu, () => {
+    desk.menu = false;
+    if (!quitting && !hidden && !stage.isDestroyed()) desk.publish();
   });
 }
 function show() {
   openPanel(false);
 }
-function openPanel(mailbox: boolean) {
+function openPanel(mailbox: boolean, home = false) {
   if (panel.isMinimized()) panel.restore();
   panel.show();
   panel.focus();
-  const unread = db.mail().find((m) => !m.seen);
+  if (home) {
+    panel.webContents.send("home");
+    return;
+  }
+  const unread = db.unread();
   if (mailbox || unread) panel.webContents.send("inbox", unread?.id);
 }
 let lastPair: string | undefined;
@@ -363,17 +394,39 @@ function stageState(state: ReturnType<typeof snapshot>) {
     ...state,
     profile: undefined,
     peerProfile: undefined,
+    preview: previewFor(state),
     mail: state.mail
       .filter((m) => !m.seen)
       .slice(0, 1)
       .map((m) => ({ ...m, text: undefined })),
   };
 }
+let attentionUntil = 0;
 function play(scene: Scene) {
   if (quitting) return;
-  if (desk.action(scene.motion, performance.now(), !!scene.exchange))
+  const now = performance.now();
+  if (desk.action(scene.motion, now, !!scene.exchange)) {
+    if (!scene.exchange && scene.mailId) {
+      attentionUntil = now + 6100;
+      desk.reserve(scene.motion, now, 6100);
+    }
     stage.webContents.send("play", scene);
+  }
   panel.webContents.send("play", scene);
+}
+function loginItem(enabled?: boolean) {
+  if (
+    process.platform !== "win32" ||
+    !app.isPackaged ||
+    profile !== "Pajamas"
+  ) {
+    if (enabled) throw Error("请在 Windows 正式版中设置开机自启");
+    return false;
+  }
+  const item = { path: process.execPath, name: "HuaPet" };
+  if (enabled !== undefined)
+    app.setLoginItemSettings({ ...item, openAtLogin: enabled });
+  return app.getLoginItemSettings(item).openAtLogin;
 }
 function createWindow(petStage: boolean) {
   const win = new BrowserWindow({
@@ -515,13 +568,26 @@ async function execute(
     return { update: updateInfo() };
   }
   if (c.op === "ambient") {
-    if (isStage) desk.reserve(c.motion, performance.now());
+    if (isStage) {
+      desk.reserve(c.motion, performance.now());
+      if (client.duet?.leader) client.move({ type: "act", motion: c.motion });
+    }
+    return {};
+  }
+  if (c.op === "duet") {
+    if (client.pair !== c.pair) return { error: "配对已变更" };
+    client.control(c.action, c.request);
     return {};
   }
   if (c.op === "preferences") {
     const next = { ...db.prefs, ...c.patch };
+    if (c.patch.autoStart !== undefined) {
+      next.autoStart = loginItem(c.patch.autoStart);
+      if (next.autoStart !== c.patch.autoStart)
+        return { error: "请在 Windows 启动应用中检查 HuaPet" };
+    }
     db.set("prefs", next);
-    if (c.patch.mailHours !== undefined) db.prune();
+
     desk.refresh();
     if (
       c.patch.size !== undefined &&
@@ -597,16 +663,13 @@ async function execute(
       desk.drop(c.cancel, now);
       if (!tap) notify();
       if (tap && c.click) {
-        const action = tapAction(
-          c.click,
-          desk.asleep,
-          !!client.pair,
-          codex.state.enabled,
-        );
+        const action = tapAction(c.click, desk.asleep);
         if (action === "mail") openPanel(true);
-        else if (action === "wake") nap();
+        else if (action === "invite") {
+          if (client.duet?.mode === "asked") contextMenu(positionMenu());
+        } else if (action === "wake") nap();
         else if (action === "codex") openTask();
-        else play({ motion: "pat" });
+        else openPanel(false, true);
       }
     } else contextMenu();
     return {};
@@ -693,7 +756,7 @@ async function execute(
   }
   if (c.op === "pat") {
     if (desk.asleep) nap();
-    else play({ motion: "pat" });
+    else doTrick("pat");
     return {};
   }
   if (c.op === "simulate") {
@@ -740,8 +803,8 @@ async function execute(
     await client.request("pairs/" + client.pair, undefined, "DELETE");
   if (c.op === "send") client.queue(c.kind, c.pair);
   if (c.op === "open" || c.op === "respond") {
-    const m = db.mail().find((x) => x.id === c.id);
-    if (!m) return { error: "这封信已过期" };
+    const m = db.findMail(c.id);
+    if (!m) return { error: "找不到这封信" };
     if (c.op === "open") {
       db.put({ ...m, seen: true });
       if (!m.text) void client.present(m, true);
@@ -758,16 +821,48 @@ async function execute(
   return {};
 }
 function makeClient() {
-  return new Sync(
+  const sync = new Sync(
     db,
     () => safeStorage.decryptString(Buffer.from(db.get("key", ""), "base64")),
     notify,
     play,
     () => locked || hidden || notificationsBusy(),
   );
+  sync.onMode = (share) => {
+    if (share && !hidden && !locked) desk.sharePosition();
+    if (sync.duet?.mode === "asked" && sync.available) play({ motion: "wave" });
+  };
+  sync.onMove = (move) => {
+    if (
+      locked ||
+      hidden ||
+      hosting ||
+      desk.asleep ||
+      desk.menu ||
+      desk.pressed ||
+      db.prefs.dnd
+    )
+      return;
+    if (performance.now() < attentionUntil && move.type !== "place") return;
+    if (move.type === "act") {
+      if (sync.available) play({ motion: move.motion });
+    } else desk.follow(move, performance.now());
+  };
+  return sync;
 }
 async function start() {
   db = new Local(join(app.getPath("userData"), "home.sqlite"));
+  if (app.isPackaged && process.platform === "win32" && profile === "Pajamas") {
+    try {
+      const autoStart = loginItem(
+        db.get("startupConfigured", false) ? undefined : true,
+      );
+      db.set("prefs", { ...db.prefs, autoStart });
+      db.set("startupConfigured", true);
+    } catch {
+      db.set("prefs", { ...db.prefs, autoStart: false });
+    }
+  }
   if (!db.get("introduced", false)) db.set("hookIntro", true);
   client = makeClient();
   const staged = db.get("upgradePending", "");
@@ -797,6 +892,7 @@ async function start() {
           y: Math.round(p.y),
         }).workArea,
       cursor: () => screen.getCursorScreenPoint(),
+      sync: (m) => client.move(m),
       place: (rect, frame) => {
         const before = stage.getBounds();
         if (
@@ -861,7 +957,7 @@ async function start() {
       ).response === 1,
   });
   await codex.restore();
-  setInterval(() => codex.tick(), 15000);
+  setInterval(() => codex.tick(), 1000);
   refreshTray();
   ipcMain.on("body-ready", (e) => {
     if (e.sender === stage.webContents && e.senderFrame?.url === url + "#stage")
@@ -948,14 +1044,14 @@ async function start() {
     const now = performance.now();
     if (now - lastPulse < 3) return;
     lastPulse = now;
-    desk.tick(now, hosting);
+    desk.tick(now, hosting || client.duet?.leader === false);
   });
   setInterval(() => {
     const now = performance.now();
-    if (!quitting && now - lastPulse > 45) desk.tick(now, hosting);
+    if (!quitting && now - lastPulse > 45)
+      desk.tick(now, hosting || client.duet?.leader === false);
   }, 50);
   setInterval(() => {
-    if (db.prune()) notify();
     void client.sync();
   }, 60000);
   client.connect();

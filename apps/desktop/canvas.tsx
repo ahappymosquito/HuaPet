@@ -1,4 +1,4 @@
-// 使用实时桌面尺寸绘制角色与提示，处理像素命中、单击和拖拽及独立预览。
+// 绘制桌宠、私信提示和位置邀请，处理像素命中、单击和拖拽及独立预览。
 import type { Slot, LocalPet } from "./artwork";
 import React, { useEffect, useRef } from "react";
 import { Continuity } from "./continuity";
@@ -10,7 +10,8 @@ import { journey } from "./journey";
 import { stepFor } from "./exchange";
 import { timeline, duration } from "./runtime";
 import { idleDeck, hintFor } from "./behavior";
-import { PetGesture } from "./gesture";
+import { PetGesture, hitTarget, type Hits } from "./gesture";
+import { messageHint } from "./attention";
 import { taskNotice } from "./tasks";
 export function Portrait({ p }: { p: LocalPet }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -51,7 +52,7 @@ export function Stage({
     latest = useRef({ state, scene });
   latest.current = { state, scene };
   const down = useRef(new PetGesture());
-  const badge = useRef<{ x: number; y: number } | undefined>(undefined);
+  const hits = useRef<Hits>({});
   const pointer = useRef({ x: -1, y: -1 });
   useEffect(() => {
     const canvas = ref.current!,
@@ -174,10 +175,15 @@ export function Stage({
       else if (!body.foot.y) return;
       if (
         !preview &&
+        (!stage || latest.current.state.duet?.leader !== false) &&
         motion === "idle" &&
         !active &&
         !body.asleep &&
         now >= next &&
+        (!current ||
+          current.exchange ||
+          !current.mailId ||
+          now - started >= 6100) &&
         !prefs.reduced
       ) {
         const motion = chooseIdle();
@@ -199,16 +205,24 @@ export function Stage({
       if (!current && !body.asleep && now - init < 2200) bubble = "右键找我玩";
       const visit = journey(stage ? latest.current.state.outing : undefined);
       if (visit.key && !body.asleep) bubble = visit.hint;
+      const mailId = current && !current.exchange ? current.mailId : undefined;
+      const invite = latest.current.state.duet?.mode === "asked";
+      const alert = invite
+        ? { label: "同步位置吗？点我", count: 1, urgent: true }
+        : messageHint(latest.current.state.preview, mailId, ms);
+      if (mailId && ms < 6100) bubble = "";
       const notice =
         stage && !prefs.dnd && !visit.visitor && !current?.exchange
-          ? taskNotice(latest.current.state.codex)
+          ? (alert ?? taskNotice(latest.current.state.codex))
           : undefined;
       const keepBubble =
+        !alert &&
         bubble &&
         !notice?.urgent &&
         (visit.key ||
           (current && !["wave", "code", "read", "idle"].includes(motion)));
-      badge.current = paint(ctx, {
+      hits.current = paint(ctx, {
+        noticeTarget: invite ? "invite" : alert ? "badge" : "codex",
         visitor: visit.visitor,
         flow,
         width,
@@ -224,7 +238,7 @@ export function Stage({
         look,
         reduced: prefs.reduced,
         side: prefs.side === "left" ? 1 : -1,
-        unread: stage && mail.some((m) => !m.seen),
+        unread: stage && !(mailId && ms < 1100) && mail.some((m) => !m.seen),
         hint: stage && prefs.bubbles ? bubble : "",
         load,
       });
@@ -267,17 +281,12 @@ export function Stage({
       }}
       onPointerDown={(e) => {
         if (!stage) return;
-        const b = badge.current;
-        if (
-          down.current.press(
-            e,
-            !!b &&
-              Math.hypot(
-                e.nativeEvent.offsetX - b.x,
-                e.nativeEvent.offsetY - b.y,
-              ) < 18,
-          )
-        ) {
+        const target = hitTarget(
+          hits.current,
+          e.nativeEvent.offsetX,
+          e.nativeEvent.offsetY,
+        );
+        if (down.current.press(e, target)) {
           e.currentTarget.setPointerCapture(e.pointerId);
           void window.pet.run({ op: "press" });
         }

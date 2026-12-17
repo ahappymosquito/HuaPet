@@ -1,17 +1,11 @@
-// 管理后台登录、管理员直发双端密钥及兼容的情侣账户，互动统计排除私人短消息。
+// 管理后台登录、管理员直发双端密钥及兼容的情侣账户，永久互动历史排除私信。
 import { randomUUID, scrypt, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { hash, secret, type Store } from "./db";
-import {
-  lifetime,
-  hour,
-  code,
-  wishes,
-  responses,
-} from "../../packages/protocol";
+import { hour, code, wishes, responses } from "../../packages/protocol";
 
 function requireThat(ok: unknown, statusCode = 403): asserts ok {
   if (!ok) throw Object.assign(Error(), { statusCode });
@@ -271,9 +265,8 @@ export function registerPortal(
       ),
     });
     const records = s.one(
-      "SELECT COUNT(*) total,COUNT(r.answer) answered FROM visits v LEFT JOIN receipts r ON r.visit=v.id WHERE v.pair=? AND v.created>? AND NOT EXISTS (SELECT 1 FROM notes WHERE visit=v.id)",
+      "SELECT COUNT(*) total,COUNT(r.answer) answered FROM visits v LEFT JOIN receipts r ON r.visit=v.id WHERE v.pair=? AND NOT EXISTS (SELECT 1 FROM notes WHERE visit=v.id)",
       me.pair,
-      Date.now() - lifetime,
     )!;
     return {
       name: me.name,
@@ -291,14 +284,9 @@ export function registerPortal(
       .parse(req.query);
     const rows = s.db
       .prepare(
-        `SELECT v.rowid id,CASE WHEN v.sender=? THEN 'A' ELSE 'B' END sender,v.kind,v.created,r.answer,r.created answeredAt,(auto.visit IS NOT NULL) automatic FROM visits v LEFT JOIN receipts r ON r.visit=v.id LEFT JOIN automatic auto ON auto.visit=v.id WHERE v.pair=? AND v.created>? AND v.rowid<? AND NOT EXISTS (SELECT 1 FROM notes WHERE visit=v.id) ORDER BY v.rowid DESC LIMIT 31`,
+        `SELECT v.rowid id,CASE WHEN v.sender=? THEN 'A' ELSE 'B' END sender,v.kind,v.created,r.answer,r.created answeredAt,(auto.visit IS NOT NULL) automatic FROM visits v LEFT JOIN receipts r ON r.visit=v.id LEFT JOIN automatic auto ON auto.visit=v.id WHERE v.pair=? AND v.rowid<? AND NOT EXISTS (SELECT 1 FROM notes WHERE visit=v.id) ORDER BY v.rowid DESC LIMIT 31`,
       )
-      .all(
-        me.a,
-        me.pair,
-        Date.now() - lifetime,
-        before ?? Number.MAX_SAFE_INTEGER,
-      );
+      .all(me.a, me.pair, before ?? Number.MAX_SAFE_INTEGER);
     return {
       more: rows.length > 30,
       items: rows.slice(0, 30).map((row) => ({

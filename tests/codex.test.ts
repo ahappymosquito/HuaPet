@@ -1,4 +1,4 @@
-// 无界面验证两种转发器、旧规则升级、应用唤起、任务选择与本机提示。
+// 无界面验证两种转发器、旧规则升级、应用唤起、任务时序与提示消退。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -224,23 +224,27 @@ test("仅主指针点击一次，抬起补判，拖回、换指针、失去捕�
     isPrimary: true,
     button: 0,
   };
-  assert.ok(!g.press({ ...p, button: 2 }, false));
-  assert.ok(!g.press({ ...p, isPrimary: false }, false));
+  assert.ok(!g.press({ ...p, button: 2 }, "actor"));
+  assert.ok(!g.press({ ...p, isPrimary: false }, "actor"));
   for (const dx of [0, 4, 5]) {
-    assert.ok(g.press(p, false));
+    assert.ok(g.press(p, "actor"));
     assert.equal(g.finish({ ...p, pointerId: 2 }), undefined);
     const result = g.finish({ ...p, screenX: p.screenX + dx })!;
     assert.equal(result.drag, dx > 4);
     assert.equal(result.click, dx > 4 ? undefined : "actor");
     assert.equal(g.finish(p), undefined);
   }
-  g.press(p, true);
+  g.press(p, "badge");
   assert.ok(g.move({ ...p, screenX: 20 }));
   assert.ok(!g.move(p));
   assert.equal(g.finish(p)?.click, undefined);
-  g.press(p, true);
+  g.press(p, "badge");
   assert.equal(g.finish(p)?.click, "badge");
-  g.press(p, false);
+  g.press(p, "codex");
+  assert.equal(g.finish(p)?.click, "codex");
+  g.press(p, "codex");
+  assert.equal(g.finish({ ...p, screenY: 121 })?.click, undefined);
+  g.press(p, "actor");
   assert.equal(g.finish(undefined, true)?.click, undefined);
 });
 test("三条对话按状态排序，旧轮次与重复消息不抢占，只有有效编号能跳转", () => {
@@ -332,6 +336,11 @@ test("优先显示审批和提问，支持仅计数和关闭，不用无关事�
   board.receive({ ...e, event: "Interrupt", at: 6 });
   board.receive({ ...e, event: "PreToolUse", at: 7 });
   assert.equal(taskNotice(state())?.label, "已中断");
+  assert.equal(taskNotice({ ...state(), tasks: board.list(5006) }), undefined);
+  board.receive({ ...e, event: "PermissionRequest", at: 5010 });
+  assert.deepEqual(board.list(5011), []);
+  board.receive({ ...e, event: "UserPromptSubmit", turn: "2", at: 5012 });
+  assert.equal(board.list(5013)[0].status, "working");
 });
 test("安装、重复安装、自检、移除仅操作花伴自己的规则，其他字段原样保留", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "pet-test-"));

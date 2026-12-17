@@ -1,4 +1,4 @@
-// 用回环中转和独立 SQLite 验证配对资料、限时短消息、串门、门牌和跨重启去重。
+// 用回环中转和独立 SQLite 验证配对资料、永久私信、双端动作、位置授权、串门、门牌和跨重启去重。
 import { journey, demoOuting } from "../apps/desktop/journey";
 import { setTimeout as delay } from "node:timers/promises";
 import assert from "node:assert/strict";
@@ -86,7 +86,7 @@ async function setup(t: TestContext, share = true) {
   return { a, b, admin, dir, busy, pair, profile, schedule, clips };
 }
 
-test("双端昵称和状态、保密边界、限时文字、快捷表情与解绑", async (t) => {
+test("双端昵称和状态、保密边界、永久私信、快捷表情与解绑", async (t) => {
   const { a, b, admin, pair } = await setup(t, false);
   assert.ok(a.state().messages);
   a.db.set("profile", { name: "小豆", status: "meeting" });
@@ -128,7 +128,8 @@ test("双端昵称和状态、保密边界、限时文字、快捷表情与解�
   const m = b.db.mail()[0];
   assert.equal(m.text, "午饭吃什么？");
   assert.equal(m.seen, false);
-  assert.equal(m.expires, m.created + hour);
+  assert.ok(!("expires" in m));
+  assert.throws(() => a.message(pair, "字".repeat(61)));
   b.db.put({ ...m, seen: true });
   b.message(pair, "🤗");
   await b.sync();
@@ -137,19 +138,16 @@ test("双端昵称和状态、保密边界、限时文字、快捷表情与解�
   b.db.set("cursor", 0);
   await b.sync();
   assert.ok(b.db.mail().find((x) => x.id === m.id)?.seen);
-  admin.run("UPDATE notes SET expires=0 WHERE visit=?", m.id);
-  assert.ok(
-    !(await b.request("sync?after=0")).letters.some(
-      (x: { id: string }) => x.id === m.id,
-    ),
-  );
+  admin.run("UPDATE visits SET created=?", Date.now() - 365 * 24 * hour);
+  admin.run("UPDATE events SET created=?", Date.now() - 365 * 24 * hour);
   admin.collect();
   assert.equal(
-    admin.one("SELECT text FROM notes WHERE visit=?", m.id),
-    undefined,
+    admin.one("SELECT text FROM notes WHERE visit=?", m.id)?.text,
+    m.text,
   );
-  assert.ok(b.db.prune(m.created + hour + 1));
-  assert.ok(!b.db.mail().some((x) => x.id === m.id));
+  b.db.set("cursor", 0);
+  await b.sync();
+  assert.equal(b.db.mail().length, 2);
   await a.request("pairs/" + pair, undefined, "DELETE");
   await b.sync();
   assert.equal(b.state().peerProfile, undefined);
@@ -157,8 +155,10 @@ test("双端昵称和状态、保密边界、限时文字、快捷表情与解�
   assert.equal(admin.one("SELECT COUNT(*) AS n FROM notes")?.n, 0);
   assert.equal(admin.one("SELECT COUNT(*) AS n FROM profiles")?.n, 0);
 });
-test("中转兼容和短消息补投，缩短期限清理后重拉不会恢复旧信", async (t) => {
+test("中转兼容和短消息补投，旧版保留期限不再清除历史", async (t) => {
   const { a, b, admin, pair } = await setup(t, false);
+  a.db.set("permanentMail", false);
+  assert.throws(() => a.message(pair, "等升级"), /升级中转/);
   a.db.set("messages", false);
   assert.throws(() => a.message(pair, "测试"), /升级中转/);
   await a.sync();
@@ -182,11 +182,11 @@ test("中转兼容和短消息补投，缩短期限清理后重拉不会恢复�
   await b.sync();
   assert.equal(b.db.mail().length, 1);
   b.db.set("prefs", { mailHours: 1 });
-  b.db.prune();
   b.db.set("prefs", { mailHours: 168 });
+  assert.equal(b.db.unread()?.id, b.db.mail()[0].id);
   b.db.set("cursor", 0);
   await b.sync();
-  assert.equal(b.db.mail().length, 0);
+  assert.equal(b.db.mail().length, 1);
 });
 test("串门 · 邀请须接待，回礼按编号结算，重启、反向召回和解绑", async (t) => {
   const { a, b, pair, admin, profile } = await setup(t, false);
@@ -625,5 +625,124 @@ test("旧中转资料升级保留当前形象，未寄信超过一天仍可用�
     assert.equal(upgraded.one("SELECT id FROM versions")?.id, a.shared);
   } finally {
     upgraded.db.close();
+  }
+});
+test("实时动作只发给另一端，位置需接收方同意，断线或停止即撤销", async (t) => {
+  const { a, b, pair } = await setup(t, false);
+  const seen: unknown[] = [];
+  a.onMove = (m) => seen.push(["a", m]);
+  b.onMove = (m) => seen.push(["b", m]);
+  async function wait(check: () => boolean) {
+    for (let i = 0; i < 100 && !check(); i++) await delay(20);
+    assert.ok(check());
+  }
+  a.connect();
+  b.connect();
+  await wait(() => a.duet?.mode === "motion" && b.duet?.mode === "motion");
+  assert.notEqual(a.duet?.leader, b.duet?.leader);
+  const place = { type: "place", x: 0.4, y: 0.75 } as const;
+  const malicious = (move: unknown) =>
+    a.socket!.send(JSON.stringify({ type: "move", pair, move }));
+  malicious(place);
+  malicious({ ...place, x: -1 });
+  malicious({ type: "act", motion: "wave", prompt: "hidden" });
+  const walk = { type: "walk", distance: -1.8 } as const;
+  a.move(walk);
+  await wait(() => seen.length > 0);
+  assert.deepEqual(seen, [["b", walk]]);
+  a.control("ask");
+  await wait(() => b.duet?.mode === "asked" && a.duet?.mode === "asking");
+  const old = b.duet?.request;
+  a.control("accept", old);
+  b.control("decline", old);
+  await wait(() => b.duet?.mode === "motion");
+  a.control("ask");
+  await wait(() => b.duet?.mode === "asked");
+  b.control("accept", old);
+  b.move({ type: "act", motion: "wave" });
+  await wait(() => seen.length === 2);
+  assert.equal(a.duet?.mode, "asking");
+  b.control("accept", b.duet?.request);
+  await wait(() => b.duet?.mode === "linked" && a.duet?.mode === "linked");
+  malicious({ ...place, x: 1.1 });
+  a.move(place);
+  await wait(() => seen.length === 3);
+  assert.deepEqual(seen.at(-1), ["b", place]);
+  b.control("stop");
+  await wait(() => !a.duet?.request && a.duet?.mode === "motion");
+  malicious(place);
+  a.move(walk);
+  await wait(() => seen.length === 4);
+  assert.deepEqual(seen.at(-1), ["b", walk]);
+  a.control("ask");
+  await wait(() => b.duet?.mode === "asked");
+  b.control("accept", b.duet?.request);
+  await wait(() => a.duet?.mode === "linked");
+  b.stop();
+  await wait(() => !a.duet);
+});
+test("私信先挥手，再按本机偏好显示短预览，已读和勿扰不泄露正文", async (t) => {
+  const { a, b, pair, clips } = await setup(t, false);
+  const { previewFor, messageHint } = await import("../apps/desktop/attention");
+  const text = "记得喝水，今天也辛苦了，抱抱你";
+  a.message(pair, text);
+  await a.sync();
+  await b.sync();
+  const id = b.db.mail()[0].id;
+  assert.deepEqual(clips.b.at(-1), { motion: "wave", mailId: id });
+  assert.equal(previewFor(b.state())?.label, "有新私信，点我查看");
+  b.db.set("prefs", { previewMessages: true });
+  const p = previewFor(b.state());
+  assert.equal(messageHint(p, id, 1099), undefined);
+  assert.equal(
+    messageHint(p, id, 1100)?.label,
+    Array.from(text).slice(0, 12).join("") + "…",
+  );
+  assert.equal(messageHint(p, id, 6100), undefined);
+  assert.equal(messageHint(p, "different", 1500), undefined);
+  b.db.set("prefs", { previewMessages: true, dnd: true });
+  assert.equal(previewFor(b.state()), undefined);
+  b.db.set("prefs", { previewMessages: true });
+  b.db.put({ ...b.db.mail()[0], seen: true });
+  assert.equal(previewFor(b.state()), undefined);
+});
+
+test("0.3.19 中转原地升级保留私信，清理和换机重拉均可查到", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "huapet-mail-migrate-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const old = new Store(dir);
+  old.db.exec(
+    "ALTER TABLE notes ADD COLUMN expires INTEGER NOT NULL DEFAULT 0; CREATE INDEX notes_expiry ON notes(expires); PRAGMA user_version=4;",
+  );
+  const pair = randomUUID(),
+    id = randomUUID();
+  old.run(
+    "INSERT INTO visits VALUES(?,?,?,?,?,?,?,?)",
+    id,
+    pair,
+    randomUUID(),
+    randomUUID(),
+    randomUUID(),
+    "bell",
+    null,
+    1,
+  );
+  old.run("INSERT INTO notes VALUES(?,?,?)", id, "旧信", 100);
+  old.run("INSERT INTO events(pair,visit,created) VALUES(?,?,?)", pair, id, 1);
+  old.db.close();
+  const current = new Store(dir);
+  try {
+    current.collect();
+    assert.equal(
+      current.one("SELECT text FROM notes WHERE visit=?", id)?.text,
+      "旧信",
+    );
+    assert.equal(
+      current.one("SELECT count(*) n FROM events WHERE pair=?", pair)?.n,
+      1,
+    );
+    assert.equal(current.one("PRAGMA integrity_check")?.integrity_check, "ok");
+  } finally {
+    current.db.close();
   }
 });

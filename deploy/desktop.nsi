@@ -1,4 +1,4 @@
-; 生成当前用户的 HuaPet 安装包，卸载仅移除分发文件并保留用户数据。
+; 安装当前用户的 HuaPet，卸载时清理本安装路径的登录启动项并保留用户数据。
 Unicode true
 RequestExecutionLevel user
 Name "HuaPet"
@@ -60,6 +60,12 @@ Section
  done:
 SectionEnd
 Section "Uninstall"
+ ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "HuaPet"
+ StrCmp $0 '"$INSTDIR\HuaPet.exe"' clearStartup
+ StrCmp $0 "$INSTDIR\HuaPet.exe" clearStartup keepStartup
+ clearStartup:
+ DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "HuaPet"
+ keepStartup:
  Delete "$DESKTOP\HuaPet.lnk"
  Delete "$SMPROGRAMS\HuaPet.lnk"
  DeleteRegKey HKCU "${REG}"

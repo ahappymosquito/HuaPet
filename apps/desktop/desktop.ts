@@ -1,26 +1,22 @@
-// 按当前屏幕管理桌宠缩放、运动、拖放、睡眠和落点，繁忙时暂停主动提示。
+// 管理桌宠运动与拖放，按各自工作区换算双端落点，避免远端动作回传。
 import {
   Body,
   desktopSize,
+  limits,
   windowFor,
   type Point,
   type Area,
   type BodyFrame,
 } from "./physics";
 import type { Local } from "./local";
+import type { Move } from "../../packages/duet";
 import type { Motion } from "./model";
 import { exchangeDuration } from "./exchange";
 import { duration } from "./runtime";
-export function tapAction(
-  target: "badge" | "actor",
-  asleep: boolean,
-  paired: boolean,
-  codex: boolean,
-) {
+export function tapAction(target: import("./gesture").Target, asleep: boolean) {
   if (target === "badge") return "mail";
-  if (asleep) return "wake";
-  if (paired) return "mail";
-  return codex ? "codex" : "pat";
+  if (target === "codex" || target === "invite") return target;
+  return asleep ? "wake" : "home";
 }
 export interface Host {
   primary(): Area;
@@ -28,6 +24,7 @@ export interface Host {
   cursor(): Point;
   place(bounds: Area, frame: BodyFrame): void;
   intercept(on: boolean): void;
+  sync?(move: Move): void;
 }
 export class Desktop {
   body: Body;
@@ -39,6 +36,7 @@ export class Desktop {
   next = 0;
   private last = 0;
   private busyUntil = 0;
+  private sendLanding = false;
   private prefs;
   constructor(
     private db: Local,
@@ -98,6 +96,48 @@ export class Desktop {
   }
   private save() {
     this.db.set("foot", this.body.point);
+    if (this.sendLanding) {
+      this.sendLanding = false;
+      this.sharePosition();
+    }
+  }
+  sharePosition() {
+    const { point, area, size } = this.body;
+    const b = limits(area, size);
+    const fraction = (v: number, a: number, z: number) =>
+      z <= a
+        ? 0.5
+        : Math.round(10000 * Math.min(1, Math.max(0, (v - a) / (z - a)))) /
+          10000;
+    this.host.sync?.({
+      type: "place",
+      x: fraction(point.x, b.left, b.right),
+      y: fraction(point.y, b.top, b.bottom),
+    });
+  }
+  follow(move: Exclude<Move, { type: "act" }>, now: number) {
+    if (
+      this.pressed ||
+      this.hidden ||
+      this.asleep ||
+      this.menu ||
+      this.prefs.dnd
+    )
+      return;
+    if (move.type === "walk" && (this.prefs.reduced || this.hovering)) return;
+    this.sendLanding = false;
+    this.pause(now);
+    const body = this.body;
+    if (move.type === "walk") body.walk(move.distance * body.size, true);
+    else {
+      const b = limits(body.area, body.size);
+      body.point = {
+        x: b.left + move.x * (b.right - b.left),
+        y: b.top + move.y * (b.bottom - b.top),
+      };
+      this.save();
+    }
+    this.publish();
   }
   private pause(now: number) {
     if (this.body.phase !== "still") {
@@ -121,8 +161,8 @@ export class Desktop {
     this.db.set("sleeping", this.asleep);
     this.publish();
   }
-  reserve(m: Motion, now: number) {
-    this.busyUntil = Math.max(this.busyUntil, now + duration(m));
+  reserve(m: Motion, now: number, min = 0) {
+    this.busyUntil = Math.max(this.busyUntil, now + Math.max(min, duration(m)));
   }
   canHint(now: number) {
     return (
@@ -164,6 +204,7 @@ export class Desktop {
     this.pressed = undefined;
     const b = this.body;
     if (b.phase === "held" && !cancel) {
+      this.sendLanding = true;
       const p = this.host.cursor();
       this.fit(p);
       b.tick(
@@ -185,7 +226,13 @@ export class Desktop {
       return;
     this.pause(now);
     const sign = direction || (Math.random() < 0.5 ? -1 : 1);
-    this.body.walk(sign * this.body.size * (1.1 + Math.random() * 1.75));
+    const dx = this.body.walk(
+      sign * this.body.size * (1.1 + Math.random() * 1.75),
+    );
+    if (dx) {
+      this.sendLanding = true;
+      this.host.sync?.({ type: "walk", distance: dx / this.body.size });
+    }
     this.next = now + 18000 + Math.random() * 18000;
     this.publish();
   }

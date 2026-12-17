@@ -1,4 +1,4 @@
-// 离屏验证 Windows 置顶和避让、即时缩放、配对点击、窗口位移和碰撞。
+// 离屏验证 Windows 置顶和避让、即时缩放、配对点击、跨屏落点、位移和碰撞。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -9,6 +9,8 @@ import {
   type BodyFrame,
 } from "../apps/desktop/physics";
 import { Desktop, tapAction } from "../apps/desktop/desktop";
+import { showPopup } from "../apps/desktop/popup";
+import { EventEmitter } from "node:events";
 import {
   coversDisplay,
   ensureVisible,
@@ -18,6 +20,45 @@ import {
 import { Local } from "../apps/desktop/local";
 const area = { x: 0, y: 0, width: 1600, height: 870 };
 const left = { x: -1440, y: -200, width: 1440, height: 1040 };
+test("菜单临时获得焦点，点击外部失焦、隐藏或选中菜单项均只清理一次", () => {
+  for (const event of ["blur", "hide", "command"]) {
+    const calls: string[] = [];
+    const owner = Object.assign(new EventEmitter(), {
+      focus: () => calls.push("focus"),
+      setFocusable: (value: boolean) =>
+        calls.push(value ? "enable" : "disable"),
+      isDestroyed: () => false,
+    });
+    let done = () => {};
+    showPopup(
+      owner as unknown as Electron.BrowserWindow,
+      {
+        popup: (o) => {
+          calls.push("popup");
+          done = () => o?.callback?.();
+        },
+        closePopup: () => {
+          calls.push("close");
+          done();
+        },
+      },
+      () => calls.push("clean"),
+    );
+    if (event === "command") done();
+    else owner.emit(event);
+    owner.emit("blur");
+    done();
+    assert.deepEqual(calls, [
+      "enable",
+      "focus",
+      "popup",
+      ...(event === "command" ? [] : ["close"]),
+      "disable",
+      "clean",
+    ]);
+    assert.equal(owner.listenerCount("hide") + owner.listenerCount("blur"), 0);
+  }
+});
 function fixture() {
   const db = new Local(":memory:");
   const frames: { window: Area; body: BodyFrame }[] = [];
@@ -39,7 +80,7 @@ function fixture() {
   desk.publish();
   return { db, frames, mouse, desk, hit: () => on };
 }
-test("置顶不会抢焦点或盖住菜单，已配对点开信箱，未配对保留 Codex", () => {
+test("置顶不会抢焦点或盖住菜单，本体打开小窝，提示和红爪印分别打开 Codex 和信箱", () => {
   const calls: string[] = [];
   const stage = {
     isAlwaysOnTop: () => calls.length > 0,
@@ -51,11 +92,11 @@ test("置顶不会抢焦点或盖住菜单，已配对点开信箱，未配对�
   keepOnTop(stage, true);
   keepOnTop(stage, false);
   assert.deepEqual(calls, ["screen-saver", "top", "top"]);
-  assert.equal(tapAction("actor", false, true, true), "mail");
-  assert.equal(tapAction("actor", false, false, true), "codex");
-  assert.equal(tapAction("actor", true, true, true), "wake");
-  assert.equal(tapAction("actor", false, false, false), "pat");
-  assert.equal(tapAction("badge", true, false, true), "mail");
+  assert.equal(tapAction("actor", false), "home");
+  assert.equal(tapAction("actor", true), "wake");
+  assert.equal(tapAction("codex", false), "codex");
+  assert.equal(tapAction("badge", true), "mail");
+  assert.equal(tapAction("invite", false), "invite");
 });
 test("大小随屏幕变化，手动调整同时更新窗口和角色绘制尺寸", () => {
   const { desk, db, frames } = fixture();
@@ -299,4 +340,42 @@ test("拖到屏幕外停留后松手，边界不积累虚假甩出速度", () =>
   b.release(true);
   assert.equal(b.phase, "still");
   assert.ok(Math.abs(b.point.x - limits(area, b.size).right) < 0.1);
+});
+test("不同分辨率与副屏相对落点换算，跟随走到边缘不反向，不把收到的位置再传回", (t) => {
+  const { desk, db } = fixture();
+  t.after(() => db.db.close());
+  desk.body.area = left;
+  desk.body.size = 180;
+  const b = limits(left, 180);
+  desk.follow({ type: "place", x: 0.75, y: 0.3 }, 100);
+  assert.equal(desk.body.point.x, b.left + (b.right - b.left) * 0.75);
+  assert.equal(desk.body.point.y, b.top + (b.bottom - b.top) * 0.3);
+  const moves: unknown[] = [];
+  const second = new Desktop(
+    db,
+    {
+      area: () => area,
+      primary: () => area,
+      cursor: () => ({ x: 0, y: 0 }),
+      place() {},
+      intercept() {},
+      sync: (m) => moves.push(m),
+    },
+    0,
+  );
+  second.follow({ type: "place", x: 0.75, y: 0.3 }, 200);
+  assert.deepEqual(moves, []);
+  second.sharePosition();
+  assert.deepEqual(moves, [{ type: "place", x: 0.75, y: 0.3 }]);
+  second.follow({ type: "place", x: 0, y: 1 }, 210);
+  second.follow({ type: "walk", distance: -1.4 }, 220);
+  assert.equal(second.body.facing, -1);
+  assert.equal(second.body.phase, "still");
+  second.follow({ type: "walk", distance: 1.4 }, 240);
+  assert.equal(second.body.facing, 1);
+  assert.equal(second.body.phase, "walk");
+  for (let i = 0; i < 300; i++) second.tick(250 + i * 20, true);
+  assert.equal(moves.length, 1);
+  second.walk(7000, -1);
+  assert.equal(moves.length, 2);
 });

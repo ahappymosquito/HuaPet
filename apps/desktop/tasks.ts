@@ -1,4 +1,4 @@
-// 汇总本机 Hook 状态，按优先级生成桌宠提示，并为显式选择的任务提供链接。
+// 汇总本机 Hook 状态并自动收起中断提示，按优先级生成桌宠提示，并为显式选择的任务提供链接。
 import { z } from "zod";
 export const lifecycleEvents = [
   "UserPromptSubmit",
@@ -108,18 +108,24 @@ export class TaskBoard {
     this.closed.clear();
   }
   list(now = Date.now()): Task[] {
-    return [...this.sessions.values()]
-      .filter((t) => !t.ignored)
-      .map(({ key, status, at }) => {
-        if (stale(status, now - at)) status = "unknown";
-        return { key, status, at };
-      })
-      .sort(
-        (a, b) =>
-          rank.indexOf(a.status) - rank.indexOf(b.status) ||
-          b.at - a.at ||
-          a.key - b.key,
-      );
+    return (
+      [...this.sessions.values()]
+        // 留下已结束轮次的标记，防止迟到的 Hook 把任务重新唤醒。
+        .filter(
+          (t) =>
+            !t.ignored && (t.status !== "interrupted" || now - t.at < 5000),
+        )
+        .map(({ key, status, at }) => {
+          if (stale(status, now - at)) status = "unknown";
+          return { key, status, at };
+        })
+        .sort(
+          (a, b) =>
+            rank.indexOf(a.status) - rank.indexOf(b.status) ||
+            b.at - a.at ||
+            a.key - b.key,
+        )
+    );
   }
   ignore(key: number) {
     for (const item of this.sessions.values())

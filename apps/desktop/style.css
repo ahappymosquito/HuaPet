@@ -1,4 +1,4 @@
-/* HuaPet 双人桌宠的侧栏身份、即时设置、配对向导、限时信箱和透明舞台。 */
+/* HuaPet 双人桌宠的侧栏身份、即时设置、配对向导、永久信箱和透明舞台。 */
 :root {
   --sky: #db9161;
   --primary: #974124;
@@ -837,15 +837,28 @@ output {
   border: 0;
   padding-bottom: 12px;
 }
-.mail-head label {
-  margin: 0;
+.phrases {
+  flex-wrap: wrap;
   gap: 6px;
-  flex-shrink: 0;
+  margin: 4px 0 10px;
 }
-.mail-head select {
-  margin: 0;
-  width: auto;
-  padding: 6px 10px;
+.phrases button {
+  font-size: 13px;
+  padding: 6px 12px;
+  border-radius: 18px;
+}
+.feedback textarea {
+  display: block;
+  width: 100%;
+  resize: vertical;
+  font: inherit;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin: 8px 0;
+}
+.feedback .line {
+  margin-top: 12px;
 }
 .mail-head input {
   flex: 1;

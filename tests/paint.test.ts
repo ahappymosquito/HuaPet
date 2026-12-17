@@ -1,4 +1,5 @@
-// 从离屏舞台验证任务提醒、Hook 试穿、刷新节奏、动作连续性、低动态和信件。
+// 从离屏舞台验证任务提醒及点击范围、Hook 试穿、刷新节奏、动作连续性和信件。
+import { hitTarget, type Hits } from "../apps/desktop/gesture";
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
 import { createCanvas, Path2D, loadImage } from "@napi-rs/canvas";
@@ -94,14 +95,38 @@ function render(scale = 1) {
     hint: "",
     load: () => undefined,
   };
+  let hits: Hits = {};
   const frame = (ms: number) => {
     view.clock = view.ms = ms;
     c.clearRect(0, 0, 320, 320);
-    paint(c, view);
+    hits = paint(c, view);
     return canvas.data();
   };
-  return { view, frame };
+  return { view, frame, hits: () => hits };
 }
+test("高 DPI、边缘及下置提示点击区区分私信、Codex、位置邀请和本体", () => {
+  const { frame, view, hits } = render(2);
+  for (const y of [164, 292])
+    for (const target of ["codex", "invite", "badge"] as const) {
+      view.body.foot = { x: 48, y };
+      view.noticeTarget = target;
+      view.notice = { count: 2, label: "处理中", urgent: false };
+      view.unread = true;
+      frame(0);
+      const h = hits(),
+        n = h.notice!;
+      assert.equal(hitTarget(h, n.x, n.y), target);
+      assert.equal(hitTarget(h, h.badge!.x, h.badge!.y), "badge");
+      assert.equal(hitTarget(h, 48, y - 42), "actor");
+      view.notice = undefined;
+      frame(0);
+      assert.equal(hits().notice, undefined);
+    }
+  view.notice = { count: 2, label: "", urgent: false };
+  frame(0);
+  const n = hits().notice!;
+  assert.equal(hitTarget(hits(), n.x, n.y), "codex");
+});
 test("三套噜噜在各尺寸下的气泡尖端与头顶保持一小段留白", () => {
   const { view, frame } = render();
   for (const outfit of outfits)

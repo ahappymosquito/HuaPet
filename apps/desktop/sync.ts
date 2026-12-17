@@ -1,11 +1,16 @@
-// 主进程中转客户端。同步配对资料、限时消息与心意，先对账再重发，串门仅实时生效。
+// 主进程中转客户端。同步动作、位置授权、配对资料、永久消息与心意，先对账再重发，串门仅实时生效。
 import WebSocket from "ws";
+import {
+  downstream,
+  type Move,
+  type DuetState,
+  type upstream,
+} from "../../packages/duet";
 import { randomUUID, createHash } from "node:crypto";
 import { z } from "zod";
 import {
   page,
-  hour,
-  shortText,
+  newMessage,
   type Profile,
   outingDuration,
   type OutingState,
@@ -54,6 +59,65 @@ class Status extends Error {
 }
 export class Sync {
   socket?: WebSocket;
+  duet?: DuetState;
+  private joined?: string;
+  onMove?: (m: Move) => void;
+  onMode?: (initialPosition: boolean) => void;
+  private transmit(msg: z.infer<typeof upstream>) {
+    if (!this.push || this.closed || this.socket!.bufferedAmount > 8192)
+      return false;
+    this.socket!.send(JSON.stringify(msg));
+    return true;
+  }
+  private join() {
+    if (this.joined === this.pair) return;
+    this.duet = undefined;
+    this.joined = undefined;
+    if (this.pair && this.transmit({ type: "hello", pair: this.pair }))
+      this.joined = this.pair;
+  }
+  control(action: "ask" | "accept" | "decline" | "stop", request?: string) {
+    const { pair, duet } = this;
+    if (
+      !pair ||
+      !duet?.mode ||
+      duet.pair !== pair ||
+      !this.transmit({ type: "control", action, request, pair })
+    )
+      throw Error("等对方上线后再试");
+  }
+  move(move: Move) {
+    const { pair, duet } = this;
+    if (
+      !pair ||
+      !duet?.mode ||
+      duet.pair !== pair ||
+      (move.type === "place" && duet.mode !== "linked")
+    )
+      return;
+    this.transmit({ type: "move", pair, move });
+  }
+  private receive(raw: string) {
+    let json: unknown;
+    try {
+      json = JSON.parse(raw);
+    } catch {
+      return;
+    }
+    const msg = downstream.safeParse(json);
+    if (!msg.success || msg.data.pair !== this.pair || this.closed) return;
+    const data = msg.data;
+    if (data.type === "state") {
+      const before = this.duet;
+      this.duet = data.mode ? data : undefined;
+      this.onMode?.(before?.mode === "asking" && data.mode === "linked");
+      this.notify();
+    } else if (
+      this.duet &&
+      (data.move.type !== "place" || this.duet.mode === "linked")
+    )
+      this.onMove?.(data.move);
+  }
   running?: Promise<void>;
   again = false;
   online = false;
@@ -120,6 +184,12 @@ export class Sync {
   get actionsOnly() {
     return this.db.get<boolean>("actionsOnly", false);
   }
+  get canMessage() {
+    return (
+      this.db.get<boolean>("messages", false) &&
+      this.db.get<boolean>("permanentMail", false)
+    );
+  }
   get active() {
     const p = this.db.prefs;
     return (
@@ -135,10 +205,11 @@ export class Sync {
     const plan = this.db.plan;
     return {
       pet: this.db.pet,
+      duet: this.duet,
       profile: this.db.profile,
       peerProfile:
         this.db.get<Profile | null>("peerProfile", null) ?? undefined,
-      messages: this.db.get("messages", false),
+      messages: this.canMessage,
       prefs: this.db.prefs,
       mail: this.db
         .mail()
@@ -222,7 +293,7 @@ export class Sync {
       {
         headers: { Authorization: "Bearer " + this.key() },
         handshakeTimeout: 9000,
-        maxPayload: 128,
+        maxPayload: 512,
       },
     ));
     ws.on("open", () => {
@@ -233,11 +304,14 @@ export class Sync {
     });
     ws.on("message", (m) => {
       if (m.toString() === "sync_needed") void this.sync();
+      else this.receive(m.toString());
     });
     ws.on("error", () => ws.terminate());
     ws.on("close", () => {
       clearInterval(this.heartbeat);
       this.socket = undefined;
+      this.duet = undefined;
+      this.joined = undefined;
       if (!this.closed) this.notify();
       if (!this.closed)
         this.reconnect = setTimeout(
@@ -248,6 +322,8 @@ export class Sync {
   }
   stop() {
     this.closed = true;
+    this.duet = undefined;
+    this.joined = undefined;
     clearTimeout(this.retry);
     clearTimeout(this.reconnect);
     clearInterval(this.heartbeat);
@@ -319,17 +395,15 @@ export class Sync {
   message(pair: string, text: string) {
     if (!this.pair || this.pair !== pair)
       throw Error("配对已变化，请重新打开信箱");
-    if (!this.db.get("messages", false)) throw Error("请先升级中转并同步");
-    const hours = this.db.prefs.mailHours;
+    if (!this.canMessage) throw Error("请先升级中转并同步");
     this.db.enqueue({
       path: "visits",
       body: {
         pair,
         nonce: randomUUID(),
         kind: "bell",
-        note: { text: shortText.parse(text), hours },
+        note: { text: newMessage.parse(text) },
       },
-      expires: Date.now() + hours * hour,
     });
     this.db.set("failed", "");
     this.notify();
@@ -387,7 +461,11 @@ export class Sync {
   }
   present(m: Letter, manual = false) {
     if (!manual && !this.active) return;
-    if (!this.db.mail().some((x) => x.id === m.id)) return;
+    if (!this.db.findMail(m.id)) return;
+    if (m.text) {
+      if (m.incoming) this.play({ motion: "wave", mailId: m.id });
+      return;
+    }
     this.play({
       motion: m.incoming ? m.kind : (m.answer ?? m.kind),
       exchange: m.incoming || m.answer ? "in" : "out",
@@ -401,6 +479,7 @@ export class Sync {
     for (const row of rows) {
       if (
         !row.incoming &&
+        !row.text &&
         (row.nonce === plan?.nonce ||
           jobs.some((j) => !j.letter && j.body.nonce === row.nonce))
       )
@@ -439,6 +518,7 @@ export class Sync {
       }
       const plays = this.db.apply(data, this.active && !restoring);
       this.trip = t;
+      this.join();
       more = data.more;
       if (t && current) {
         if (
@@ -506,12 +586,7 @@ export class Sync {
       }
       const jobs = this.db.jobs();
       for (const job of jobs) {
-        if (job.expires && job.expires <= Date.now()) {
-          this.db.done(job.body.nonce);
-          this.db.set("failed", "待发短消息已过期");
-          continue;
-        }
-        if (job.body.note && !this.db.get("messages", false)) continue;
+        if (job.body.note && !this.canMessage) continue;
         try {
           await this.request(job.path, job.body);
         } catch (e) {

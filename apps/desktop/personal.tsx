@@ -1,14 +1,13 @@
-// 侧栏身份与手动状态、实时桌宠设置、配对信箱中的限时短消息和快捷表情。
+// 侧栏身份与手动状态、实时桌宠设置、配对信箱中的永久私信和快捷表情。
 import React, { useEffect, useRef, useState } from "react";
+import { ChevronDown, Send, Settings2, Mail, Pencil } from "lucide-react";
 import {
-  ChevronDown,
-  Send,
-  Settings2,
-  Mail,
-  Clock3,
-  Pencil,
-} from "lucide-react";
-import { hour, workStates, profile, shortText } from "../../packages/protocol";
+  messageLimit,
+  countChars,
+  workStates,
+  profile,
+  newMessage,
+} from "../../packages/protocol";
 import type { Bridge, Command, Snapshot } from "./model";
 
 type Props = {
@@ -114,6 +113,12 @@ export function Identity({ s, run }: Props) {
 }
 
 const toggles = [
+  ["autoStart", "开机自启", "登录 Windows 后自动启动桌宠。"],
+  [
+    "previewMessages",
+    "桌面显示私信内容",
+    "开启后，噜噜挥手再显示简短预览，旁人也可能看到。",
+  ],
   ["hideFullscreen", "全屏时隐藏", "关闭后，普通全屏窗口上也会保留桌宠。"],
   ["roam", "桌面散步", "在当前屏幕走走停停，靠近鼠标时停下。"],
   ["inertia", "抛掷和回弹", "轻放停在手边，快速甩出时沿惯性弹跳。"],
@@ -203,12 +208,7 @@ export function Personalization({ s, run }: Props) {
     </>
   );
 }
-const times = [
-  [1, "1 小时"],
-  [24, "1 天"],
-  [72, "3 天"],
-  [168, "7 天"],
-] as const;
+const replies = ["收到啦", "忙完找你", "记得喝水", "想你了"];
 const emoji = ["❤️", "🥰", "🤗", "💪", "☕", "🌻"] as const;
 export function Mailbox({
   s,
@@ -229,13 +229,13 @@ export function Mailbox({
   const status = peerStatus(s);
   const sending = useRef(false);
   const send = async (value: string, clear = false) => {
-    if (!s.pair || !shortText.safeParse(value).success || sending.current)
+    if (!s.pair || !newMessage.safeParse(value).success || sending.current)
       return;
     sending.current = true;
     try {
       const result = await run(
         { op: "message", pair: s.pair, text: value.trim() },
-        s.online ? "已加入发件箱" : "已暂存，联网后投递",
+        s.online ? undefined : "已暂存，联网后投递",
       );
       if (!result.error && clear) set((prev) => (prev === value ? "" : prev));
     } finally {
@@ -249,30 +249,7 @@ export function Mailbox({
           <h2>{s.pair ? peerName(s) : "爪印信箱"}</h2>
           {status && <small>{status}</small>}
         </div>
-        <label className="line">
-          <Clock3 size={16} />
-          保留
-          <select
-            aria-label="信箱保存周期"
-            value={s.prefs.mailHours}
-            onChange={(e) => {
-              const hours = times[e.target.selectedIndex][0];
-              if (
-                hours < s.prefs.mailHours &&
-                s.mail.some((m) => m.created <= Date.now() - hours * hour) &&
-                !confirm("超出新期限的本机记录会立即清除。继续吗？")
-              )
-                return;
-              void run({ op: "preferences", patch: { mailHours: hours } });
-            }}
-          >
-            {times.map(([value, name]) => (
-              <option key={value} value={value}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </label>
+        <small>{s.pending ? s.pending + " 条待发送" : "永久保存"}</small>
       </div>
       {!s.pair ? (
         <button onClick={toPair}>
@@ -282,7 +259,7 @@ export function Mailbox({
       ) : !s.messages ? (
         <small>
           {s.lastSync
-            ? "当前中转还不支持短消息。升级中转并同步后即可使用。"
+            ? "请先将中转升级至 0.3.20，支持永久保存后即可发私信。"
             : "正在等待中转同步，连接后可给对方留言。"}
         </small>
       ) : (
@@ -298,13 +275,22 @@ export function Mailbox({
               ref={editor}
               aria-label="给对方留一句话"
               placeholder="忙完了，记得喝口水"
-              maxLength={120}
+              autoComplete="off"
+              onKeyDown={(e) => {
+                if (
+                  e.key === "Enter" &&
+                  (e.nativeEvent.isComposing || e.keyCode === 229)
+                )
+                  e.preventDefault();
+              }}
               value={text}
-              onChange={(e) => set(e.target.value)}
+              onChange={(e) =>
+                set(Array.from(e.target.value).slice(0, messageLimit).join(""))
+              }
             />
             <button
               className="primary"
-              disabled={!shortText.safeParse(text).success}
+              disabled={!newMessage.safeParse(text).success}
             >
               <Send />
               发送
@@ -321,11 +307,18 @@ export function Mailbox({
                 {value}
               </button>
             ))}
-            <small>{text.length} / 120</small>
+            <small>
+              {countChars(text)} / {messageLimit}
+            </small>
           </div>
-          <small>
-            期限适用于本机信箱和新发短消息。中转可见正文，请勿发送敏感信息。
-          </small>
+          <div className="line phrases" role="group" aria-label="快捷短句">
+            {replies.map((v) => (
+              <button type="button" key={v} onClick={() => send(v)}>
+                {v}
+              </button>
+            ))}
+          </div>
+          <small>回车发送，点击短句或表情直接发出。中转可读取正文。</small>
         </form>
       )}
     </section>

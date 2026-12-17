@@ -1,4 +1,5 @@
-// 桌面窗口共享的即时设置、身份、限时消息、Codex 联动和装扮命令，不含中转凭据。
+// 桌面窗口共享的即时设置、身份、永久信箱、Codex 联动和装扮命令，不含中转凭据。
+import { targets } from "./gesture";
 import { displayModes } from "./tasks";
 import { slotNames, outfits, type LocalPet, type Slot } from "./artwork";
 import type { BodyFrame } from "./physics";
@@ -13,8 +14,7 @@ import {
   interval,
   petName,
   profile,
-  shortText,
-  retention,
+  newMessage,
   uuid,
   wish,
   reaction,
@@ -22,44 +22,8 @@ import {
   type Pet,
   type Door,
 } from "../../packages/protocol";
-export const tricks = {
-  wave: "挥爪",
-  jump: "蹦高",
-  twist: "扭扭舞",
-  spin: "转圈",
-  bow: "鞠躬",
-  peek: "躲猫猫",
-  sleep: "打盹",
-  zoom: "小跑",
-  sneeze: "打喷嚏",
-  stretch: "伸懒腰",
-  float: "乘风",
-  wiggle: "摇尾巴",
-  juggle: "抛彩球",
-  read: "读绘本",
-  code: "敲键盘",
-  bubbles: "吹泡泡",
-  kite: "放风筝",
-  munch: "啃饼干",
-  listen: "听音乐",
-  magic: "变魔术",
-  drum: "敲小鼓",
-  guitar: "弹吉他",
-  camera: "拍立得",
-  paint: "画彩虹",
-  windmill: "转风车",
-  butterfly: "追蝴蝶",
-  fishing: "钓小鱼",
-  basket: "拍皮球",
-  rope: "跳绳",
-  skate: "滑板",
-  bath: "泡温泉",
-  quilt: "裹被子",
-  noodle: "嗦面条",
-  melon: "吃西瓜",
-  milk: "喝奶茶",
-  corn: "爆米花",
-} as const;
+import { action, tricks, type DuetState } from "../../packages/duet";
+export { tricks };
 export const groups = [
   {
     title: "新鲜事",
@@ -173,7 +137,8 @@ export const prefs = z.object({
   size: z.int().min(80).max(240),
   autoSize: z.boolean(),
   hideFullscreen: z.boolean(),
-  mailHours: retention,
+  previewMessages: z.boolean(),
+  autoStart: z.boolean(),
   dnd: z.boolean(),
   door: z.boolean(),
   reduced: z.boolean(),
@@ -189,7 +154,7 @@ export type Schedule = z.infer<typeof schedule>;
 export const command = z.discriminatedUnion("op", [
   z.object({ op: z.literal("preferences"), patch: prefs.partial().strict() }),
   z.object({ op: z.literal("profile"), patch: profile.partial() }),
-  z.object({ op: z.literal("message"), pair: uuid, text: shortText }),
+  z.object({ op: z.literal("message"), pair: uuid, text: newMessage }),
   z.object({ op: z.literal("outfit"), outfit: z.enum(outfits) }),
   z.object({
     op: z.literal("ambient"),
@@ -202,6 +167,12 @@ export const command = z.discriminatedUnion("op", [
     https: z.string().max(1024).optional(),
   }),
   z.object({ op: z.literal("simulate"), kind: wish.optional() }),
+  z.object({
+    op: z.literal("duet"),
+    action,
+    request: uuid.optional(),
+    pair: uuid,
+  }),
   z.object({ op: z.literal("outing"), body: outingRequest }),
   z.object({ op: z.literal("outingDemo"), start: z.boolean() }),
   doorSetting.extend({ op: z.literal("door") }),
@@ -210,7 +181,7 @@ export const command = z.discriminatedUnion("op", [
   z.object({
     op: z.literal("drop"),
     cancel: z.boolean(),
-    click: z.enum(["actor", "badge"]).optional(),
+    click: z.enum(targets).optional(),
   }),
   z.object({
     op: z.literal("art"),
@@ -292,6 +263,7 @@ export type Snapshot = {
   peerProfile?: z.infer<typeof profile>;
   messages?: boolean;
   intro?: boolean;
+  duet?: DuetState;
   desktopSize?: number;
   outing?: OutingState;
   demo?: boolean;
@@ -301,6 +273,7 @@ export type Snapshot = {
   pet: LocalPet;
   prefs: z.infer<typeof prefs>;
   mail: Mail[];
+  preview?: { id: string; label: string };
   pending: number;
   online: boolean;
   account?: string;
@@ -317,7 +290,13 @@ export type Snapshot = {
 export type Interaction = Letter["kind"] | NonNullable<Letter["answer"]>;
 // 舞台只从本机 Snapshot 取角色，互动指令不能携带另一端的形象。
 export type Scene =
-  | { motion: Motion; exchange?: never; letterId?: never; slot?: Slot }
+  | {
+      motion: Motion;
+      exchange?: never;
+      letterId?: never;
+      mailId?: string;
+      slot?: Slot;
+    }
   | { motion: Interaction; exchange: "in" | "out"; letterId?: string };
 declare global {
   interface Window {
@@ -345,6 +324,7 @@ export type Bridge = {
   listen: (fn: (state: Snapshot) => void) => void;
   tasks: (fn: (state: import("./tasks").CodexState) => void) => void;
   play: (fn: (scene: Scene) => void) => void;
+  home: (fn: () => void) => void;
   inbox: (fn: (id?: string) => void) => void;
   body: (fn: (body: BodyFrame) => void) => () => void;
   hit: (inside: boolean) => void;

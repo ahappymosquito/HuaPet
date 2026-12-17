@@ -1,4 +1,4 @@
-/* HuaPet 双人桌宠的侧栏身份、即时设置、天气关心、配对向导、信箱和透明舞台。 */
+/* HuaPet 双人桌宠的侧栏身份与更新入口、即时设置、天气关心、配对向导、信箱和透明舞台。 */
 :root {
   --sky: #db9161;
   --primary: #974124;
@@ -231,9 +231,33 @@ nav b {
 }
 footer {
   margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
-footer button {
+footer button:first-child {
+  flex: 1;
+  min-width: 0;
   text-align: left;
+}
+footer .update-icon {
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  justify-content: center;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--tint);
+  color: var(--primary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+footer .update-icon:hover:not(:disabled) {
+  color: white;
+  background: var(--primary);
+}
+footer .update-icon:disabled {
+  opacity: 1;
 }
 .dot {
   width: 8px;

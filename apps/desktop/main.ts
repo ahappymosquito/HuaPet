@@ -1,4 +1,4 @@
-// 管理桌宠自启、置顶、天气关心、私信提醒、双端动作与位置授权，以及本机 Codex 联动。
+// 管理桌宠自启、置顶、版本更新、天气关心、私信提醒、双端动作与位置授权，以及本机 Codex 联动。
 import { previewFor } from "./attention";
 import { showPopup } from "./popup";
 import {
@@ -39,8 +39,9 @@ import {
 } from "./visibility";
 import { currentOutfit } from "./artwork";
 import { Local } from "./local";
-import { fetchPackage, stagePackage, newer } from "./upgrade";
-import type { UpdateInfo } from "./model";
+import { desktopTarget } from "./upgrade";
+import { DesktopUpdates } from "./updates";
+let updates: DesktopUpdates;
 import { Sync } from "./sync";
 import { CodexController } from "./codex-controller";
 import { activateCodex } from "./codex-app";
@@ -490,47 +491,6 @@ function createWindow(petStage: boolean) {
   });
   return win;
 }
-function updateInfo(): UpdateInfo {
-  const pending = db.get("upgradePending", "");
-  const waiting = !!pending && newer(pending, DESKTOP_VERSION);
-  return {
-    current: DESKTOP_VERSION,
-    auto: db.get("upgradeAuto", false),
-    source: db.get("upgradeSource", ""),
-    pending: waiting ? pending : undefined,
-    note: db.get("upgradeNote", ""),
-  };
-}
-let checking = false;
-async function checkUpdate() {
-  const info = updateInfo();
-  if (checking || !info.source) return;
-  checking = true;
-  try {
-    const bytes = await fetchPackage(info.source);
-    if (info.source !== updateInfo().source) return;
-    const version = stagePackage(
-      join(app.getAppPath(), "updates"),
-      bytes,
-      UPDATE_KEY,
-      info.current,
-    );
-    if (version) db.set("upgradePending", version);
-    db.set(
-      "upgradeNote",
-      version ? "新版本已验签，重启后生效。" : "已经是当前更新源的最新版本。",
-    );
-  } catch (e) {
-    db.set(
-      "upgradeNote",
-      e instanceof Error && /^[\u4e00-\u9fff]/.test(e.message)
-        ? e.message
-        : "无法读取更新包，请检查地址、目录权限和网络。",
-    );
-  } finally {
-    checking = false;
-  }
-}
 async function execute(
   raw: unknown,
   isStage: boolean,
@@ -551,16 +511,15 @@ async function execute(
   )
     return { error: "不可用" };
   if (c.op === "upgrade") {
-    if (linux && c.task !== "status")
-      return { error: "Linux 请下载新版桌面包" };
+    if (!app.isPackaged && (c.task === "install" || c.task === "custom"))
+      return { error: "请在已打包的 HuaPet 中更新。" };
     if (c.task === "folder") {
       const choice = await dialog.showOpenDialog(panel, {
-        title: "选择包含 HuaPet-Pajamas.hpu 的更新目录",
+        title: "选择包含 " + desktopTarget.packageName + " 的更新目录",
         properties: ["openDirectory"],
       });
       if (!choice.canceled && choice.filePaths[0]) {
-        db.set("upgradeSource", choice.filePaths[0]);
-        db.set("upgradeNote", "已选择更新目录。");
+        updates.configure({ source: choice.filePaths[0] });
       }
     }
     if (c.task === "save") {
@@ -579,22 +538,19 @@ async function execute(
           parsed.hash
         )
           return { error: "仅支持无密钥的 HTTPS 更新包地址" };
-        db.set("upgradeSource", parsed.href);
-        db.set("upgradeNote", "更新地址已保存。");
+        updates.configure({ source: parsed.href });
       }
-      if (c.auto !== undefined) {
-        if (c.auto && !updateInfo().source)
-          return { error: "请先选择更新目录或设置 HTTPS 地址" };
-        db.set("upgradeAuto", c.auto);
-        if (c.auto) await checkUpdate();
+      if (c.auto !== undefined || c.customAuto !== undefined) {
+        updates.configure({ auto: c.auto, customAuto: c.customAuto });
+        if (c.auto) await updates.check();
+        if (c.customAuto) await updates.check(true);
       }
     }
-    if (c.task === "check") await checkUpdate();
-    if (c.task === "restart" && updateInfo().pending) {
-      app.relaunch();
-      app.quit();
-    }
-    return { update: updateInfo() };
+    if (c.task === "check") await updates.check();
+    if (c.task === "custom") await updates.check(true);
+    if (c.task === "install") return { error: await updates.install() };
+    if (c.task === "restart") updates.restart();
+    return { update: updates.state };
   }
   if (c.op === "ambient") {
     if (isStage) {
@@ -906,17 +862,24 @@ async function start() {
   });
   if (!db.get("introduced", false)) db.set("hookIntro", true);
   client = makeClient();
-  const staged = db.get("upgradePending", "");
-  if (staged) {
-    db.set("upgradePending", "");
-    db.set(
-      "upgradeNote",
-      newer(staged, DESKTOP_VERSION)
-        ? "新版尚未启用，请重新检查更新。"
-        : "已更新至 " + DESKTOP_VERSION,
-    );
-  }
   panel = createWindow(false);
+  updates = new DesktopUpdates(
+    db,
+    DESKTOP_VERSION,
+    join(app.getAppPath(), "updates"),
+    UPDATE_KEY,
+    (state) => {
+      if (!quitting && !panel.isDestroyed())
+        panel.webContents.send("update", state);
+    },
+    () => {
+      if (!quitting) {
+        app.relaunch();
+        db.set("reopenAfterUpdate", true);
+        app.quit();
+      }
+    },
+  );
   stage = createWindow(true);
   stage.setAlwaysOnTop(true, "screen-saver");
   stage.on("show", () => {
@@ -1049,7 +1012,8 @@ async function start() {
     panel.loadFile(entry),
   ]);
   visibility();
-  if (!db.get("introduced", false)) {
+  if (!db.get("introduced", false) || db.get("reopenAfterUpdate", false)) {
+    db.set("reopenAfterUpdate", false);
     panel.show();
     db.set("introduced", true);
   }
@@ -1089,7 +1053,7 @@ async function start() {
       void client.sync();
   }, 5000);
   const checkAutomatic = () => {
-    if (!linux && updateInfo().auto) void checkUpdate();
+    if (!quitting && app.isPackaged) void updates.automatic();
   };
   setTimeout(checkAutomatic, 5000);
   setInterval(checkAutomatic, 6 * 3600 * 1000);

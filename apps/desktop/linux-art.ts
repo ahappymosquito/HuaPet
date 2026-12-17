@@ -9,7 +9,8 @@ function decode(
 ) {
   return new Promise<LocalPet>((resolve, reject) => {
     const proc = fork(join(__dirname, "decode.cjs"), [], {
-      execPath: join(__dirname, "node"),
+      // 解码脚本随更新包加载，Node 可执行文件仍在安装目录。
+      execPath: join(process.resourcesPath, "app", "dist", "node"),
       execArgv: [],
       serialization: "json",
       timeout: 30000,

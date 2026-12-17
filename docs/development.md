@@ -4,7 +4,7 @@
 
 使用 Node.js 24 或更新的兼容版本，在 Windows 或 Linux 的项目根目录运行 `npm ci` 和 `npm run make:linux`。Linux 构建机需有 unzip，Windows 使用 tar.exe。也可以用 `HUAPET_ELECTRON_ZIP` 指向含官方 Linux x64 ZIP 的目录。构建按 electron 模块的校验表核对运行时，再按锁文件安装 Linux glibc 依赖。
 
-输出为 `release/版本存档/<版本号>/HuaPet-linux-x64-<版本号>.tar.gz` 和对应的 SHA-256。运行前请完整解压。Linux 包把图片解码交给独立的 Node 进程，避免 Electron 和 Sharp 同时加载不兼容的 GLib。构建会检查 ELF 架构、可执行位、原生模块和桌面文件清单。中转包另带 Relay 字样。
+输出为 `release/版本存档/<版本号>/HuaPet-linux-x64-<版本号>.tar.gz` 、Linux 签名更新包以及对应的 SHA-256。运行前请完整解压。Linux 包把图片解码交给独立的 Node 进程，避免 Electron 和 Sharp 同时加载不兼容的 GLib。构建会检查 ELF 架构、可执行位、原生模块和桌面文件清单。中转包另带 Relay 字样。
 
 ## 本地开发
 
@@ -68,6 +68,21 @@ npm run webm -- ./orange.petpack 橘子 ./idle.webm - ./wave.webm
 
 ## 更新包和启动入口
 
-构建机在 `%LOCALAPPDATA%\HuaPet-Build` 保存本地 Ed25519 签名私钥，需妥善保管，不随产品、仓库或更新源分发。后续在同一构建环境执行 `npm run build` 会写入新的签名包，并为已有的 `release/app` 暂存更新。更新生效需要完全退出花伴，再双击 `release\启动花伴.cmd`。源码启动脚本的 `--desktop` 构建不改便携版，分发时只同步 `release/updates/` 中经过验证的文件。更换签名密钥需要重新分发完整包。
+构建机在 `%LOCALAPPDATA%\HuaPet-Build` 保存本地 Ed25519 签名私钥，需妥善保管，不随产品、仓库或更新源分发。后续在同一构建环境执行 `npm run build` 会写入新的签名包，并为已有的 `release/app` 暂存更新。更新生效需要完全退出花伴，再双击 `release\启动花伴.cmd`。源码启动脚本的 `--desktop` 构建不改便携版，Windows 本地更新目录为 `release/updates/`。Linux 单独构建默认在 `$XDG_CONFIG_HOME/HuaPet-Build`（未设置时为 `~/.config/HuaPet-Build`）管理签名密钥。正式发布两个平台请在同一台已配置签名密钥的构建机上完成。更换签名密钥需要重新分发完整包。
 
 `npm run release` 会生成 Windows 安装包、便携包、Linux 桌面包、签名更新、两个中转包、部署脚本和 SHA256SUMS。发布前用构建目录中的 `deploy/verify-relay.cjs --rehearse` 检查中转，并核对待上传文件。
+
+### GitHub 正式版更新流程
+
+桌面端通过 [GitHub Releases 最新正式版接口](https://docs.github.com/en/rest/releases/releases#get-the-latest-release) 查询 `ahappymosquito/HuaPet`。只接受正式版本号和当前平台的完整应用签名包，可以跨越多个兼容版本。界面只发送检查、安装等操作，下载地址由主进程确定。
+
+| 平台 | 必传的 Release 附件 | 包内应用文件 |
+| --- | --- | --- |
+| Windows x64 | `HuaPet-Pajamas.hpu` | 主程序、预加载脚本、界面和素材共 8 个文件，独立 Hook 已嵌入主程序 |
+| Linux x64 | `HuaPet-Pajamas-linux-x64.hpu` | 上述应用文件和独立解码脚本 `decode.cjs`，使用安装目录内的 Node |
+
+1. 递增版本并同步清单与锁文件，在原签名环境运行 `npm run release`。构建会把两个同版本签名包放在 `release/版本存档/<版本号>/`，并列入 SHA256SUMS。每个已发布版本只对应一套文件，修正产物时请递增版本。
+2. 使用 `vX.Y.Z` 标签建立草稿。上传两个签名包、安装文件及校验清单，核对摘要、标签和签名包中的版本，然后再公开为 Latest。无需修改客户端 URL。草稿、预发布及没有本平台附件的版本不会触发一键安装。
+3. 在旧客户端检查更新。点击下载后会核对 GitHub 附件大小、可用的 SHA-256、Ed25519 签名、平台、版本和固定文件表，先验证展开结果，再原子替换签名包。启动器再次验签并比对文件。便携版和 Linux 安装目录需要当前用户可写。
+
+日常功能、界面、素材和已打包进主程序的逻辑可用此机制分发。更新包不替换启动器、Electron、外部原生模块、Linux Node 或中转。修改这些组件时先评估已有运行时是否兼容。需要新桌面运行时时，请分发完整包并更换不兼容平台的 channel 和附件名，避免旧客户端装入无法运行的代码。启动器验签失败会加载随包程序，应用启动后的业务错误仍需修复并发布新版本。

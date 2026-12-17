@@ -4,7 +4,7 @@
 
 **给两地上班、都在用 Codex 的两个人，一对会互相串门的桌宠。**
 
-[下载 Windows 安装包](https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.0/HuaPet-Setup-x64-0.5.0.exe)　·　[下载 Linux 桌面包](https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.0/HuaPet-linux-x64-0.5.0.tar.gz)　·　[查看 v0.5.0 正式版](https://github.com/ahappymosquito/HuaPet/releases/tag/v0.5.0)　·　[接入 Codex](docs/codex-hooks.md)　·　[自建中转](docs/self-host.md)
+[下载 Windows 安装包](https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.1/HuaPet-Setup-x64-0.5.1.exe)　·　[下载 Linux 桌面包](https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.1/HuaPet-linux-x64-0.5.1.tar.gz)　·　[查看 v0.5.1 正式版](https://github.com/ahappymosquito/HuaPet/releases/tag/v0.5.1)　·　[接入 Codex](docs/codex-hooks.md)　·　[自建中转](docs/self-host.md)
 
 <img src="docs/huapet.gif" width="660" alt="噜噜的三套装扮和待机表情，从左到右为经典橙裤、草莓裤、西瓜裤">
 
@@ -18,32 +18,36 @@
 
 | 你要做什么 | 下载 | 怎么用 |
 | --- | --- | --- |
-| 第一次安装，Windows x64 | [HuaPet 安装包](https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.0/HuaPet-Setup-x64-0.5.0.exe) | 两台电脑各装一次。桌面快捷方式名为 HuaPet |
-| Linux x64 桌面 | [Linux 桌面包](https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.0/HuaPet-linux-x64-0.5.0.tar.gz) | 完整解压，运行 `HuaPet/HuaPet`。文件名带 Relay 的是中转服务 |
-| Windows 免安装使用 | [便携 ZIP](https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.0/HuaPet-win32-x64-0.5.0.zip) | 解压到固定的可写目录，运行 `HuaPet.exe` |
-| Windows 从 0.4.0 或 0.3.20 升级 | [签名更新包](https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.0/HuaPet-Pajamas.hpu) | 保留原文件名，按下方步骤导入 |
+| 第一次安装，Windows x64 | [HuaPet 安装包](https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.1/HuaPet-Setup-x64-0.5.1.exe) | 两台电脑各装一次。桌面快捷方式名为 HuaPet |
+| Linux x64 桌面 | [Linux 桌面包](https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.1/HuaPet-linux-x64-0.5.1.tar.gz) | 完整解压，运行 `HuaPet/HuaPet`。文件名带 Relay 的是中转服务 |
+| Windows 免安装使用 | [便携 ZIP](https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.1/HuaPet-win32-x64-0.5.1.zip) | 解压到固定的可写目录，运行 `HuaPet.exe` |
+| Windows 从 0.5.0、0.4.0 或 0.3.20 升级 | [签名更新包](https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.1/HuaPet-Pajamas.hpu) | 保留原文件名，按下方步骤导入 |
 | 给两个人部署中转 | [管理员指南](docs/self-host.md) | 只需一台服务器。已拿到密钥的用户跳过这一步 |
 
-桌宠自带运行环境，无需另装 Node.js。Windows 安装程序未做 Authenticode 签名。可用 [SHA256SUMS](https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.0/SHA256SUMS) 核对文件。旧公开版 0.3.0 请使用完整安装包，首次切换资料目录时可能需要重发设备密钥。
+桌宠自带运行环境，无需另装 Node.js。Windows 安装程序未做 Authenticode 签名。可用 [SHA256SUMS](https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.1/SHA256SUMS) 核对文件。旧公开版 0.3.0 请使用完整安装包，首次切换资料目录时可能需要重发设备密钥。
 
 ### 在 Linux 上启动
 
 面向 x86-64、glibc 桌面环境，使用 X11 或 XWayland。在下载目录执行以下命令。
 
 ```bash
-tar -xzf HuaPet-linux-x64-0.5.0.tar.gz
+tar -xzf HuaPet-linux-x64-0.5.1.tar.gz
 ./HuaPet/HuaPet
 ```
 
-请使用普通用户运行。精简系统需要 GTK、NSS、ALSA、X11 等桌面运行库。配对需要可用的系统密钥存储。若系统限制 Chromium 沙箱，请按发行版说明配置用户命名空间。Windows 的开机自启、全屏检测和签名更新包不适用于 Linux。升级前退出 HuaPet，解压新版到独立目录，个人资料保留在用户配置目录。
+请使用普通用户运行。精简系统需要 GTK、NSS、ALSA、X11 等桌面运行库。配对需要可用的系统密钥存储。若系统限制 Chromium 沙箱，请按发行版说明配置用户命名空间。Windows 的开机自启和全屏检测不适用于 Linux。Linux 0.5.0 首次升级需退出 HuaPet，解压新版到独立目录，个人资料保留在用户配置目录。
 
-### Windows 已经装过 HuaPet
+### 在小窝一键更新
 
-1. 下载 `HuaPet-Pajamas.hpu`，放在单独的文件夹里。
+从 0.5.1 起，Windows 和 Linux 桌面版默认在启动时及每 6 小时检查一次 [GitHub 最新正式版](https://github.com/ahappymosquito/HuaPet/releases/latest)。平时只检查版本。发现适合本机的新版时，左下角配对状态旁会出现下载图标。**点一下就会下载、验签并自动重启 HuaPet**，请先完成正在编辑的内容。下载期间图标显示百分比。检查和下载不需要 GitHub 账号。
+
+在 **设置 → 软件更新** 可以随时检查或关闭自动检查。使用离线目录或自建 HTTPS 地址时，展开「高级选项」，选择对应平台的签名包来源，再点「检查自定义源」。下载或校验失败时保留当前版本，可以重试。桌面更新不会修改中转服务。
+
+### Windows 0.5.0 及更早版本首次升级
+
+1. 下载 [HuaPet-Pajamas.hpu](https://github.com/ahappymosquito/HuaPet/releases/download/v0.5.1/HuaPet-Pajamas.hpu)，放在单独的文件夹里。旧客户端需要先手动升级一次到支持一键更新的版本。
 2. 打开 **设置 → 软件更新 → 选择更新目录**，选中该文件夹。较早版本的设置页叫「偏好」。
-3. 点 **立即检查更新**，验签通过后点 **重启并启用**。两台电脑各操作一次。0.3.20 和 0.4.0 原有连接和信件会保留。
-
-自动更新会检查你选定的目录或自配的 HTTPS 直链。GitHub 下载页需要手动下载。程序更新不会替你更新中转服务。
+3. 点 **立即检查更新**，验签通过后点 **重启并启用**。两台电脑各操作一次。0.3.20、0.4.0 和 0.5.0 的连接和信件会保留。
 
 ## 关心另一座城市的天气
 

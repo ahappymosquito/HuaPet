@@ -1,4 +1,4 @@
-// 在 Windows 或 Linux 构建 Linux x64 桌面包，校验 Electron、原生依赖、文件清单与执行权限。
+// 在 Windows 或 Linux 构建 Linux x64 桌面包，签署应用更新并校验依赖、文件清单和执行权限。
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -18,6 +18,7 @@ import { pipeline } from "node:stream/promises";
 import { Readable } from "node:stream";
 import assert from "node:assert/strict";
 import { build } from "esbuild";
+import { publicKey, signUpdate } from "./signing.mjs";
 import { runtime as nodeVersion, hashes } from "./node-runtime.mjs";
 import * as tar from "tar";
 import { tsImport } from "tsx/esm/api";
@@ -93,6 +94,17 @@ const common = {
   format: "cjs",
   external: ["electron", "sharp", "koffi"],
 };
+const define = {
+  DESKTOP_VERSION: JSON.stringify(version),
+  UPDATE_KEY: JSON.stringify(publicKey),
+  HOOK_EXE: '""',
+};
+await build({
+  ...common,
+  entryPoints: ["apps/desktop/boot.ts"],
+  outfile: join(target, "main.cjs"),
+  define,
+});
 await build({
   ...common,
   entryPoints: ["apps/desktop/linux-decode.ts"],
@@ -102,11 +114,7 @@ const result = await build({
   ...common,
   entryPoints: ["apps/desktop/main.ts"],
   outfile: join(target, "program.cjs"),
-  define: {
-    DESKTOP_VERSION: JSON.stringify(version),
-    UPDATE_KEY: '""',
-    HOOK_EXE: '""',
-  },
+  define,
   metafile: true,
   plugins: [
     {
@@ -212,6 +220,7 @@ for (const f of [
   ...files.map((f) => "resources/app/dist/" + f),
 ])
   assert(members.has("HuaPet/" + f), f);
+await signUpdate(version, "linux", target, dir);
 const digest = await sha(file);
 writeFileSync(file + ".sha256", digest + "  " + name + "\n");
 console.log("Linux x64 verified", members.size, name, digest);

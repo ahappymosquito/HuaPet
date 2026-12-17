@@ -1,4 +1,4 @@
-// 校验睡衣小窝专用应用更新包。固定文件表和内置公钥，安装版与便携版共用本地切换逻辑。
+// 按平台校验签名和文件清单，原子暂存更新，启动时重新验签并逐文件比对。
 import { verify, createHash } from "node:crypto";
 import {
   existsSync,
@@ -25,6 +25,14 @@ export const bundleFiles = [
 ];
 export const channel = "huapet.pajamas.win32.x64.1";
 export const packageName = "HuaPet-Pajamas.hpu";
+export const windowsTarget = { channel, packageName, files: bundleFiles };
+export const linuxTarget = {
+  channel: "huapet.pajamas.linux.x64.1",
+  packageName: "HuaPet-Pajamas-linux-x64.hpu",
+  files: [...bundleFiles, "decode.cjs"],
+};
+export const desktopTarget =
+  process.platform === "linux" ? linuxTarget : windowsTarget;
 export const maxBytes = 16 * 1024 * 1024;
 type Contents = {
   channel: string;
@@ -39,7 +47,11 @@ export function newer(target: string, current: string) {
   for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i];
   return false;
 }
-export function unpack(bytes: Buffer, key: string): Contents {
+export function unpack(
+  bytes: Buffer,
+  key: string,
+  target = windowsTarget,
+): Contents {
   if (
     bytes.length > maxBytes ||
     bytes.length < 65 ||
@@ -52,11 +64,11 @@ export function unpack(bytes: Buffer, key: string): Contents {
     }).toString("utf8"),
   );
   if (
-    data.channel !== channel ||
+    data.channel !== target.channel ||
     typeof data.version !== "string" ||
     !data.files ||
-    Object.keys(data.files).length !== bundleFiles.length ||
-    !bundleFiles.every(
+    Object.keys(data.files).length !== target.files.length ||
+    !target.files.every(
       (k) => typeof data.files[k] === "string" && data.files[k].length > 0,
     )
   )
@@ -64,7 +76,7 @@ export function unpack(bytes: Buffer, key: string): Contents {
   newer(data.version, "0.0.0");
   return data;
 }
-export async function fetchPackage(source: string) {
+export async function fetchPackage(source: string, target = windowsTarget) {
   if (/^https:/i.test(source)) {
     const url = new URL(source);
     if (
@@ -90,7 +102,7 @@ export async function fetchPackage(source: string) {
     return Buffer.concat(chunks);
   }
   if (/^[a-z]+:\/\//i.test(source)) throw Error("更新地址必须使用 HTTPS");
-  const path = join(source, packageName);
+  const path = join(source, target.packageName);
   const info = await stat(path);
   if (!info.isFile() || info.size > maxBytes) throw Error("本地更新包无效");
   return readFile(path);
@@ -100,36 +112,57 @@ export function stagePackage(
   bytes: Buffer,
   key: string,
   current: string,
+  target = windowsTarget,
+  expected?: string,
 ) {
-  const data = unpack(bytes, key);
+  const data = unpack(bytes, key, target);
+  if (expected && expected !== data.version)
+    throw Error("更新包版本与 GitHub 发布版本不一致");
   if (!newer(data.version, current)) return;
   mkdirSync(root, { recursive: true });
+  const { packageName } = target;
   const active = join(root, packageName);
   if (existsSync(active) && statSync(active).size <= maxBytes) {
     let previous: string | undefined;
     try {
-      previous = unpack(readFileSync(active), key).version;
+      previous = unpack(readFileSync(active), key, target).version;
     } catch {
       /* 损坏的缓存可由有效新包替换。 */
     }
-    if (previous && newer(previous, data.version)) return previous;
+    if (previous && newer(previous, data.version)) {
+      if (expected) throw Error("已暂存更高版本，请重启 HuaPet。");
+      return previous;
+    }
   }
+  if (expected) materialize(root, data, target);
   const staging = mkdtempSync(join(root, "stage-"));
   writeFileSync(join(staging, packageName), bytes, { flag: "wx" });
   renameSync(join(staging, packageName), active);
   rmdirSync(staging);
   return data.version;
 }
-export function bootPath(root: string, key: string, base: string) {
-  const file = join(root, packageName);
+export function bootPath(
+  root: string,
+  key: string,
+  base: string,
+  target = windowsTarget,
+) {
+  const file = join(root, target.packageName);
   if (!existsSync(file) || statSync(file).size > maxBytes) return;
-  const data = unpack(readFileSync(file), key);
+  const data = unpack(readFileSync(file), key, target);
   if (!newer(data.version, base)) return;
+  return materialize(root, data, target);
+}
+function materialize(
+  root: string,
+  data: Contents,
+  target: typeof windowsTarget,
+) {
   const digest = (b: Buffer) => createHash("sha256").update(b).digest("hex");
   const dir = join(root, "v" + data.version);
   if (!existsSync(dir)) {
     const staging = mkdtempSync(join(root, "apply-"));
-    for (const name of bundleFiles)
+    for (const name of target.files)
       writeFileSync(
         join(staging, name),
         Buffer.from(data.files[name], "base64"),
@@ -137,7 +170,7 @@ export function bootPath(root: string, key: string, base: string) {
       );
     renameSync(staging, dir);
   }
-  for (const name of bundleFiles)
+  for (const name of target.files)
     if (
       digest(readFileSync(join(dir, name))) !==
       digest(Buffer.from(data.files[name], "base64"))

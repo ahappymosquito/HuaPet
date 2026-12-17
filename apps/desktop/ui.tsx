@@ -1,4 +1,4 @@
-// HuaPet 小窝与舞台入口，连接资料、设置、天气关心、配对向导和双人信箱。
+// HuaPet 小窝与舞台入口，连接资料、设置、正式版更新、天气关心、配对向导和双人信箱。
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -18,6 +18,7 @@ import {
 import { dress, prepareTransition } from "./companion";
 import { routines } from "./exchange";
 import { Stage, Portrait } from "./canvas";
+import { UpdateButton } from "./update-button";
 import { WeatherCard, WeatherSettings } from "./weather-panel";
 import { wardrobe } from "./artwork";
 import { CodexSettings, HookDemo, OutfitPicker } from "./pairing";
@@ -66,7 +67,7 @@ function Feedback({ s, version }: { s: Snapshot; version: string }) {
   const [detail, edit] = useState("");
   const [result, report] = useState("");
   const body = [
-    "HuaPet " + version + " · Windows",
+    "HuaPet " + version + (s.linux ? " · Linux" : " · Windows"),
     "配对 " +
       (s.pair ? "已配对" : "未配对") +
       " · 推送 " +
@@ -118,85 +119,106 @@ function Feedback({ s, version }: { s: Snapshot; version: string }) {
     </details>
   );
 }
-function UpdateSettings({ run, s }: { run: Run; s: Snapshot }) {
-  const [status, show] = useState<UpdateInfo>();
-  const [url, setUrl] = useState("");
-  async function act(
-    task: Extract<Command, { op: "upgrade" }>["task"],
-    extra: { auto?: boolean; https?: string } = {},
-  ) {
-    const result = await run({ op: "upgrade", task, ...extra });
-    if (result.update) {
-      show(result.update);
-      if (task === "folder" || task === "status")
-        setUrl(
-          result.update.source.startsWith("https:") ? result.update.source : "",
-        );
-    }
-  }
-  useEffect(() => {
-    void act("status");
-  }, []);
-  if (!status) return null;
-  if (s.linux)
-    return (
-      <section className="updating">
-        <Feedback version={status.current} s={s} />
-        <h2>Linux 桌面版 · {status.current}</h2>
-        <small>
-          升级时退出 HuaPet，从 GitHub 下载新版 Linux
-          桌面包，解压到新目录运行。配对和信件会保留。
-        </small>
-      </section>
-    );
+function UpdateSettings({
+  run,
+  s,
+  status,
+}: {
+  run: Run;
+  s: Snapshot;
+  status: UpdateInfo;
+}) {
+  const [url, setUrl] = useState(
+    status.source.startsWith("https:") ? status.source : "",
+  );
+  const busy =
+    status.checking || status.progress !== undefined || !!status.pending;
+  const save = (change: {
+    auto?: boolean;
+    customAuto?: boolean;
+    https?: string;
+  }) => run({ op: "upgrade", task: "save", ...change });
   return (
     <section className="updating">
       <Feedback version={status.current} s={s} />
       <h2>软件更新 · {status.current}</h2>
       <label className="row">
         <span>
-          自动更新
-          <small>启动时及每 6 小时检查。验签通过后，下次启动时启用。</small>
+          自动检查 GitHub 正式版
+          <small>
+            启动时及每 6 小时检查一次。发现新版时，左下角会出现下载图标。
+          </small>
         </span>
         <input
           type="checkbox"
           checked={status.auto}
-          onChange={(e) => void act("save", { auto: e.target.checked })}
+          disabled={busy}
+          onChange={(e) => void save({ auto: e.target.checked })}
         />
       </label>
-      <p>
-        {status.source ||
-          "选择含 HuaPet-Pajamas.hpu 的文件夹，或填写私有 HTTPS 更新包地址。"}
+      <p role="status">
+        {status.note || "点击下载后会自动验签并重启 HuaPet。"}
       </p>
       <div className="line">
-        <button onClick={() => void act("folder")}>选择更新目录</button>
-        <button disabled={!status.source} onClick={() => void act("check")}>
+        <button
+          disabled={busy}
+          onClick={() => void run({ op: "upgrade", task: "check" })}
+        >
           立即检查更新
         </button>
+        <UpdateButton status={status} run={run} />
       </div>
       <details>
-        <summary>使用 HTTPS 更新地址</summary>
+        <summary>高级选项 · 本地目录与自定义更新源</summary>
+        <p>
+          {status.source ||
+            "可选择已下载的签名包所在目录，或使用自建 HTTPS 直链。"}
+        </p>
+        <div className="line">
+          <button
+            disabled={busy}
+            onClick={() => {
+              void run({ op: "upgrade", task: "folder" }).then((r) => {
+                if (r.update && !r.update.source.startsWith("https:"))
+                  setUrl("");
+              });
+            }}
+          >
+            选择更新目录
+          </button>
+          <button
+            disabled={busy || !status.source}
+            onClick={() => void run({ op: "upgrade", task: "custom" })}
+          >
+            检查自定义源
+          </button>
+        </div>
         <div className="line">
           <input
             aria-label="更新包地址"
             value={url}
             onChange={(e) => setUrl(e.target.value)}
-            placeholder="https://…/HuaPet-Pajamas.hpu"
+            placeholder="HTTPS 更新包直链"
           />
           <button
-            disabled={!url.trim()}
-            onClick={() => void act("save", { https: url.trim() })}
+            disabled={busy || !url.trim()}
+            onClick={() => void save({ https: url.trim() })}
           >
             使用此地址
           </button>
         </div>
+        <label className="row">
+          <span>
+            自动下载自定义源更新<small>通过验签后，下次启动时启用。</small>
+          </span>
+          <input
+            type="checkbox"
+            disabled={busy || !status.source}
+            checked={status.customAuto}
+            onChange={(e) => void save({ customAuto: e.target.checked })}
+          />
+        </label>
       </details>
-      <p role="status">{status.note}</p>
-      {status.pending && (
-        <button className="primary" onClick={() => void act("restart")}>
-          重启并启用 {status.pending}
-        </button>
-      )}
     </section>
   );
 }
@@ -876,12 +898,19 @@ function App() {
     motion: Interaction;
     exchange: "in" | "out";
   }>({ motion: "heart", exchange: "out" });
+  const [update, showUpdate] = useState<UpdateInfo>();
   const [mailCount, moreMail] = useState(40);
   const [focus, compose] = useState(0);
   const [opened, open] = useState(""),
     [kind, pick] = useState<keyof typeof wishes>("heart");
   useEffect(() => {
     window.pet.listen(set);
+    if (!isStage) {
+      window.pet.update(showUpdate);
+      void window.pet.run({ op: "upgrade", task: "status" }).then((r) => {
+        if (r.update) showUpdate((previous) => previous ?? r.update);
+      });
+    }
     window.pet.size((size, autoSize) =>
       set(
         (prev) =>
@@ -922,6 +951,7 @@ function App() {
   if (isStage) return <Stage stage state={s} scene={scene} />;
   const run: Run = async (c, message) => {
     if (
+      c.op === "upgrade" ||
       c.op === "preferences" ||
       c.op === "profile" ||
       c.op === "introSeen" ||
@@ -982,6 +1012,7 @@ function App() {
             <span className={s.pair ? "dot online" : "dot"} />
             <span title={peerName(s)}>{peerName(s)}</span>
           </button>
+          <UpdateButton status={update} run={run} compact />
         </footer>
       </aside>
       <main>
@@ -1112,7 +1143,7 @@ function App() {
             <>
               <Personalization s={s} run={run} />
               <WeatherSettings s={s} run={run} />
-              <UpdateSettings run={run} s={s} />
+              {update && <UpdateSettings run={run} s={s} status={update} />}
             </>
           )}
           {tab === 2 && (

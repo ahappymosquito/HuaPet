@@ -1,4 +1,4 @@
-// 桌面窗口共享的即时设置、天气关心、身份、永久信箱、Codex 联动和装扮命令，不含中转凭据。
+// 桌面窗口共享的即时设置、天气关心、更新状态、身份、永久信箱、Codex 联动和装扮命令，不含中转凭据。
 import { targets } from "./gesture";
 import { displayModes } from "./tasks";
 import { slotNames, outfits, type LocalPet, type Slot } from "./artwork";
@@ -182,8 +182,17 @@ export const command = z.discriminatedUnion("op", [
   }),
   z.object({
     op: z.literal("upgrade"),
-    task: z.enum(["status", "folder", "save", "check", "restart"]),
+    task: z.enum([
+      "status",
+      "folder",
+      "save",
+      "check",
+      "custom",
+      "install",
+      "restart",
+    ]),
     auto: z.boolean().optional(),
+    customAuto: z.boolean().optional(),
     https: z.string().max(1024).optional(),
   }),
   z.object({ op: z.literal("simulate"), kind: wish.optional() }),
@@ -327,6 +336,10 @@ declare global {
   }
 }
 export type UpdateInfo = {
+  available?: string;
+  progress?: number;
+  checking: boolean;
+  customAuto: boolean;
   current: string;
   auto: boolean;
   source: string;
@@ -334,6 +347,7 @@ export type UpdateInfo = {
   pending?: string;
 };
 export type Bridge = {
+  update: (fn: (info: UpdateInfo) => void) => void;
   size: (fn: (size: number, auto: boolean) => void) => void;
   pulse: () => void;
   run: (cmd: Command) => Promise<{

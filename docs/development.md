@@ -1,5 +1,27 @@
 # 开发与打包
 
+## 换机继续开发
+
+在新电脑安装 Git、Node.js 24 或更新的兼容版本和 npm。仓库已包含运行所需的图集和动画，无需先生成素材或部署中转。
+
+> **如果还要发布兼容更新**，请在旧机停用前安全备份 `%LOCALAPPDATA%\HuaPet-Build\pajamas-signing.pem`，在新机首次构建前恢复到对应位置。仅做开发可使用自动生成的本机密钥。切勿把私钥提交到 Git。
+
+Windows x64 下打开 PowerShell，进入准备存放项目的目录，执行以下命令。
+
+```powershell
+git clone https://github.com/ahappymosquito/HuaPet.git
+Set-Location HuaPet
+.\启动花伴.cmd --check
+npm.cmd run check
+npm.cmd test
+```
+
+首次自检会按锁文件安装依赖、构建桌面端并准备 Electron，需联网。自检通过后，运行 `.\启动花伴.cmd` 打开桌宠。
+
+两台电脑轮换开发时，离开前提交并推送当前分支。在另一台电脑上确认 `git status` 工作区干净，切到同一分支，执行 `git pull --ff-only`。依赖清单或锁文件变更后，先运行 `npm.cmd ci --include=dev` 再启动。
+
+Git 只同步开发文件。本机配对、信箱、Codex Hook 和发布签名私钥不会随仓库迁移。需要联动时在新机[重新接入 Codex](codex-hooks.md)。
+
 ## Linux x64 桌面构建
 
 使用 Node.js 24 或更新的兼容版本，在 Windows 或 Linux 的项目根目录运行 `npm ci` 和 `npm run make:linux`。Linux 构建机需有 unzip，Windows 使用 tar.exe。也可以用 `HUAPET_ELECTRON_ZIP` 指向含官方 Linux x64 ZIP 的目录。构建按 electron 模块的校验表核对运行时，再按锁文件安装 Linux glibc 依赖。

@@ -114,7 +114,7 @@ tar -xzf HuaPet-linux-x64-0.7.0.tar.gz
 | 文档 | 内容 |
 | --- | --- |
 | [部署与维护](docs/self-host.md) | Linux / Windows 中转、HTTPS、发放密钥、备份和升级 |
-| [开发与打包](docs/development.md) | 源码启动、自动化测试、签名更新、离屏预览 |
+| [开发与打包](docs/development.md#换机继续开发) | 换机拉取代码、源码启动、自动化测试、签名更新、离屏预览 |
 | [自定义宠物](docs/pet-authoring.md) | 透明 PNG、WebP、Codex 图集与 `.petpack` |
 | [角色与动作](docs/lulu-guide.md) | 装扮、表情和逐帧动画 |
 | [双机测试](docs/vm-check.md) | 两台设备的连接、收信与串门验证 |

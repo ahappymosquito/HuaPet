@@ -1,4 +1,4 @@
-// 桌面与预览共用的舞台，分别绘制访客和主人，按角色头顶定位消息、信物和任务提示。
+// 桌面与预览共用的舞台，绘制透明待机、图集与访客，按角色头顶定位消息、信物和任务提示。
 import { drawCompanion, poseTransition } from "./companion";
 import { pen, type Ink } from "../../packages/animals";
 import { pickFrame, fallback, type LocalPet, type Slot } from "./artwork";
@@ -13,6 +13,7 @@ const smooth = (v: number) => unit(v) ** 2 * (3 - 2 * unit(v));
 type Load = (image: string) => HTMLImageElement | undefined;
 import type { Hits, Target } from "./gesture";
 type View = {
+  idleVideo?: CanvasImageSource;
   together?: boolean;
   noticeTarget?: Target;
   flow?: import("./continuity").Continuity;
@@ -116,6 +117,8 @@ export function drawActor(
   const sheet = tile && load(tile.image);
   const custom = !!sheet?.naturalWidth;
   const baked = local && !custom && !p.tracks;
+  const idleVideo =
+    baked && !reduced && m === "idle" && slot === "idle" && world.idleVideo;
   const length = beatLength || duration(m);
   const style = p.skin === "plum" ? "plum" : (p.outfit ?? "berry");
   if (baked) {
@@ -178,7 +181,7 @@ export function drawActor(
   const ownTilt = reduced ? 0 : body.tilt,
     squash = reduced ? 0 : body.squash;
   const breath =
-    baked && !reduced
+    baked && !reduced && !idleVideo
       ? 0.012 * Math.sin((world.clock * Math.PI * 2) / 3000)
       : 0;
   const h = size / 256;
@@ -221,6 +224,12 @@ export function drawActor(
     c.globalAlpha *= weight;
     rope(c, ms / 1000, true);
     c.restore();
+  }
+  if (idleVideo) {
+    // 与原画共用 176 格内的脚底基线，呼吸已渲染在短片内。
+    c.drawImage(idleVideo, -120, -236, 240, 240);
+    c.restore();
+    return { x, top: y - size * tall * 0.85 };
   }
   if (custom && tile && sheet) {
     const fw = sheet.naturalWidth / tile.cols,

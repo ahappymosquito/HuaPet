@@ -1,8 +1,9 @@
-// 绘制主人和串门访客、选角待机、气泡和任务提示，处理像素命中、单击、拖拽及独立预览。
+// 调度桌宠和选角的透明待机、图集及访客，处理气泡、像素命中、单击、拖拽和预览。
 import type { Slot, LocalPet } from "./artwork";
 import React, { useEffect, useRef } from "react";
 import { Continuity } from "./continuity";
 import { castingPose, drawCompanion } from "./companion";
+import { berryIdle, IdleVideo } from "./idle-video";
 import type { Snapshot, Scene } from "./model";
 import type { BodyFrame } from "./physics";
 import { paint } from "./paint";
@@ -25,6 +26,7 @@ export function paintPortrait(
   canvas.width = canvas.height = 256;
   // 播放状态由装扮页统一决定，和桌宠一样按应用偏好播放。
   const animate = !!casting && (p.skin === "citrus" || p.skin === "plum");
+  const clip = animate && berryIdle(p) ? new IdleVideo() : undefined;
   const start = performance.now();
   let raf = 0,
     last = -Infinity;
@@ -35,13 +37,15 @@ export function paintPortrait(
       if (now - last < 40) last += 1000 / 60;
       else last = now;
     }
-    const pose = animate
-      ? castingPose(
-          Math.max(0, now - start),
-          p.skin === "plum" ? "plum" : (p.outfit ?? "berry"),
-          casting === "selected",
-        )
-      : undefined;
+    const video = clip?.frame(casting !== "selected" || now - start >= 3000);
+    const pose =
+      animate && !video
+        ? castingPose(
+            Math.max(0, now - start),
+            p.skin === "plum" ? "plum" : (p.outfit ?? "berry"),
+            casting === "selected",
+          )
+        : undefined;
     ctx.clearRect(0, 0, 256, 256);
     ctx.save();
     if (pose) {
@@ -50,17 +54,19 @@ export function paintPortrait(
       ctx.scale(1, pose.breath);
       ctx.translate(-128, -222);
     }
-    drawCompanion(
-      ctx,
-      p.skin,
-      "rest",
-      0,
-      0,
-      1,
-      pose?.frame ?? frame,
-      p.outfit,
-      p.skirt,
-    );
+    if (video) ctx.drawImage(video, 8, 0, 240, 240);
+    else
+      drawCompanion(
+        ctx,
+        p.skin,
+        "rest",
+        0,
+        0,
+        1,
+        pose?.frame ?? frame,
+        p.outfit,
+        p.skirt,
+      );
     ctx.restore();
     // 切换角色、衣服或重播时从上一张实际画面过渡，透明边缘按同一权重相加。
     if (previous) {
@@ -79,6 +85,7 @@ export function paintPortrait(
   }
   draw(start);
   return () => {
+    clip?.dispose();
     if (animate) cancelAnimationFrame(raf);
   };
 }
@@ -127,6 +134,8 @@ export function Portrait({
   }, [
     track?.image,
     track?.frames,
+    p.atlas,
+    p.bindings?.idle,
     p.skin,
     p.outfit,
     p.skirt,
@@ -170,8 +179,12 @@ export function Stage({
       chooseIdle = idleDeck();
     const init = performance.now();
     const flow = new Continuity();
+    const clip = new IdleVideo();
+    // 首次亮相留出一整轮。用户交互、任务和走动仍可立即打断。
+    const idleDelay = () =>
+      berryIdle(latest.current.state.pet) ? 10400 : 2700;
     let started = init,
-      next = init + 2700,
+      next = init + idleDelay(),
       last = -1000,
       raf = 0,
       look = 0,
@@ -213,7 +226,7 @@ export function Stage({
       next =
         now +
         (s.exchange ? 4200 : duration(s.motion)) +
-        4200 +
+        Math.max(4200, idleDelay()) +
         Math.random() * 5400;
       hint = s.exchange ? stepFor(s, 0).hint : (s.hint ?? hintFor(s.motion));
       until = now + (s.exchange ? 3150 : s.hint ? 5000 : 1650);
@@ -238,7 +251,7 @@ export function Stage({
           }
           if (frame.phase !== "still" || frame.asleep) {
             current = undefined;
-            next = performance.now() + 2900;
+            next = performance.now() + Math.max(2900, idleDelay());
           }
           if (frame.phase !== body.phase) last = -1000;
           body = frame;
@@ -322,6 +335,14 @@ export function Stage({
         (visit.key ||
           (current && !["wave", "code", "read", "idle"].includes(motion)));
       hits.current = paint(ctx, {
+        idleVideo: clip.frame(
+          !prefs.reduced &&
+            !active &&
+            !body.asleep &&
+            !visit.visitor &&
+            (preview ? preview === "idle" : motion === "idle") &&
+            berryIdle(pet),
+        ),
         together: stage && together(live) && !visit.visitor,
         noticeTarget: alert?.target,
         flow,
@@ -358,6 +379,7 @@ export function Stage({
     draw(init);
     return () => {
       off?.();
+      clip.dispose();
       cancelAnimationFrame(raf);
       canvas.removeEventListener("mousemove", move);
       canvas.removeEventListener("mouseleave", leave);

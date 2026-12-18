@@ -1,4 +1,4 @@
-// 构建桌面程序、独立 Hook 与含补帧的图集，完整构建同时打包中转并更新本机便携版。
+// 构建桌面程序、透明待机短片、独立 Hook 与图集，完整构建同时打包中转并更新本机便携版。
 import "./build-hook.mjs";
 import { readFileSync } from "node:fs";
 const signing = process.platform === "win32" ? await import("./signing.mjs") : undefined;
@@ -49,7 +49,14 @@ await Promise.all([
     outfile: "dist/ui.js",
     platform: "browser",
     jsx: "automatic",
-    define: { "process.env.NODE_ENV": '"production"' },
+    define: {
+      "process.env.NODE_ENV": '"production"',
+      // 复用签名更新包的 ui.js，旧启动器也能验证并载入短片。
+      BERRY_IDLE_URL: JSON.stringify(
+        "data:video/webm;base64," +
+          readFileSync("apps/desktop/art/berry-idle.webm").toString("base64"),
+      ),
+    },
   }),
   includeRelay &&
     build({

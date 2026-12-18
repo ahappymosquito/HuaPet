@@ -1,4 +1,4 @@
-// 离屏验证补帧图集、访客与主人各自的装扮、任务提醒与试穿、刷新节奏、动作连续性和信件。
+// 离屏验证透明待机、补帧图集、访客与主人装扮、任务提醒、动作连续性和信件。
 import { hitTarget, type Hits } from "../apps/desktop/gesture";
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
@@ -245,6 +245,33 @@ test("关闭普通气泡仍能看到任务文字，靠上时放到脚下，睡�
   const sleep = Buffer.from(frame(0));
   view.notice = undefined;
   assert.ok(sleep.equals(frame(0)));
+});
+test("待机短片沿用图集脚底线，互动、移动与减少动态时仍用原画", () => {
+  const { view, frame } = render();
+  view.pet = builtin("citrus");
+  const video = createCanvas(176, 176);
+  video.getContext("2d").fillRect(48, 20, 80, 153);
+  const sample = video as unknown as CanvasImageSource;
+  const original = Buffer.from(frame(0));
+  view.idleVideo = sample;
+  const still = Buffer.from(frame(0));
+  assert.ok(!still.equals(original));
+  assert.ok(still.equals(frame(750)), "视频内已有呼吸，不能二次缩放");
+  assert.ok(still[(290 * 320 + 160) * 4 + 3] > 240);
+  assert.equal(still[(294 * 320 + 160) * 4 + 3], 0);
+  function ignoresClip() {
+    view.idleVideo = sample;
+    const pixels = Buffer.from(frame(610));
+    view.idleVideo = undefined;
+    assert.ok(pixels.equals(frame(610)));
+  }
+  view.reduced = true;
+  ignoresClip();
+  view.reduced = false;
+  view.scene = { motion: "wave" };
+  ignoresClip();
+  view.body.phase = "walk";
+  ignoresClip();
 });
 test("高刷下待机、挥爪和敲键盘不会整段停在同一幅画面", () => {
   const { view, frame } = render();

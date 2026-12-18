@@ -1,4 +1,5 @@
-// 管理桌宠窗口、装扮、更新、天气、私信与双人互动，按来源调度本机 Codex 提醒和日常动作。
+// 管理桌宠窗口、舞台交互、串门合影、装扮、更新、天气、私信与双人互动，按来源调度本机 Codex 提醒和日常动作。
+import { album, keepCard, photograph, shareable } from "./postcard";
 import { previewFor } from "./attention";
 import { showPopup } from "./popup";
 import {
@@ -118,7 +119,15 @@ function doTrick(motion: keyof typeof tricks | "pat") {
     desk.walk(performance.now());
     panel.webContents.send("play", { motion });
   } else {
-    play({ motion });
+    const localGame =
+      motion === "munch"
+        ? "feed"
+        : motion === "fishing"
+          ? "fish"
+          : motion === "drum" || motion === "bubbles"
+            ? motion
+            : undefined;
+    play({ motion, localGame });
     client.move({ type: "act", motion });
   }
 }
@@ -323,12 +332,12 @@ function contextMenu(template = options()) {
 function show() {
   openPanel(false);
 }
-function openPanel(mailbox: boolean, home = false) {
+function openPanel(mailbox: boolean, home = false, album = false) {
   if (panel.isMinimized()) panel.restore();
   panel.show();
   panel.focus();
   if (home) {
-    panel.webContents.send("home");
+    panel.webContents.send("home", album);
     return;
   }
   const unread = db.unread();
@@ -344,6 +353,7 @@ function currentTrip() {
 function snapshot() {
   return {
     ...client.state(),
+    ...album(db),
     linux,
     weather: weather.state(),
     desktopSize: desk.body.size,
@@ -365,6 +375,7 @@ function notify() {
     const previous = tripKey;
     tripKey = event.key;
     hosting = event.visitor;
+    if (hosting && desk.parked) desk.reveal();
     visibility();
     if (!hidden && !desk.asleep && !db.prefs.reduced) {
       if (visit?.phase === "pending" && !visit.host)
@@ -375,7 +386,14 @@ function notify() {
         db.get("lastGift", "") !== visit.id
       ) {
         if (!state.demo) db.set("lastGift", visit.id);
-        play({ motion: "hug", slot: "return" });
+        play({
+          motion: "hug",
+          slot: "return",
+          hint:
+            visit.card || (state.demo && state.card?.id === visit.id)
+              ? "花里藏着合影，点相片看看"
+              : undefined,
+        });
       } else if (previous.includes("/away/false")) play({ motion: "wave" });
     }
   }
@@ -396,6 +414,7 @@ function stageState(state: ReturnType<typeof snapshot>) {
   return {
     ...state,
     weather: undefined,
+    album: undefined,
     profile: undefined,
     peerProfile: undefined,
     preview: previewFor(state),
@@ -494,6 +513,12 @@ async function execute(
     isStage &&
     ![
       "ambient",
+      "home",
+      "mailbox",
+      "footstep",
+      "engaged",
+      "photo",
+      "album",
       "state",
       "show",
       "pat",
@@ -643,6 +668,36 @@ async function execute(
     notify();
     return {};
   }
+  if (c.op === "photo") {
+    const card = photograph(snapshot(), Date.now());
+    db.set("card", card);
+    stage.webContents.send("play", { motion: "camera" });
+    notify();
+    openPanel(false, true, true);
+    return {};
+  }
+  if (c.op === "card") {
+    if (c.action === "save") {
+      keepCard(db, c.id);
+      notify();
+    } else {
+      const { card } = album(db);
+      if (
+        !client.pair ||
+        !card ||
+        c.id !== card.id ||
+        !shareable(card, currentTrip())
+      )
+        throw Error("本次串门已结束或中转暂不支持合影");
+      await client.travel({
+        pair: client.pair,
+        action: "gift",
+        id: card.id,
+        hostLook: card.host,
+      });
+    }
+    return {};
+  }
   if (c.op === "outing") {
     await client.travel(c.body);
     return {};
@@ -659,6 +714,18 @@ async function execute(
       state: isStage ? stageState(snapshot()) : snapshot(),
       startPage: isStage ? undefined : startPage,
     };
+  if (c.op === "engaged") {
+    if (isStage) desk.playing = !desk.hidden && c.active;
+    return {};
+  }
+  if (c.op === "footstep") {
+    if (isStage && !hosting) desk.footstep(performance.now(), c.direction);
+    return {};
+  }
+  if (c.op === "home" || c.op === "mailbox" || c.op === "album") {
+    openPanel(c.op === "mailbox", c.op !== "mailbox", c.op === "album");
+    return {};
+  }
   if (c.op === "recover") return { error: recoverPet() || undefined };
   if (
     c.op === "press" ||
@@ -687,7 +754,8 @@ async function execute(
           if (client.duet?.mode === "asked") contextMenu(positionMenu());
         } else if (action === "wake") nap();
         else if (action === "codex") openTask();
-        else openPanel(false, true);
+        else if (desk.parked) desk.reveal();
+        else return { wheel: true };
       }
     } else contextMenu();
     return {};
@@ -857,6 +925,8 @@ function makeClient() {
       hosting ||
       desk.asleep ||
       desk.menu ||
+      desk.playing ||
+      desk.parked ||
       desk.pressed ||
       db.prefs.dnd
     )

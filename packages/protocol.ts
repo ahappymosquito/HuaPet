@@ -1,4 +1,4 @@
-// 客户端与中转共享角色默认名、串门装扮白名单、配对、永久私信、心意和同步契约。
+// 客户端与中转共享角色默认名、串门合影与装扮白名单、配对、永久私信、心意和同步契约。
 import { z } from "zod";
 export const wishes = {
   heart: "送爱心",
@@ -193,6 +193,9 @@ export const guestLook = z.discriminatedUnion("skin", [
     .strict(),
 ]);
 export type GuestLook = z.infer<typeof guestLook>;
+export const postcard = z
+  .object({ guest: guestLook, host: guestLook })
+  .strict();
 export const outingRequest = z.union([
   z.object({ pair: uuid, mode: hospitality }).strict(),
   z
@@ -204,12 +207,25 @@ export const outingRequest = z.union([
     })
     .strict(),
   z
-    .object({ pair: uuid, id: uuid, action: outingAction.exclude(["invite"]) })
+    .object({
+      pair: uuid,
+      id: uuid,
+      action: z.literal("gift"),
+      hostLook: guestLook.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      pair: uuid,
+      id: uuid,
+      action: outingAction.exclude(["invite", "gift"]),
+    })
     .strict(),
 ]);
 export type OutingRequest = z.infer<typeof outingRequest>;
 export const outingState = z.object({
   guestLooks: z.literal(true).optional(),
+  postcards: z.literal(true).optional(),
   mode: hospitality,
   peerMode: hospitality,
   now: z.number(),
@@ -218,6 +234,7 @@ export const outingState = z.object({
       id: uuid,
       host: z.boolean(),
       guest: guestLook.optional(),
+      card: postcard.optional(),
       phase: z.enum(["pending", "away", "gift", "ended"]),
       expires: z.number(),
     })

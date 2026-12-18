@@ -1,4 +1,4 @@
-// 互动页：实时串门与接待、心意和回礼的本机预览、手动寄送、自动计划和旧版信笺管理。
+// 互动页：实时串门、明信片与接待、心意和回礼的本机预览、手动寄送、自动计划和旧版信笺管理。
 import React, { useState } from "react";
 import {
   Bell,
@@ -20,11 +20,13 @@ import {
   PawPrint,
   Mail,
   House,
+  Camera,
 } from "lucide-react";
 import { wishes, responses } from "../../packages/protocol";
 import { Stage, Portrait } from "./canvas";
 import { journey, modes } from "./journey";
 import { guestPet, visitingLook } from "./artwork";
+import { shareable, type Card } from "./postcard";
 import { peerName } from "./personal";
 import { routines } from "./exchange";
 import type { Bridge, Command, Snapshot, Interaction } from "./model";
@@ -223,6 +225,83 @@ export function OutingControls({ s, run, page }: Props) {
     </section>
   );
 }
+function Postcard({ card }: { card: Card }) {
+  return (
+    <figure className="visit-photo">
+      <div>
+        <Portrait p={guestPet(card.guest)} frame={9} />
+        <Portrait p={guestPet(card.host)} frame={4} />
+      </div>
+      <figcaption>
+        一起串门的日子　{new Date(card.at).toLocaleDateString("zh-CN")}
+      </figcaption>
+    </figure>
+  );
+}
+function Postcards({ s, run }: Pick<Props, "s" | "run">) {
+  const { card, album = [], outing } = s;
+  const together = journey(outing).visitor;
+  const saved = album.some((c) => c.id === card?.id);
+  if (!together && !card && !album.length) return null;
+  return (
+    <section className="postcards">
+      <div className="row">
+        {card && <Postcard card={card} />}
+        <div>
+          <strong>{card ? "串门明信片" : "来张合影吧"}</strong>
+          <p>只画两只桌宠和布景，自定义形象使用内置替身。</p>
+          <div className="line">
+            {together && (
+              <button onClick={() => run({ op: "photo" })}>
+                <Camera size={16} /> 合影
+              </button>
+            )}
+            {card && (
+              <button
+                disabled={saved}
+                onClick={() =>
+                  run({ op: "card", action: "save", id: card.id }, "已放进相册")
+                }
+              >
+                {saved ? "已收藏" : "收进相册"}
+              </button>
+            )}
+            {card && shareable(card, outing) && (
+              <button
+                onClick={() =>
+                  confirm(
+                    "把这张合影随花送给伙伴，并结束本次串门？只会发送内置装扮，不含桌面内容。",
+                  ) &&
+                  run(
+                    { op: "card", action: "share", id: card.id },
+                    "花和明信片已送出",
+                  )
+                }
+              >
+                随花送给伙伴
+              </button>
+            )}
+          </div>
+          {together &&
+            !s.demo &&
+            (!outing?.postcards || !outing.current?.guest) && (
+              <small>中转或访客未提供合影所需的装扮，本次可在本机收藏。</small>
+            )}
+        </div>
+      </div>
+      {!!album.length && (
+        <details>
+          <summary>我的相册 · {album.length} 张</summary>
+          <div>
+            {album.map((c) => (
+              <Postcard key={c.id} card={c} />
+            ))}
+          </div>
+        </details>
+      )}
+    </section>
+  );
+}
 export function InteractionPage({ s, run, page }: Props) {
   const [demo, preview] = useState<{
     motion: Interaction;
@@ -242,6 +321,7 @@ export function InteractionPage({ s, run, page }: Props) {
   return (
     <div className="interactions">
       <OutingControls s={s} run={run} page={page} />
+      <Postcards s={s} run={run} />
       <section className="meadow exchange">
         <div className="greeting">
           <div className="preview-switch" role="group" aria-label="预览方向">

@@ -1,4 +1,4 @@
-// 串门权限、阶段提示与离线演示时间线。按邀请记录区分访客和主人的角色。
+// 串门权限、阶段提示与按场次区分合影的离线演示时间线。按邀请记录区分访客和主人的角色。
 import type { OutingState, outingAction } from "../../packages/protocol";
 import { castPet, guestPet, type LocalPet } from "./artwork";
 import type { Snapshot } from "./model";
@@ -70,7 +70,7 @@ export function demoOuting(
     peerMode: "ask",
     gifts: 0,
     current: {
-      id: "demo",
+      id: "demo-" + start,
       phase: age < 1500 ? "pending" : age < 8500 ? "away" : "gift",
       host: age >= 3500 && age < 8500,
       expires: start + 12000,

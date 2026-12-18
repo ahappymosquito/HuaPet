@@ -1,4 +1,4 @@
-// 管理中转账户、双端密钥、永久信箱、配对与串门装扮，升级 SQLite 并回收临时数据。
+// 管理中转账户、双端密钥、永久信箱、配对、串门装扮与限时合影，升级 SQLite 并回收临时数据。
 import { DatabaseSync } from "node:sqlite";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync, rmSync } from "node:fs";
@@ -36,6 +36,7 @@ export class Store {
    CREATE TABLE IF NOT EXISTS outings(id TEXT PRIMARY KEY,pair TEXT NOT NULL,guest TEXT NOT NULL,phase TEXT NOT NULL,expires INTEGER NOT NULL);
    CREATE INDEX IF NOT EXISTS outing_pair ON outings(pair);
    CREATE TABLE IF NOT EXISTS outing_looks(id TEXT PRIMARY KEY REFERENCES outings(id) ON DELETE CASCADE,appearance TEXT NOT NULL);
+   CREATE TABLE IF NOT EXISTS outing_cards(id TEXT PRIMARY KEY REFERENCES outings(id) ON DELETE CASCADE,card TEXT NOT NULL);
    CREATE TRIGGER IF NOT EXISTS end_outing_look AFTER UPDATE OF phase ON outings
      WHEN new.phase IN ('gift','ended') BEGIN DELETE FROM outing_looks WHERE id=new.id; END;
    CREATE INDEX IF NOT EXISTS by_sender ON visits(pair,sender,created DESC);
@@ -143,6 +144,10 @@ export class Store {
       this.run("DELETE FROM invites WHERE expires<=?", now);
       this.run(
         "DELETE FROM outing_looks WHERE id IN (SELECT id FROM outings WHERE expires<=?)",
+        now,
+      );
+      this.run(
+        "DELETE FROM outing_cards WHERE id IN (SELECT id FROM outings WHERE expires<=?)",
         now,
       );
       this.run("DELETE FROM outings WHERE expires<=?", cut);

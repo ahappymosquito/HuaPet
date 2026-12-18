@@ -1,4 +1,4 @@
-/* HuaPet 侧栏身份、双宠在线状态与更新入口、聚光灯选角、即时设置、天气关心、配对与 Codex 联动、串门互动、分组信箱和透明舞台。 */
+/* HuaPet 侧栏身份、双宠在线状态与更新入口、聚光灯选角、即时设置、天气关心、配对与 Codex 联动、串门互动与明信片、分组信箱和透明舞台。 */
 :root {
   --sky: #db9161;
   --primary: #974124;
@@ -559,6 +559,71 @@ output {
 .visit-bar {
   margin: -9px 0 14px;
   min-height: 60px;
+}
+.postcards {
+  margin: 0 0 16px;
+  background: #fff8ed;
+  padding: 14px 18px;
+  border-radius: 16px;
+}
+.postcards .row {
+  justify-content: flex-start;
+  gap: 22px;
+}
+.postcards p {
+  margin: 4px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.postcards button {
+  color: var(--primary);
+  border-color: var(--line);
+  background: var(--paper);
+  padding: 6px 10px;
+}
+.postcards button:hover {
+  background: var(--tint);
+}
+.postcards .line,
+.postcards details > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.postcards summary {
+  cursor: pointer;
+  margin: 10px 0 4px;
+  color: var(--primary);
+}
+.visit-photo {
+  margin: 3px;
+  padding: 7px;
+  box-shadow: 0 2px 6px #6d391d21;
+  background: white;
+  text-align: center;
+  transform: rotate(-2deg);
+  flex: 0 0 168px;
+}
+.visit-photo > div {
+  display: flex;
+  justify-content: center;
+  background:
+    radial-gradient(circle at 80% 24%, #fff5ab 0 9px, transparent 10px),
+    radial-gradient(ellipse 85% 42% at 45% 105%, #aed8a2 98%, transparent 100%),
+    linear-gradient(#cceeed, #fff6db);
+}
+.visit-photo .portrait {
+  width: 82px;
+  height: 82px;
+  margin: 4px -3px 0;
+}
+.visit-photo .portrait:first-child {
+  transform: scaleX(-1);
+}
+.visit-photo figcaption {
+  font-size: 11px;
+  margin-top: 4px;
+  color: var(--muted);
 }
 .visit-bar .portrait {
   width: 60px;

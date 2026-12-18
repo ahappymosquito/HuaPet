@@ -1,4 +1,5 @@
-// 管理桌宠运动、拖放、表演占用和任务接替，按各自工作区换算双端落点，避免远端动作回传。
+// 管理桌宠运动、轨迹轻放与抛掷、屏边藏身和表演占用，避免静按、取消或远端动作回传。
+import { DragTrail } from "./gesture";
 import {
   Body,
   desktopSize,
@@ -16,7 +17,7 @@ import { duration } from "./runtime";
 export function tapAction(target: import("./gesture").Target, asleep: boolean) {
   if (target === "badge") return "mail";
   if (target === "codex" || target === "invite") return target;
-  return asleep ? "wake" : "home";
+  return asleep ? "wake" : "wheel";
 }
 export interface Host {
   primary(): Area;
@@ -30,6 +31,11 @@ export class Desktop {
   body: Body;
   asleep: boolean;
   menu = false;
+  playing = false;
+  parked = 0;
+  private trail = new DragTrail();
+  private origin?: Point;
+  private moved = false;
   hovering = false;
   hidden = false;
   pressed?: Point;
@@ -68,6 +74,7 @@ export class Desktop {
     this.body.size = desktopSize(this.body.area, this.prefs);
   }
   refresh(home = false) {
+    this.parked = 0;
     this.prefs = this.db.prefs;
     this.body.stop();
     this.pressed = undefined;
@@ -84,6 +91,9 @@ export class Desktop {
     this.host.place(rect, {
       size: b.size,
       phase: b.phase,
+      parked: this.parked,
+      rebounds: b.rebounds,
+      swing: b.phase === "held" ? { ...b.swing } : undefined,
       tilt: b.tilt,
       squash: b.squash,
       stride: b.stride,
@@ -122,6 +132,8 @@ export class Desktop {
       this.hidden ||
       this.asleep ||
       this.menu ||
+      this.playing ||
+      this.parked ||
       this.prefs.dnd
     )
       return;
@@ -149,6 +161,7 @@ export class Desktop {
     this.next = now + 15000;
   }
   visibility(hide: boolean, now: number) {
+    this.playing = false;
     this.hidden = hide;
     this.pressed = undefined;
     this.hovering = false;
@@ -157,6 +170,7 @@ export class Desktop {
     if (!hide) this.publish();
   }
   toggleSleep(now: number) {
+    this.parked = 0;
     this.pause(now);
     this.asleep = !this.asleep;
     this.db.set("sleeping", this.asleep);
@@ -170,6 +184,8 @@ export class Desktop {
     return (
       !this.hidden &&
       !this.menu &&
+      !this.playing &&
+      !this.parked &&
       !this.pressed &&
       !this.asleep &&
       !this.prefs.reduced &&
@@ -193,45 +209,79 @@ export class Desktop {
   press(now: number) {
     if (this.hidden) return;
     this.pressed = this.host.cursor();
+    this.trail.reset(this.pressed, now);
+    this.origin = { ...this.body.point };
+    this.moved = false;
     this.pause(now);
     this.host.intercept(true);
   }
   drag() {
     if (this.pressed) {
+      this.parked = 0;
       this.body.grab(this.pressed);
       this.publish();
     }
   }
   drop(cancel: boolean, now: number) {
     if (!this.pressed) return;
+    const cursor = this.host.cursor();
+    this.record(cursor, now);
     this.pressed = undefined;
     const b = this.body;
-    if (b.phase === "held" && !cancel) {
+    const flick =
+      this.prefs.inertia && !this.prefs.reduced && !this.asleep
+        ? this.trail.release(now, b.size)
+        : undefined;
+    if (b.phase === "held" && (cancel || !this.moved) && this.origin) {
+      b.point = this.origin;
+      this.fit(b.point);
+      b.stop();
+      b.constrain();
+    } else if (b.phase === "held" && !cancel) {
       this.host.sync?.({ type: "drag" });
       this.sendLanding = true;
-      const p = this.host.cursor();
+      const p = cursor;
       this.fit(p);
-      b.tick(
-        1 / 120,
-        p,
-        !this.prefs.inertia || this.prefs.reduced || this.asleep,
-      );
+      b.tick(1 / 120, p, !flick);
     }
-    b.release(
-      this.prefs.inertia && !this.prefs.reduced && !this.asleep && !cancel,
-    );
+    b.release(!!flick && !cancel, flick);
     if (b.phase === "still") this.save();
     this.host.intercept(this.hovering);
     this.next = now + 15000;
     this.publish();
   }
-  walk(now: number, direction = 0) {
+  private record(p: Point, now: number) {
+    if (!this.pressed) return;
+    this.trail.add(p, now);
+    this.moved ||= Math.hypot(p.x - this.pressed.x, p.y - this.pressed.y) > 4;
+  }
+  footstep(now: number, direction: -1 | 1) {
+    if (this.hidden || this.asleep || this.pressed || this.prefs.reduced)
+      return;
+    const b = this.body,
+      bounds = limits(b.area, b.size);
+    const edge = direction < 0 ? bounds.left : bounds.right;
+    if (Math.abs(b.point.x - edge) < Math.max(6, b.size * 0.12)) {
+      this.pause(now);
+      this.parked = direction;
+      this.publish();
+      return;
+    }
+    this.walk(now, direction, true);
+  }
+  reveal() {
+    this.parked = 0;
+    this.publish();
+  }
+  walk(now: number, direction = 0, directed = false) {
     if (this.hidden || this.asleep || this.prefs.reduced || this.pressed)
       return;
     this.pause(now);
+    this.parked = 0;
     const sign = direction || (Math.random() < 0.5 ? -1 : 1);
     const dx = this.body.walk(
       sign * this.body.size * (1.1 + Math.random() * 1.75),
+      directed,
     );
     if (dx) {
       this.sendLanding = true;
@@ -248,6 +298,8 @@ export class Desktop {
     if (b.phase === "still") {
       if (
         pauseRoam ||
+        this.playing ||
+        this.parked ||
         !this.prefs.roam ||
         this.prefs.reduced ||
         this.asleep ||
@@ -264,6 +316,7 @@ export class Desktop {
     let cursor: Point | undefined;
     if (b.phase === "held") {
       cursor = this.host.cursor();
+      this.record(cursor, now);
       this.fit(cursor);
     }
     b.tick(

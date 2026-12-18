@@ -1,4 +1,4 @@
-// HuaPet 小窝、装扮与舞台入口，连接双人状态、设置、正式版更新、天气关心、配对与 Codex 联动、互动和信箱。
+// HuaPet 小窝、装扮与舞台入口，连接合影相册、双人状态、设置、正式版更新、天气关心、配对与 Codex 联动、互动和信箱。
 import { Pair } from "./friends";
 import { PairPresence } from "./teammates";
 import React, { useEffect, useState } from "react";
@@ -230,8 +230,10 @@ function App() {
       set((previous) => previous && { ...previous, codex }),
     );
     window.pet.play(play);
-    window.pet.home(() => {
-      go(0);
+    window.pet.home((album) => {
+      go(album ? 2 : 0);
+      if (album) showFriends(true);
+      document.querySelector("main")?.scrollTo(0, 0);
       open("");
       tell("");
     });
@@ -371,8 +373,8 @@ function App() {
                               ? peerName(s) + " · " + peerStatus(s)
                               : "点红爪印看私信，点任务气泡回 Codex。"
                             : s.codex?.enabled
-                              ? "点桌宠回小窝，点任务气泡回 Codex。"
-                              : "点桌宠回小窝，拖动移动，右键更多。"}
+                              ? "右键回小窝，点任务气泡回 Codex。"
+                              : "左键点开小菜单，拖动提起，右键回小窝。"}
                   </p>
                   <button
                     className="primary"

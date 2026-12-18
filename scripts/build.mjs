@@ -1,4 +1,4 @@
-// 构建桌面程序、待机和任务短片、独立 Hook 与图集，完整构建同时打包中转并更新本机便携版。
+// 构建桌面程序、桌面互动图集、待机和任务短片、独立 Hook 与图集，完整构建同时打包中转并更新本机便携版。
 import "./build-hook.mjs";
 import { readFileSync } from "node:fs";
 const signing = process.platform === "win32" ? await import("./signing.mjs") : undefined;
@@ -52,6 +52,9 @@ await Promise.all([
     define: {
       "process.env.NODE_ENV": '"production"',
       // 复用签名更新包的 ui.js，旧启动器也能验证并载入短片。
+      PLAY_SHEET: JSON.stringify(
+        "data:image/webp;base64," + readFileSync("apps/desktop/art/play.webp").toString("base64"),
+      ),
       BERRY_MOVIES: JSON.stringify(
         Object.fromEntries(
           ["idle", "running", "input", "waiting", "review"].map((key) => [

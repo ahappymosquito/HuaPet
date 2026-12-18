@@ -1,9 +1,10 @@
-// 按串门编号保存发起时的内置装扮，校验访客、期限和终态，重复请求不重复结算。
+// 按串门编号保存内置装扮与明确随花送出的合影，校验访客、期限和终态，重复请求不重复结算。
 import {
   lifetime,
   outingDuration,
   outingRequest,
   guestLook,
+  postcard,
   type OutingState,
 } from "../../packages/protocol";
 import type { Store } from "./db";
@@ -24,11 +25,12 @@ export function readOuting(
   now = Date.now(),
 ): OutingState {
   const row = s.one(
-    "SELECT o.*,g.appearance FROM outings o LEFT JOIN outing_looks g ON g.id=o.id WHERE o.pair=? ORDER BY o.rowid DESC LIMIT 1",
+    "SELECT o.*,g.appearance,c.card FROM outings o LEFT JOIN outing_looks g ON g.id=o.id LEFT JOIN outing_cards c ON c.id=o.id WHERE o.pair=? ORDER BY o.rowid DESC LIMIT 1",
     pair,
   );
   return {
     guestLooks: true,
+    postcards: true,
     now,
     mode: mode(s, u, pair),
     peerMode: mode(s, peer, pair),
@@ -40,6 +42,7 @@ export function readOuting(
             guest: row.appearance
               ? guestLook.parse(JSON.parse(row.appearance))
               : undefined,
+            card: row.card ? postcard.parse(JSON.parse(row.card)) : undefined,
             phase: row.phase,
             expires: row.expires,
           }
@@ -119,6 +122,18 @@ export function changeOuting(
       check(row.phase === "pending");
     else if (guest) check(row.phase === "pending" || row.phase === "away");
     else check(row.phase === "away");
+    if (b.action === "gift" && b.hostLook) {
+      const look = s.one(
+        "SELECT appearance FROM outing_looks WHERE id=?",
+        b.id,
+      );
+      check(look);
+      const card = postcard.parse({
+        guest: JSON.parse(look.appearance),
+        host: b.hostLook,
+      });
+      s.run("INSERT INTO outing_cards VALUES(?,?)", b.id, JSON.stringify(card));
+    }
     s.run(
       "UPDATE outings SET phase=?,expires=? WHERE id=?",
       phase,

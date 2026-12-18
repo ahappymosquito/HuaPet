@@ -1,4 +1,4 @@
-// 桌面窗口共享的启动页、设置、天气、互动、串门、更新、身份、衣柜、信箱、Codex 任务场景和装扮命令，不含中转凭据。
+// 桌面窗口共享的启动页、设置、天气、舞台手势、串门合影、更新、身份、衣柜、信箱、Codex 任务场景和装扮命令，不含中转凭据。
 import { targets } from "./gesture";
 import { displayModes } from "./tasks";
 import {
@@ -219,7 +219,19 @@ export const command = z.discriminatedUnion("op", [
     request: uuid.optional(),
     pair: uuid,
   }),
-  z.object({ op: z.literal("outing"), body: outingRequest }),
+  z
+    .object({ op: z.literal("outing"), body: outingRequest })
+    .refine((c) => !("hostLook" in c.body), "分享合影请先确认"),
+  z.object({
+    op: z.literal("card"),
+    action: z.enum(["save", "share"]),
+    id: z.string().max(64),
+  }),
+  z.object({
+    op: z.literal("footstep"),
+    direction: z.union([z.literal(1), z.literal(-1)]),
+  }),
+  z.object({ op: z.literal("engaged"), active: z.boolean() }),
   z.object({ op: z.literal("outingDemo"), start: z.boolean() }),
   doorSetting.extend({ op: z.literal("door") }),
   schedule.extend({ op: z.literal("schedule") }),
@@ -288,6 +300,10 @@ export const command = z.discriminatedUnion("op", [
       "recover",
       "menu",
       "press",
+      "home",
+      "mailbox",
+      "photo",
+      "album",
       "drag",
 
       "pat",
@@ -313,6 +329,8 @@ export type Snapshot = {
   peerActivity?: "pat" | "drag";
   desktopSize?: number;
   outing?: OutingState;
+  card?: import("./postcard").Card;
+  album?: import("./postcard").Card[];
   demo?: boolean;
   push?: boolean;
   lastSync?: number;
@@ -340,6 +358,7 @@ export type Interaction = Letter["kind"] | NonNullable<Letter["answer"]>;
 export type Scene =
   | {
       motion: Motion;
+      localGame?: "feed" | "fish" | "drum" | "bubbles";
       exchange?: never;
       letterId?: never;
       mailId?: string;
@@ -373,6 +392,7 @@ export type Bridge = {
     error?: string;
     code?: string;
     state?: Snapshot;
+    wheel?: boolean;
     startPage?: "wardrobe" | "pair" | "interaction";
     backdrop?: string | null;
     update?: UpdateInfo;
@@ -380,7 +400,7 @@ export type Bridge = {
   listen: (fn: (state: Snapshot) => void) => void;
   tasks: (fn: (state: import("./tasks").CodexState) => void) => void;
   play: (fn: (scene: Scene) => void) => void;
-  home: (fn: () => void) => void;
+  home: (fn: (album?: boolean) => void) => void;
   inbox: (fn: (id?: string) => void) => void;
   body: (fn: (body: BodyFrame) => void) => () => void;
   hit: (inside: boolean) => void;

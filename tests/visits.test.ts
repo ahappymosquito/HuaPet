@@ -1,4 +1,10 @@
-// 用回环中转和独立 SQLite 验证配对资料、永久私信、双端动作、位置授权、串门形象、门牌和跨重启去重。
+// 用回环中转和独立 SQLite 验证配对资料、永久私信、双端动作、位置授权、串门装扮与合影、门牌和跨重启去重。
+import {
+  album,
+  photograph,
+  shareable,
+  keepCard,
+} from "../apps/desktop/postcard";
 import { journey, demoOuting, visitActors } from "../apps/desktop/journey";
 import { setTimeout as delay } from "node:timers/promises";
 import assert from "node:assert/strict";
@@ -238,6 +244,7 @@ test("串门 · 撸妹穿冬青红裙到访，接待方看到发起时的装扮"
   await b.travel({ pair, id, action: "gift" });
   assert.equal(visitActors(b.state()).visitor, undefined);
   assert.equal(b.outing?.current?.guest, undefined);
+  assert.equal(b.outing?.current?.card, undefined);
   await b.travel({ pair, mode: "allow" });
   const next = randomUUID();
   await a.travel({ pair, id: next, action: "invite" });
@@ -245,6 +252,74 @@ test("串门 · 撸妹穿冬青红裙到访，接待方看到发起时的装扮"
   assert.equal(visitActors(b.state()).visitor?.outfit, "melon");
 });
 
+test("合影只随明确确认的花束发送，重试不换装，收藏去重，解绑清空", async (t) => {
+  const { a, b, pair, admin, profile } = await setup(t, false);
+  a.db.selectPet("plum");
+  a.db.setSkirt("holly");
+  b.db.setOutfit("melon");
+  await b.travel({ pair, mode: "ask" });
+  const id = randomUUID();
+  await a.travel({ pair, id, action: "invite" });
+  await b.sync();
+  assert.throws(() => photograph(b.state(), Date.now()));
+  await b.travel({ pair, id, action: "accept" });
+  const photo = photograph(
+    { ...b.state(), pet: b.db.localPet, closet: b.db.closet },
+    Date.now(),
+  );
+  b.db.set("card", photo);
+  assert.ok(shareable(photo, b.outing));
+  assert.equal(shareable(photo, { ...b.outing!, postcards: undefined }), false);
+  assert.equal(shareable({ ...photo, id: randomUUID() }, b.outing), false);
+  assert.deepEqual(photo.guest, { skin: "plum", skirt: "holly" });
+  assert.deepEqual(photo.host, { skin: "citrus", outfit: "melon" });
+  await a.sync();
+  assert.equal(album(a.db).card, undefined);
+  const gift = { pair, id, action: "gift", hostLook: photo.host } as const;
+  assert.equal(command.safeParse({ op: "outing", body: gift }).success, false);
+  await assert.rejects(a.request("outings", gift), { status: 403 });
+  await assert.rejects(
+    b.request("outings", {
+      ...gift,
+      hostLook: { ...photo.host, image: "data" },
+    }),
+    { status: 400 },
+  );
+  await assert.rejects(b.request("outings", { ...gift, guest: photo.guest }), {
+    status: 400,
+  });
+  await b.travel(gift);
+  await b.travel({ ...gift, hostLook: { skin: "plum", skirt: "snow" } });
+  await a.sync();
+  assert.deepEqual(album(a.db).card?.host, photo.host);
+  assert.deepEqual(album(a.db).card?.guest, photo.guest);
+  assert.equal(album(a.db).album.length, 0);
+  assert.throws(() => keepCard(a.db, randomUUID()));
+  keepCard(a.db, id);
+  keepCard(a.db, id);
+  a.stop();
+  a.db.db.close();
+  const again = await profile("a");
+  await again.sync();
+  assert.equal(album(again.db).album.length, 1);
+  assert.equal(admin.one("SELECT COUNT(*) n FROM outing_cards")!.n, 1);
+  await b.request("pairs/" + pair, undefined, "DELETE");
+  await again.sync();
+  assert.equal(album(again.db).album.length, 0);
+  assert.equal(album(again.db).card, undefined);
+  assert.equal(admin.one("SELECT COUNT(*) n FROM outing_cards")!.n, 0);
+});
+test("离线演示也可合影，只存两套枚举装扮，结束后不能再拍", () => {
+  const demo = {
+    demo: true,
+    outing: demoOuting(1000, 5000),
+    pet: { ...builtin("plum"), displayName: "只在本机" },
+  };
+  const photo = photograph(demo, 5000);
+  assert.equal(shareable(photo, demo.outing), false);
+  assert.ok(!JSON.stringify(photo).includes("只在本机"));
+  assert.throws(() => photograph(demo, 14000));
+});
 test("串门 · 邀请须接待，回礼按编号结算，重启、反向召回和解绑", async (t) => {
   const { a, b, pair, admin, profile } = await setup(t, false);
   const id = randomUUID();

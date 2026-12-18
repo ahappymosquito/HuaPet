@@ -1,4 +1,54 @@
-// 根据绘制区域记录按下时的桌宠点击目标，拖动、取消时不触发点击。
+// 记录主指针的点击区域、提起状态和松手前的短轨迹，区分摆放、快甩和取消。
+import type { Point } from "./physics";
+export type Sample = Point & { t: number };
+export class DragTrail {
+  private points: Sample[] = [];
+  private start = 0;
+  reset(p: Point, t: number) {
+    this.start = t;
+    this.points = [{ ...p, t }];
+  }
+  add({ x, y }: Point, t: number) {
+    const last = this.points.at(-1);
+    if (last && (t < last.t || Math.hypot(x - last.x, y - last.y) < 0.5))
+      return;
+    if (last?.t === t) this.points.pop();
+    this.points.push({ x, y, t });
+    while (this.points.length > 1 && this.points[0].t < t - 160)
+      this.points.shift();
+  }
+  release(now: number, size: number): Point | undefined {
+    const tail = this.points.filter((q) => now - q.t <= 135);
+    if (tail.length < 2) return;
+    const b = tail.at(-1)!,
+      a = tail[0],
+      dt = b.t - a.t;
+    if (now - b.t > 85 || dt < 18) return;
+    const dx = b.x - a.x,
+      dy = b.y - a.y,
+      net = Math.hypot(dx, dy);
+    let path = 0;
+    for (let i = 1; i < tail.length; i++)
+      path += Math.hypot(tail[i].x - tail[i - 1].x, tail[i].y - tail[i - 1].y);
+    const near = tail.find((q) => b.t - q.t <= 56)!;
+    const endSpeed =
+      near === b
+        ? (net / dt) * 1000
+        : (Math.hypot(b.x - near.x, b.y - near.y) * 1000) /
+          Math.max(12, b.t - near.t);
+    const speed = (0.45 * net * 1000) / dt + 0.55 * endSpeed,
+      gate = now - this.start >= 480 ? 760 : 520;
+    if (
+      net < Math.max(19, size * 0.115) ||
+      net < 0.78 * path ||
+      speed < gate ||
+      endSpeed < gate * 0.77
+    )
+      return;
+    const power = 2250 * (1 - Math.exp(-speed / 2100));
+    return { x: (dx / net) * power, y: (dy / net) * power };
+  }
+}
 export const targets = ["actor", "badge", "codex", "invite"] as const;
 export type Target = (typeof targets)[number];
 export type Hits = {
@@ -21,6 +71,12 @@ export class PetGesture {
   private down?: Pointer & { moving: boolean; target: Target };
   get active() {
     return !!this.down;
+  }
+  lift() {
+    if (!this.down || this.down.moving || this.down.target !== "actor")
+      return false;
+    this.down.moving = true;
+    return true;
   }
   press(e: Pointer & { button: number; isPrimary: boolean }, target: Target) {
     if (this.down || e.button !== 0 || !e.isPrimary) return false;

@@ -1,4 +1,4 @@
-// 用屏幕逻辑坐标计算桌宠尺寸、运动与窗口边界，区分自主折返和跟随行走。
+// 计算跨屏运动、抓点跟随、定向走动及三次逐渐变低的落地回弹。
 export type Point = { x: number; y: number };
 export type Area = Point & { width: number; height: number };
 export type Phase = "still" | "walk" | "held" | "air" | "settle";
@@ -14,6 +14,9 @@ export type BodyFrame = {
   foot: Point;
   cursor?: Point;
   asleep: boolean;
+  parked?: number;
+  rebounds?: number;
+  swing?: { angle: number; hip: number; knee: number };
 };
 const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(b, n));
 export function desktopSize(
@@ -36,7 +39,7 @@ export function limits(area: Area, size: number) {
 }
 export function windowFor(point: Point, area: Area, size: number) {
   const side = Math.round(
-    Math.min(area.width, area.height, Math.max(210, size * 2.18)),
+    Math.min(area.width, area.height, Math.max(340, size * 2.18)),
   );
   const x = Math.round(
     clamp(point.x - side / 2, area.x, area.x + area.width - side),
@@ -61,6 +64,11 @@ export class Body {
   squash = 0;
   stride = 0;
   gait = 0;
+  rebounds = 0;
+  swing = { angle: 0, hip: 0, knee: 0 };
+  private spin = 0;
+  private hipSpeed = 0;
+  private kneeSpeed = 0;
   private target = 0;
   private duration = 0;
   private elapsed = 0;
@@ -81,6 +89,9 @@ export class Body {
     this.point.y = clamp(this.point.y, b.top, b.bottom);
   }
   stop() {
+    this.rebounds = 0;
+    this.swing = { angle: 0, hip: 0, knee: 0 };
+    this.spin = this.hipSpeed = this.kneeSpeed = 0;
     this.phase = "still";
     this.gait = 0;
     this.vx = this.vy = this.tilt = this.squash = this.strength = 0;
@@ -93,8 +104,12 @@ export class Body {
       y: this.point.y - cursor.y,
     };
   }
-  release(throwing: boolean) {
+  release(throwing: boolean, velocity?: Point) {
     if (this.phase !== "held") return;
+    if (velocity) {
+      this.vx = velocity.x;
+      this.vy = velocity.y;
+    }
     if (!throwing || Math.hypot(this.vx, this.vy) < 315) {
       this.stop();
       return;
@@ -102,6 +117,7 @@ export class Body {
     this.phase = "air";
     this.vx = clamp(this.vx * 0.86, -1850, 1850);
     this.vy = clamp(this.vy * 0.86, -1540, 1540);
+    if (Math.abs(this.vy) < this.size * 0.5) this.vy = -this.size * 1.15;
   }
   walk(distance: number, follow = false) {
     if (this.phase !== "still") return;
@@ -173,7 +189,8 @@ export class Body {
         return;
       }
       // 临界阻尼解析解避免高刷新率下甩出速度随积分步长变化。
-      const omega = 51,
+      const previousVx = this.vx;
+      const omega = 56,
         decay = Math.exp(-omega * dt);
       const cx = this.vx - omega * dx,
         cy = this.vy - omega * dy;
@@ -181,6 +198,22 @@ export class Body {
       p.y += dy + (cy * dt - dy) * decay;
       this.vx = (this.vx - cx * omega * dt) * decay;
       this.vy = (this.vy - cy * omega * dt) * decay;
+      // 一审的悬挂动作。肩跟着手的加速度摆动，髋和小腿依次跟上。
+      const scale = this.size * 0.864,
+        s = this.swing;
+      this.spin += clamp((this.vx - previousVx) / scale, -0.85, 0.85) * 1.72;
+      this.spin +=
+        (-84 * Math.sin(s.angle) -
+          7.6 * this.spin +
+          clamp(this.vx / scale, -3, 3) * 3.7) *
+        dt;
+      s.angle = clamp(s.angle + this.spin * dt, -0.37, 0.37);
+      if (Math.abs(s.angle) >= 0.37) this.spin *= 0.52;
+      this.hipSpeed +=
+        (141 * (1.3 * s.angle - s.hip) - 11 * this.hipSpeed) * dt;
+      s.hip = clamp(s.hip + this.hipSpeed * dt, -0.52, 0.52);
+      this.kneeSpeed += (178 * (s.hip - s.knee) - 10 * this.kneeSpeed) * dt;
+      s.knee = clamp(s.knee + this.kneeSpeed * dt, -0.54, 0.54);
       this.constrain();
     } else if (this.phase === "air") {
       const b = limits(this.area, this.size);
@@ -198,8 +231,19 @@ export class Body {
       }
       if (p.y >= b.bottom && this.vy >= 0) {
         this.impact(this.vy);
-        this.vy = this.vy > 176 ? -0.38 * this.vy : 0;
-        this.vx *= this.vy === 0 ? Math.exp(-8 * dt) : 0.78;
+        if (this.rebounds < 3) {
+          const n = this.rebounds++;
+          const base = Math.sqrt(2 * 2480 * this.size);
+          this.vy = -clamp(
+            this.vy * 0.61,
+            [0.39, 0.23, 0.125][n] * base,
+            [0.59, 0.34, 0.19][n] * base,
+          );
+          this.vx *= 0.53;
+        } else {
+          this.vy = 0;
+          this.vx *= Math.exp(-12 * dt);
+        }
         if (!this.vy && Math.abs(this.vx) < 18) {
           this.phase = "settle";
           this.vx = 0;

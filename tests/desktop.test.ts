@@ -1,4 +1,4 @@
-// 离屏验证任务提醒接替、Windows 置顶和避让、即时缩放、配对点击、跨屏落点与碰撞。
+// 离屏验证任务提醒接替、Windows 置顶和避让、即时缩放、点脚藏身、静按取消、配对点击、跨屏落点与碰撞。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -82,7 +82,7 @@ function fixture() {
   desk.publish();
   return { db, frames, mouse, desk, moves, hit: () => on };
 }
-test("置顶不会抢焦点或盖住菜单，本体打开小窝，提示和红爪印分别打开 Codex 和信箱", () => {
+test("置顶不会抢焦点或盖住菜单，本体打开半圆菜单，提示和红爪印分别打开 Codex 和信箱", () => {
   const calls: string[] = [];
   const stage = {
     isAlwaysOnTop: () => calls.length > 0,
@@ -94,7 +94,7 @@ test("置顶不会抢焦点或盖住菜单，本体打开小窝，提示和红�
   keepOnTop(stage, true);
   keepOnTop(stage, false);
   assert.deepEqual(calls, ["screen-saver", "top", "top"]);
-  assert.equal(tapAction("actor", false), "home");
+  assert.equal(tapAction("actor", false), "wheel");
   assert.equal(tapAction("actor", true), "wake");
   assert.equal(tapAction("codex", false), "codex");
   assert.equal(tapAction("badge", true), "mail");
@@ -199,6 +199,42 @@ test("窗口随脚步移动并持久化，收起动画和关闭散步都能停�
   desk.tick(120000);
   desk.walk(120000);
   assert.equal(desk.body.phase, "still");
+  db.db.close();
+});
+test("静按提起不广播拖动，取消恢复原位，点脚走向屏边可藏身并找回", () => {
+  const { db, desk, mouse, moves, frames } = fixture();
+  const start = { ...desk.body.point };
+  Object.assign(mouse, start);
+  desk.press(0);
+  desk.drag();
+  desk.tick(280);
+  desk.drop(false, 420);
+  assert.deepEqual(desk.body.point, start);
+  assert.deepEqual(moves, []);
+  desk.press(440);
+  desk.drag();
+  mouse.x -= 186;
+  mouse.y -= 90;
+  desk.tick(500);
+  desk.drop(true, 530);
+  assert.deepEqual(desk.body.point, start);
+  assert.deepEqual(moves, []);
+  desk.footstep(600, 1);
+  for (let i = 0; i < 200; i++) desk.tick(600 + 16 * i);
+  assert.equal(desk.body.point.x, limits(area, desk.body.size).right);
+  desk.footstep(4100, 1);
+  assert.equal(frames.at(-1)?.body.parked, 1);
+  desk.tick(90000);
+  assert.equal(desk.body.phase, "still");
+  desk.reveal();
+  assert.equal(frames.at(-1)?.body.parked, 0);
+  desk.playing = true;
+  desk.tick(91000);
+  assert.equal(desk.body.phase, "still");
+  desk.playing = false;
+  desk.footstep(91500, -1);
+  assert.equal(desk.body.phase, "walk");
+  assert.equal(desk.body.facing, -1);
   db.db.close();
 });
 test("正常甩出沿惯性运动，撞墙、落地回弹并在工作区内停稳", () => {

@@ -1,4 +1,4 @@
-// 管理 SQLite 本机资料、各角色装扮、桌宠设置、永久信箱、待投递队列、串门与同步游标。
+// 管理 SQLite 本机资料、各角色装扮、桌宠设置、永久信箱、待投递队列、串门、明信片与同步游标。
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import {
@@ -248,7 +248,7 @@ export class Local {
         "DELETE FROM kv WHERE k IN ('messages','permanentMail','peerProfile','publishedProfile','mailFloor')",
       );
       this.db.exec(
-        "DELETE FROM assets; DELETE FROM queue; DELETE FROM mail WHERE json_extract(v,'$.mock') IS NULL; DELETE FROM kv WHERE k IN ('key','server','account','pair','peer','cursor','door','shared','schedule','actionsOnly','managed','failed','outing','lastGift')",
+        "DELETE FROM assets; DELETE FROM queue; DELETE FROM mail WHERE json_extract(v,'$.mock') IS NULL; DELETE FROM kv WHERE k IN ('key','server','account','pair','peer','cursor','door','shared','schedule','actionsOnly','managed','failed','outing','lastGift','card','album')",
       );
     });
   }
@@ -265,7 +265,7 @@ export class Local {
         );
         if (changed) {
           this.db.exec(
-            "DELETE FROM kv WHERE k IN ('publishedProfile','mailFloor')",
+            "DELETE FROM kv WHERE k IN ('publishedProfile','mailFloor','card','album')",
           );
           this.db.exec("DELETE FROM queue");
           this.setShared(null);
@@ -277,6 +277,14 @@ export class Local {
       this.set("permanentMail", !!data.permanentMail);
       this.set("peerProfile", data.peerProfile);
       this.set("outing", data.outing);
+      const trip = data.outing?.current;
+      if (
+        trip?.phase === "gift" &&
+        !trip.host &&
+        trip.card &&
+        trip.id !== this.get<{ id: string } | null>("card", null)?.id
+      )
+        this.set("card", { ...trip.card, id: trip.id, at: Date.now() });
       this.set("door", data.door);
       this.set("actionsOnly", !!data.actionsOnly);
       this.set("managed", !!data.managed);

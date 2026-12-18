@@ -59,7 +59,7 @@ Compress-Archive -LiteralPath manifest.json,idle.png,walk.png,wave.png,happy.png
 Rename-Item -LiteralPath .\huali.zip -NewName huali.petpack -ErrorAction Stop
 ```
 
-在「装扮 → 导入与动作 → 导入宠物」选择 `huali.petpack`，在预览上点脚底即可。要检查帧序，可依次用右键的「来回走走」「陪它玩」测试行走、挥爪和蹦高。关闭「减少动态效果」后才会播放动画。
+在「装扮 → 导入与动作 → 导入宠物」选择 `huali.petpack`，在预览上点脚底即可。要检查帧序，可依次用左键「更多」中的「来回走走」「陪它玩」测试行走、挥爪和蹦高。关闭「减少动态效果」后才会播放动画。
 
 ## Codex 图集规格与四轨转换
 

@@ -1,4 +1,4 @@
-// 汇总本机 Hook 和人工审批状态并自动收起中断提示，按优先级生成桌宠提示，并为显式选择的任务提供链接。
+// 汇总本机 Hook，按优先级生成桌宠提醒，分离最近回复并为指定轮次提供跳转和收起操作。
 import { z } from "zod";
 export const lifecycleEvents = [
   "UserPromptSubmit",
@@ -77,6 +77,7 @@ export type CodexState = {
   installed?: string;
   last?: number;
   tasks: Task[];
+  recentReplies?: Task[];
   note?: string;
 };
 export function taskNotice(state?: CodexState) {
@@ -97,6 +98,7 @@ type Entry = Task & {
   terminal: boolean;
 };
 const rank = Object.keys(statusNames);
+const replyNoticeMs = 30_000;
 function stale(status: Task["status"], age: number) {
   return status === "waiting"
     ? age > 60000
@@ -110,25 +112,33 @@ export class TaskBoard {
     this.sessions.clear();
     this.closed.clear();
   }
-  list(now = Date.now()): Task[] {
-    return (
-      [...this.sessions.values()]
-        // 留下已结束轮次的标记，防止迟到的 Hook 把任务重新唤醒。
-        .filter(
-          (t) =>
-            !t.ignored && (t.status !== "interrupted" || now - t.at < 5000),
-        )
-        .map(({ key, status, at }) => {
-          if (stale(status, now - at)) status = "unknown";
-          return { key, status, at };
-        })
-        .sort(
-          (a, b) =>
-            rank.indexOf(a.status) - rank.indexOf(b.status) ||
-            b.at - a.at ||
-            a.key - b.key,
-        )
+  snapshot(now = Date.now()) {
+    const tasks: Task[] = [];
+    const recentReplies: Task[] = [];
+    // 只改变展示分组，保留终态以拦截迟到的 Hook。超时不能推断用户已读。
+    for (const { key, status, at, ignored } of this.sessions.values()) {
+      const age = now - at;
+      if (ignored || (status === "interrupted" && age >= 5000)) continue;
+      if (status === "reply" && age >= replyNoticeMs)
+        recentReplies.push({ key, status, at });
+      else
+        tasks.push({
+          key,
+          status: stale(status, age) ? "unknown" : status,
+          at,
+        });
+    }
+    tasks.sort(
+      (a, b) =>
+        rank.indexOf(a.status) - rank.indexOf(b.status) ||
+        b.at - a.at ||
+        a.key - b.key,
     );
+    recentReplies.sort((a, b) => b.at - a.at);
+    return { tasks, recentReplies };
+  }
+  list(now = Date.now()) {
+    return this.snapshot(now).tasks;
   }
   clearWaiting() {
     for (const task of this.sessions.values())
@@ -139,7 +149,7 @@ export class TaskBoard {
       if (item.key === key) item.ignored = true;
   }
   // 参数只能是当前表的临时编号，不能让渲染进程传入 URL。
-  link(key: number) {
+  target(key: number) {
     for (const [session, t] of this.sessions)
       if (t.key === key && !t.ignored) {
         if (
@@ -148,7 +158,20 @@ export class TaskBoard {
           )
         )
           return;
-        return "codex://threads/" + session;
+        return {
+          link: "codex://threads/" + session,
+          dismissReply: () => {
+            // 跳转返回时可能已经换轮，不能按复用的任务编号清除新回复。
+            if (
+              t.status !== "reply" ||
+              this.sessions.get(session) !== t ||
+              t.ignored
+            )
+              return false;
+            t.ignored = true;
+            return true;
+          },
+        };
       }
   }
   receive(e: Signal) {

@@ -460,6 +460,15 @@ test("未安装时提示两个范围和审核步骤，监听后可自检，显�
     }),
     /本机任务.*任务 2 · 请确认审批.*忽略本轮/,
   );
+  const replies = render("project", "node", {
+    tasks: [{ status: "reply", key: 1, at: 99 }],
+    recentReplies: [{ status: "reply", key: 2, at: 1 }],
+  });
+  assert.match(
+    replies,
+    /本机任务.*任务 1 · 有回复.*收起提醒.*最近回复.*任务 2.*移出列表/,
+  );
+  assert.doesNotMatch(replies, /任务 2 · 有回复/);
   const live = render("project/.codex/hooks.json");
   for (const label of ["简短状态", "仅数量", "关闭提示", "打开 Codex"])
     assert.ok(live.includes(label));

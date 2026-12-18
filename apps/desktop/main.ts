@@ -38,7 +38,7 @@ import { Sync } from "./sync";
 import { CodexController } from "./codex-controller";
 import { activateCodex } from "./codex-app";
 import { demoOuting, journey } from "./journey";
-import { statusNames, taskNotice } from "./tasks";
+import { statusNames, taskNotice, type CodexState } from "./tasks";
 import { WeatherCare } from "./weather";
 import { readWeather } from "./weather-source";
 let weather: WeatherCare;
@@ -150,8 +150,11 @@ function openTask(key?: number) {
       dialog.showMessageBox({ type: "warning", message: e.message }),
     );
 }
-function taskOptions(): MenuItemConstructorOptions[] {
-  const items: MenuItemConstructorOptions[] = codex.state.tasks.map((t) => ({
+function taskOptions({
+  tasks,
+  recentReplies,
+}: CodexState): MenuItemConstructorOptions[] {
+  const items: MenuItemConstructorOptions[] = tasks.map((t) => ({
     label:
       "任务 " +
       t.key +
@@ -161,6 +164,14 @@ function taskOptions(): MenuItemConstructorOptions[] {
       new Date(t.at).toLocaleTimeString(),
     click: () => openTask(t.key),
   }));
+  if (recentReplies?.length)
+    items.push({
+      label: "最近回复",
+      submenu: recentReplies.map((t) => ({
+        label: "任务 " + t.key + " · " + new Date(t.at).toLocaleString(),
+        click: () => openTask(t.key),
+      })),
+    });
   if (items.length) items.push({ type: "separator" });
   items.push({ label: "打开 Codex", click: () => openTask() });
   return items;
@@ -249,15 +260,16 @@ function options(): MenuItemConstructorOptions[] {
       })),
     });
   }
-  if (codex.state.enabled || target)
+  const taskState = codex.state;
+  if (taskState.enabled || target)
     items.splice(
       1,
       0,
-      ...(codex.state.enabled
+      ...(taskState.enabled
         ? [
             {
-              label: "Codex 任务 · " + codex.state.tasks.length,
-              submenu: taskOptions(),
+              label: "Codex 任务 · " + taskState.tasks.length,
+              submenu: taskOptions(taskState),
             },
           ]
         : []),

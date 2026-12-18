@@ -1,4 +1,4 @@
-// 用当前桌宠预览 Codex 事件，按接入进度展示下一步、本机任务、提醒偏好与 Hook 管理。
+// 用当前桌宠预览 Codex 事件，展示接入进度、本机任务、最近回复、提醒偏好与 Hook 管理。
 import React, { useEffect, useState } from "react";
 import {
   ChevronDown,
@@ -158,10 +158,29 @@ export function CodexSettings({
                 任务 {t.key} · {statusNames[t.status]}
                 <small>{new Date(t.at).toLocaleTimeString()}</small>
               </button>
-              <button onClick={() => act("ignore", t.key)}>忽略本轮</button>
+              <button onClick={() => act("ignore", t.key)}>
+                {t.status === "reply" ? "收起提醒" : "忽略本轮"}
+              </button>
             </div>
           ))}
         </section>
+      )}
+      {!!state.recentReplies?.length && (
+        <details className="fold team-devices">
+          <summary>
+            最近回复 <ChevronDown size={18} />
+          </summary>
+          <small>这里保留自动收起的回复。花伴无法同步 Codex 的已读状态。</small>
+          {state.recentReplies.map((t) => (
+            <div className="row task-line" key={t.key}>
+              <button onClick={() => act("open", t.key)}>
+                任务 {t.key}
+                <small>{new Date(t.at).toLocaleString()}</small>
+              </button>
+              <button onClick={() => act("ignore", t.key)}>移出列表</button>
+            </div>
+          ))}
+        </details>
       )}
       <details
         className="fold team-devices hook-help"

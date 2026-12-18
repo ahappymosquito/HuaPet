@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { createConnection } from "node:net";
 import { PetGesture } from "../apps/desktop/gesture";
 import {
   TaskBoard,
@@ -304,8 +305,8 @@ test("三条对话按状态排序，旧轮次与重复消息不抢占，只有�
     board.list(4).map((t) => t.status),
     ["waiting", "reply", "working"],
   );
-  assert.equal(board.link(1), "codex://threads/thr_a");
-  assert.equal(board.link(999), undefined);
+  assert.equal(board.target(1)?.link, "codex://threads/thr_a");
+  assert.equal(board.target(999), undefined);
   assert.equal(board.list(61000).find((t) => t.key === 3)?.status, "unknown");
   board.receive({
     ...event,
@@ -318,14 +319,115 @@ test("三条对话按状态排序，旧轮次与重复消息不抢占，只有�
   board.receive({ ...event, event: "Stop", at: 5, reply: true });
   assert.equal(board.list(6).find((t) => t.key === 1)?.status, "working");
   board.ignore(1);
-  assert.equal(board.link(1), undefined);
+  assert.equal(board.target(1), undefined);
   board.receive({ ...event, turn: "3", at: 7 });
   assert.equal(board.receive({ ...event, turn: "3", at: 8 }), undefined);
   board.receive({ ...event, event: "SessionEnd", at: 10 });
   board.receive({ ...event, at: 9 });
-  assert.equal(board.list().length, 2);
+  assert.equal(board.list(10).length, 2);
   assert.ok(!signal.safeParse({ ...event, session: "../new" }).success);
   assert.ok(!signal.safeParse({ ...event, prompt: "forbidden" }).success);
+});
+test("从花伴打开具体回复仅收起该轮，普通唤起、跳转失败和后续轮次保留", async (t) => {
+  const db = new Local(":memory:");
+  let fail = false;
+  let duringOpen: (() => Promise<void>) | undefined;
+  let notifications = 0;
+  const controller = new CodexController(db, tmpdir(), {
+    notify() {
+      notifications++;
+    },
+    hint() {},
+    async open() {
+      if (fail) throw Error("打开失败");
+      await duringOpen?.();
+    },
+    async chooseProject() {
+      return undefined;
+    },
+    async confirm() {
+      return false;
+    },
+  });
+  t.after(() => {
+    controller.stop();
+    db.db.close();
+  });
+  await controller.run({ op: "codex", task: "enable" });
+  const pipe =
+    (process.platform === "linux" ? "\0huapet-" : "\\\\.\\pipe\\huapet-") +
+    db.get("codexPipe", "");
+  const send = async (session: string, turn = "1", event = "Stop") => {
+    const socket = createConnection(pipe);
+    socket.end(
+      JSON.stringify({
+        session,
+        turn,
+        event,
+        reply: event === "Stop",
+        at: Date.now(),
+      }),
+    );
+    await once(socket, "close");
+  };
+  await send("thr_a");
+  await send("thr_b");
+  await controller.open();
+  fail = true;
+  await assert.rejects(controller.open(1), /无法打开/);
+  assert.equal(taskNotice(controller.state)?.label, "2 项 · 有回复");
+  fail = false;
+  const before = notifications;
+  await controller.open(1);
+  assert.deepEqual(
+    controller.state.tasks.map((t) => t.key),
+    [2],
+  );
+  assert.ok(notifications > before);
+  await send("thr_a");
+  assert.equal(taskNotice(controller.state)?.count, 1);
+  duringOpen = async () => {
+    await send("thr_b", "2", "UserPromptSubmit");
+    await send("thr_b", "2");
+  };
+  await controller.open(2);
+  duringOpen = undefined;
+  assert.equal(taskNotice(controller.state)?.label, "有回复");
+  await controller.open(controller.state.tasks[0].key);
+  assert.equal(taskNotice(controller.state), undefined);
+});
+test("回复按会话分别收起，未打开的会话保留入口，不占用气泡和计数", () => {
+  const board = new TaskBoard();
+  const e = { event: "Stop", turn: "1", at: 1, reply: true } as const;
+  board.receive({ ...e, session: "thr_a" });
+  board.receive({ ...e, session: "thr_b", at: 10001 });
+  assert.equal(board.list(30000).length, 2);
+  assert.deepEqual(
+    board.list(30001).map((t) => t.key),
+    [2],
+  );
+  assert.deepEqual(board.list(40001), []);
+  assert.equal(board.target(1)?.link, "codex://threads/thr_a");
+  assert.deepEqual(
+    board.snapshot(40001).recentReplies.map((t) => t.key),
+    [2, 1],
+  );
+  board.receive({ ...e, session: "thr_a", at: 40002 });
+  assert.deepEqual(board.list(40002), []);
+  board.receive({
+    ...e,
+    session: "thr_a",
+    event: "UserPromptSubmit",
+    turn: "2",
+    at: 40003,
+  });
+  assert.equal(board.list(40003)[0].status, "working");
+  assert.deepEqual(
+    board.snapshot(40003).recentReplies.map((t) => t.key),
+    [2],
+  );
+  assert.ok(board.target(2)?.dismissReply());
+  assert.deepEqual(board.snapshot(40004).recentReplies, []);
 });
 test("优先显示审批和提问，支持仅计数和关闭，不用无关事件解除提醒", () => {
   const board = new TaskBoard();

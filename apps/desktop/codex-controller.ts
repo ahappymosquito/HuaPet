@@ -63,7 +63,8 @@ export class CodexController {
         this.last = Date.now();
         this.note = undefined;
         const status = this.board.receive(e);
-        const top = this.board.list()[0];
+        const tasks = this.board.list();
+        const top = tasks[0];
         if (
           this.mode !== "off" &&
           status &&
@@ -73,7 +74,7 @@ export class CodexController {
           const example = hookScenes.find((item) => item.status === status);
           if (example) host.hint(example.scene);
         }
-        this.display = JSON.stringify(this.board.list());
+        this.display = JSON.stringify(tasks);
         host.notify();
       },
     );
@@ -93,7 +94,7 @@ export class CodexController {
       installed: this.installed,
       runtime: this.installed ? this.bridge.runtime : undefined,
       last: this.last,
-      tasks: this.board.list(),
+      ...this.board.snapshot(),
       note: this.legacy
         ? "原有提醒已保留。请点击「重新接入并自检」，在 Codex 审核新增的提问规则。"
         : this.note,
@@ -150,13 +151,17 @@ export class CodexController {
     this.host.notify();
   }
   async open(key?: number) {
-    const link = key === undefined ? undefined : this.board.link(key);
-    if (key !== undefined && !link)
+    const target = key === undefined ? undefined : this.board.target(key);
+    if (key !== undefined && !target)
       throw Error("无法定位这条对话，可直接打开 Codex 查看");
     try {
-      await this.host.open(link);
+      await this.host.open(target?.link);
     } catch {
       throw Error("无法打开 Codex，请检查桌面应用及协议关联");
+    }
+    if (target?.dismissReply()) {
+      this.display = JSON.stringify(this.board.list());
+      this.host.notify();
     }
   }
   private async probe() {

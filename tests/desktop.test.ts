@@ -1,4 +1,4 @@
-// 离屏验证 Windows 置顶和避让、即时缩放、配对点击、跨屏落点、位移和碰撞。
+// 离屏验证任务提醒接替、Windows 置顶和避让、即时缩放、配对点击、跨屏落点与碰撞。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -307,6 +307,24 @@ test("不同大小、负原点和四角的窗口均保留实际脚底坐标", ()
           );
         }
     }
+});
+test("短任务可从敲键直接切到提问或回复，其他表演和拖拽继续受保护", () => {
+  const { desk, db } = fixture();
+  desk.action("code", 1000, false, "codex");
+  assert.ok(desk.canHint(1100, "codex"));
+  assert.ok(!desk.canHint(1100));
+  desk.action("wave", 1200, false, "codex");
+  assert.ok(desk.canHint(1300, "codex"));
+  desk.press(1350);
+  assert.ok(!desk.canHint(1400, "codex"));
+  desk.drop(true, 1450);
+  desk.action("read", 1500, false, "codex");
+  desk.reserve("drum", 1600);
+  assert.ok(!desk.canHint(1700, "codex"));
+  desk.action("heart", 1900, true);
+  assert.ok(!desk.canHint(2000, "codex"));
+  assert.ok(desk.canHint(10000, "codex"));
+  db.db.close();
 });
 test("日常表演期间不被自动散步打断，结束即可出发", () => {
   const { desk, db } = fixture();

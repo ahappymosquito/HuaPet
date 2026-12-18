@@ -1,23 +1,37 @@
 # 噜噜和噜妹的透明待机与逐帧动作
 
-## 草莓裤噜噜的待机短片
+## 草莓裤噜噜的待机和 Codex 动作
 
-在「装扮」选中噜噜和草莓裤。选角舞台挥爪 3 秒后播放待机，桌面和小窝空闲时直接播放。想连续看几轮，在「导入与动作 → 预览动作」选「待机」。短片里噜噜先眨眼，转头看向两侧，头顶橘子稍后跟上，最后红着脸笑起来，回到正面。
+在「装扮」选中噜噜和草莓裤。选角舞台挥爪 3 秒后播放待机，桌面和小窝空闲时直接播放。想连续看几轮，在「导入与动作 → 预览动作」选「待机」。噜噜沿用[双人原画](../apps/desktop/art/pair.png)左侧的暖金色绒毛、橘色口鼻和三分之四侧脸。它会眨眼、转头、歪头微笑，再回到开场的角度。
 
-这套待机使用 [384 × 384 透明 VP9 WebM](../apps/desktop/art/berry-idle.webm)，10 秒、30 fps。桌面和小窝为它预留约 10 秒再自动挑选日常动作，走动、拖拽、互动和任务仍可随时打断。临时离开待机或隐藏窗口会暂停解码。自定义待机横条、图集和宠物包仍优先，开启减少动态时保持静止。其他装扮和动作继续使用原图集。
+这套待机使用 [512 × 512 透明 VP9 WebM](../apps/desktop/art/berry-idle.webm)，10 秒、30 fps。桌面和小窝为它预留约 10 秒再自动挑选日常动作，走动、拖拽、互动和任务仍可随时打断。窗口隐藏时暂停，切换素材时释放上一个解码器。对应槽位的自定义横条、图集和宠物包仍优先，开启减少动态时保持静止。其他装扮继续使用原图集。
 
-[播放器](../apps/desktop/idle-video.ts)在首帧检查透明背景和角色中心，未就绪或解码失败时保留原图集。短片在构建时嵌入本地 ui.js，沿用现有的签名文件清单。它直接绘制到角色所在的 Canvas，不叠加额外的全身呼吸，也不经过宠物包抽帧转换器。
+在「配对 → Codex 联动 → 预览任务提醒」可以依次看完四个动作，共 16.4 秒。四段均为 384 × 384、30 fps。
 
-### 重新制作这段待机
+| 提醒 | 动作 | 时长 | 自定义槽位 |
+| --- | --- | ---: | --- |
+| 处理中 | [双爪轮流敲键，中途停下看屏幕](../apps/desktop/art/berry-running.webm) | 5.6 秒 | running |
+| 等你回复 | [歪头抬爪，旁边浮出三个圆点](../apps/desktop/art/berry-input.webm) | 2.6 秒 | waiting |
+| 请确认审批 | [抬爪连挥，爪边亮起提示线](../apps/desktop/art/berry-waiting.webm) | 2.6 秒 | waiting |
+| 有回复 | [低头看绘本，跟随翻页移动视线](../apps/desktop/art/berry-review.webm) | 5.6 秒 | review |
 
-[离屏渲染脚本](../scripts/berry-idle.mjs)按草莓裤原画的比例构建玩偶，用正交投影计算曲面、眼睑、嘴形、光照和印花。修改脚本后，在仓库根目录运行以下命令。编码需要带 libvpx 的 FFmpeg，常规构建直接使用仓库内已编码的素材。
+[播放器](../apps/desktop/companion-video.ts)在首帧检查透明背景和角色中心。换片时短暂保留上一帧，解码失败则回到图集。短片在构建时嵌入本地 ui.js，沿用现有签名文件清单，直接绘制到角色的 Canvas，不叠加第二次呼吸和点头。
+
+### 重新制作透明短片
+
+[离屏渲染脚本](../scripts/berry-idle.mjs)用原画贴合头部、口鼻、身体和果实曲面。[任务动作脚本](../scripts/berry-tasks.mjs)编排眼神、短爪、键盘和绘本。修改脚本后，在仓库根目录运行以下命令。编码需要带 libvpx 的 FFmpeg，常规构建直接使用仓库内已编码的素材。
 
 ```powershell
-node scripts/berry-idle.mjs
-ffmpeg -n -framerate 30 -i .tmp/berry-idle/%03d.png -frames:v 300 -c:v libvpx-vp9 -pix_fmt yuva420p -row-mt 1 -threads 6 -b:v 0 -crf 18 -deadline good -cpu-used 3 -auto-alt-ref 0 -g 60 -an .tmp/berry-idle.webm
+$frames = @{ idle = 300; running = 168; input = 78; waiting = 78; review = 168 }
+foreach ($slot in $frames.Keys) {
+  node scripts/berry-idle.mjs $slot
+  if ($LASTEXITCODE) { throw "渲染失败 $slot" }
+  $crf = if ($slot -eq "idle") { 16 } else { 29 }
+  ffmpeg -n -framerate 30 -i ".tmp/berry-$slot/%03d.png" -frames:v $frames[$slot] -c:v libvpx-vp9 -pix_fmt yuva420p -row-mt 1 -threads 6 -b:v 0 -crf $crf -deadline good -cpu-used 2 -auto-alt-ref 0 -g 90 -an ".tmp/berry-$slot.webm"
+}
 ```
 
-序列只包含第 0 至 299 帧，避免首帧在接缝处重复。校验新片透明通道、边距和脚底线后，替换 `apps/desktop/art/berry-idle.webm`，重新构建并重启桌面端。
+待机序列只包含第 0 至 299 帧，避免首帧在接缝处重复。校验新片透明通道、边距、脚底线与签名包大小后，替换 `apps/desktop/art/berry-对应动作.webm`，重新构建并重启桌面端。
 
 ## 角色参考
 

@@ -1,4 +1,4 @@
-// 管理桌宠运动与拖放，只在手动松开时通知对方，按各自工作区换算双端落点，避免远端动作回传。
+// 管理桌宠运动、拖放、表演占用和任务接替，按各自工作区换算双端落点，避免远端动作回传。
 import {
   Body,
   desktopSize,
@@ -36,6 +36,7 @@ export class Desktop {
   next = 0;
   private last = 0;
   private busyUntil = 0;
+  private playingCodex = false;
   private sendLanding = false;
   private prefs;
   constructor(
@@ -162,9 +163,10 @@ export class Desktop {
     this.publish();
   }
   reserve(m: Motion, now: number, min = 0) {
+    this.playingCodex = false;
     this.busyUntil = Math.max(this.busyUntil, now + Math.max(min, duration(m)));
   }
-  canHint(now: number) {
+  canHint(now: number, source?: "codex") {
     return (
       !this.hidden &&
       !this.menu &&
@@ -172,12 +174,13 @@ export class Desktop {
       !this.asleep &&
       !this.prefs.reduced &&
       this.body.phase === "still" &&
-      now >= this.busyUntil
+      (now >= this.busyUntil || (source === "codex" && this.playingCodex))
     );
   }
-  action(m: Motion, now: number, exchange = false) {
+  action(m: Motion, now: number, exchange = false, source?: "codex") {
     if (this.hidden || this.pressed || this.asleep) return false;
     this.pause(now);
+    this.playingCodex = source === "codex" && !exchange;
     this.busyUntil = now + (exchange ? exchangeDuration : duration(m));
     return true;
   }

@@ -1,4 +1,4 @@
-// 用当前桌宠预览 Codex 事件，展示接入进度、本机任务、最近回复、提醒偏好与 Hook 管理。
+// 用当前桌宠逐段演示四种 Codex 事件，展示接入进度、本机任务、最近回复和提醒偏好。
 import React, { useEffect, useState } from "react";
 import {
   ChevronDown,
@@ -9,6 +9,7 @@ import {
   Pause,
 } from "lucide-react";
 import { Stage } from "./canvas";
+import { duration } from "./runtime";
 import type { Bridge, Command, Snapshot } from "./model";
 import {
   hookScenes,
@@ -29,7 +30,10 @@ export function HookDemo({ s, run }: { s: Snapshot; run: Run }) {
   }, []);
   useEffect(() => {
     if (!example) return;
-    const timer = setTimeout(() => select(step + 1), 3200);
+    const timer = setTimeout(
+      () => select(step + 1),
+      duration(example.scene.motion),
+    );
     return () => clearTimeout(timer);
   }, [step]);
   const status = s.codex?.tasks[0]?.status;
@@ -42,7 +46,11 @@ export function HookDemo({ s, run }: { s: Snapshot; run: Run }) {
   return (
     <div className="hook-demo" aria-label={s.pet.displayName + "的任务演示"}>
       <div className="hook-stage">
-        <Stage state={s} preview={example?.scene.slot ?? slot} />
+        <Stage
+          state={s}
+          preview={example?.scene.slot ?? slot}
+          question={(example?.status ?? status) === "input"}
+        />
       </div>
       {example ? (
         <button

@@ -1,4 +1,5 @@
-// 桌面与预览共用的舞台，绘制透明待机、图集与访客，按角色头顶定位消息、信物和任务提示。
+// 桌面与预览共用的舞台，绘制透明待机和任务短片、图集与访客，定位消息、信物和任务提示。
+import { berryMovie, type CompanionVideo } from "./companion-video";
 import { drawCompanion, poseTransition } from "./companion";
 import { pen, type Ink } from "../../packages/animals";
 import { pickFrame, fallback, type LocalPet, type Slot } from "./artwork";
@@ -13,7 +14,8 @@ const smooth = (v: number) => unit(v) ** 2 * (3 - 2 * unit(v));
 type Load = (image: string) => HTMLImageElement | undefined;
 import type { Hits, Target } from "./gesture";
 type View = {
-  idleVideo?: CanvasImageSource;
+  video?: Pick<CompanionVideo, "frame">;
+  question?: boolean;
   together?: boolean;
   noticeTarget?: Target;
   flow?: import("./continuity").Continuity;
@@ -117,11 +119,27 @@ export function drawActor(
   const sheet = tile && load(tile.image);
   const custom = !!sheet?.naturalWidth;
   const baked = local && !custom && !p.tracks;
-  const idleVideo =
-    baked && !reduced && m === "idle" && slot === "idle" && world.idleVideo;
+  const question = world.preview
+    ? world.question
+    : !world.scene?.exchange && world.scene?.question;
+  const movie = world.video?.frame(
+    baked &&
+      !reduced &&
+      !world.visitor &&
+      !exchanging &&
+      !body.asleep &&
+      body.phase === "still"
+      ? berryMovie(p, slot, question)
+      : undefined,
+    !!world.preview,
+  );
   const length = beatLength || duration(m);
   const style = p.skin === "plum" ? "plum" : (p.outfit ?? "berry");
-  if (baked) {
+  if (movie) {
+    // 表情、呼吸、翻页、敲键与点头已同步，保留外层的脚底定位和方向。
+    f.x = f.y = f.angle = 0;
+    f.sx = f.sy = 1;
+  } else if (baked) {
     // 原画已经包含姿势，保留小幅重心变化。呼吸贯穿相邻动作，切换时不重置。
     f.angle *= 0.28;
     f.sx = f.sy = 1;
@@ -181,7 +199,7 @@ export function drawActor(
   const ownTilt = reduced ? 0 : body.tilt,
     squash = reduced ? 0 : body.squash;
   const breath =
-    baked && !reduced && !idleVideo
+    baked && !reduced && !movie
       ? 0.012 * Math.sin((world.clock * Math.PI * 2) / 3000)
       : 0;
   const h = size / 256;
@@ -225,9 +243,9 @@ export function drawActor(
     rope(c, ms / 1000, true);
     c.restore();
   }
-  if (idleVideo) {
+  if (movie) {
     // 与原画共用 176 格内的脚底基线，呼吸已渲染在短片内。
-    c.drawImage(idleVideo, -120, -236, 240, 240);
+    c.drawImage(movie, -120, -236, 240, 240);
     c.restore();
     return { x, top: y - size * tall * 0.85 };
   }

@@ -1,4 +1,4 @@
-// 桌面窗口共享的启动页、即时设置、天气关心、在线互动、串门装扮、更新状态、身份、衣柜、永久信箱、Codex 联动和装扮命令，不含中转凭据。
+// 桌面窗口共享的启动页、设置、天气、互动、串门、更新、身份、衣柜、信箱、Codex 任务场景和装扮命令，不含中转凭据。
 import { targets } from "./gesture";
 import { displayModes } from "./tasks";
 import {
@@ -344,6 +344,8 @@ export type Scene =
       letterId?: never;
       mailId?: string;
       slot?: Slot;
+      // 提问与审批使用同一个可覆盖的 waiting 槽，内置演出区分两种手势。
+      question?: boolean;
       hint?: string;
     }
   | { motion: Interaction; exchange: "in" | "out"; letterId?: string };

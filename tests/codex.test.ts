@@ -1,4 +1,4 @@
-// 无界面验证跨平台转发器与路径引用、旧规则升级、应用唤起、任务时序与提示消退。
+// 无界面验证跨平台转发器、旧规则升级、应用唤起、任务手势、时序与提示消退。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -614,7 +614,7 @@ test("项目 Hook 自检不创建任务，转发的四种模拟事件与演示�
   assert.ok(!JSON.stringify(controller.state).includes("private"));
   assert.deepEqual(scenes, [
     { motion: "code", slot: "running" },
-    { motion: "wave", slot: "waiting" },
+    { motion: "wave", slot: "waiting", question: true },
     { motion: "wave", slot: "waiting" },
     { motion: "read", slot: "review" },
   ]);

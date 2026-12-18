@@ -1,9 +1,9 @@
-// 调度桌宠和选角的透明待机、图集及访客，处理气泡、像素命中、单击、拖拽和预览。
+// 调度桌面和选角的待机、任务短片、图集及访客，处理气泡、像素命中、拖拽和预览。
 import type { Slot, LocalPet } from "./artwork";
 import React, { useEffect, useRef } from "react";
 import { Continuity } from "./continuity";
 import { castingPose, drawCompanion } from "./companion";
-import { berryIdle, IdleVideo } from "./idle-video";
+import { berryMovie, CompanionVideo } from "./companion-video";
 import type { Snapshot, Scene } from "./model";
 import type { BodyFrame } from "./physics";
 import { paint } from "./paint";
@@ -26,7 +26,8 @@ export function paintPortrait(
   canvas.width = canvas.height = 256;
   // 播放状态由装扮页统一决定，和桌宠一样按应用偏好播放。
   const animate = !!casting && (p.skin === "citrus" || p.skin === "plum");
-  const clip = animate && berryIdle(p) ? new IdleVideo() : undefined;
+  const clip =
+    animate && berryMovie(p, "idle") ? new CompanionVideo() : undefined;
   const start = performance.now();
   let raf = 0,
     last = -Infinity;
@@ -37,7 +38,9 @@ export function paintPortrait(
       if (now - last < 40) last += 1000 / 60;
       else last = now;
     }
-    const video = clip?.frame(casting !== "selected" || now - start >= 3000);
+    const video = clip?.frame(
+      casting !== "selected" || now - start >= 3000 ? "idle" : undefined,
+    );
     const pose =
       animate && !video
         ? castingPose(
@@ -150,15 +153,17 @@ export function Stage({
   stage = false,
   scene,
   preview,
+  question,
 }: {
   state: Snapshot;
   stage?: boolean;
   scene?: Scene;
   preview?: Slot;
+  question?: boolean;
 }) {
   const ref = useRef<HTMLCanvasElement>(null),
-    latest = useRef({ state, scene });
-  latest.current = { state, scene };
+    latest = useRef({ state, scene, preview, question });
+  latest.current = { state, scene, preview, question };
   const down = useRef(new PetGesture());
   const hits = useRef<Hits>({});
   const pointer = useRef({ x: -1, y: -1 });
@@ -178,11 +183,14 @@ export function Stage({
       previous: Scene | undefined,
       chooseIdle = idleDeck();
     const init = performance.now();
+    let previewAt = init,
+      lastPreview = preview,
+      lastQuestion = question;
     const flow = new Continuity();
-    const clip = new IdleVideo();
+    const clip = new CompanionVideo();
     // 首次亮相留出一整轮。用户交互、任务和走动仍可立即打断。
     const idleDelay = () =>
-      berryIdle(latest.current.state.pet) ? 10400 : 2700;
+      berryMovie(latest.current.state.pet, "idle") ? 10400 : 2700;
     let started = init,
       next = init + idleDelay(),
       last = -1000,
@@ -221,6 +229,15 @@ export function Stage({
       }
     }
     function begin(s: Scene, now: number) {
+      if (
+        !s.exchange &&
+        s.slot &&
+        !current?.exchange &&
+        current?.slot === s.slot &&
+        current.question === s.question &&
+        timeline(current, now - started) === s.motion
+      )
+        clip.restart();
       current = s;
       started = now;
       next =
@@ -261,8 +278,16 @@ export function Stage({
       raf = requestAnimationFrame(draw);
       const {
         scene,
+        preview,
+        question,
         state: { pet, prefs, mail },
       } = latest.current;
+      // 演示换段保留画布和上一帧，图集的动作时钟从新段首拍重新开始。
+      if (preview !== lastPreview || question !== lastQuestion) {
+        lastPreview = preview;
+        lastQuestion = question;
+        previewAt = now;
+      }
       if (material !== pet.tracks?.idle.image) {
         images.clear();
         material = pet.tracks?.idle.image;
@@ -335,14 +360,8 @@ export function Stage({
         (visit.key ||
           (current && !["wave", "code", "read", "idle"].includes(motion)));
       hits.current = paint(ctx, {
-        idleVideo: clip.frame(
-          !prefs.reduced &&
-            !active &&
-            !body.asleep &&
-            !visit.visitor &&
-            (preview ? preview === "idle" : motion === "idle") &&
-            berryIdle(pet),
-        ),
+        video: clip,
+        question,
         together: stage && together(live) && !visit.visitor,
         noticeTarget: alert?.target,
         flow,
@@ -355,7 +374,7 @@ export function Stage({
         notice:
           keepBubble && prefs.bubbles && notice?.label ? undefined : notice,
         ms,
-        clock: now - init,
+        clock: now - (preview ? previewAt : init),
         look,
         reduced: prefs.reduced,
         side: prefs.side === "left" ? 1 : -1,
@@ -384,7 +403,7 @@ export function Stage({
       canvas.removeEventListener("mousemove", move);
       canvas.removeEventListener("mouseleave", leave);
     };
-  }, [stage, preview]);
+  }, [stage]);
   function release(cancel = false, e?: React.PointerEvent) {
     const result = down.current.finish(e, cancel);
     if (!stage || !result) return;

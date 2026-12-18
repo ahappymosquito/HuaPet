@@ -1,4 +1,4 @@
-// 汇总本机 Hook，按优先级生成桌宠提醒，分离最近回复并为指定轮次提供跳转和收起操作。
+// 汇总本机 Hook，为提问、审批、提交和回复选择演出，管理提醒、最近回复与跳转。
 import { z } from "zod";
 export const lifecycleEvents = [
   "UserPromptSubmit",
@@ -46,8 +46,8 @@ export const hookScenes = [
   {
     event: "PreToolUse",
     status: "input",
-    scene: { motion: "wave", slot: "waiting" },
-    detail: "需要你回答问题，噜噜挥爪。",
+    scene: { motion: "wave", slot: "waiting", question: true },
+    detail: "需要你回答问题，噜噜抬爪示意。",
   },
   {
     event: "PermissionRequest",

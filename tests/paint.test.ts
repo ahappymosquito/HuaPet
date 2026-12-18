@@ -1,4 +1,4 @@
-// 离屏验证透明待机、补帧图集、访客与主人装扮、任务提醒、动作连续性和信件。
+// 离屏验证透明待机、任务短片与预览、图集装扮、访客、提醒、动作连续性和信件。
 import { hitTarget, type Hits } from "../apps/desktop/gesture";
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
@@ -251,18 +251,18 @@ test("待机短片沿用图集脚底线，互动、移动与减少动态时仍�
   view.pet = builtin("citrus");
   const video = createCanvas(176, 176);
   video.getContext("2d").fillRect(48, 20, 80, 153);
-  const sample = video as unknown as CanvasImageSource;
+  const sample = video as unknown as HTMLCanvasElement;
   const original = Buffer.from(frame(0));
-  view.idleVideo = sample;
+  view.video = { frame: (key) => (key ? sample : undefined) };
   const still = Buffer.from(frame(0));
   assert.ok(!still.equals(original));
   assert.ok(still.equals(frame(750)), "视频内已有呼吸，不能二次缩放");
   assert.ok(still[(290 * 320 + 160) * 4 + 3] > 240);
   assert.equal(still[(294 * 320 + 160) * 4 + 3], 0);
   function ignoresClip() {
-    view.idleVideo = sample;
+    view.video = { frame: (key) => (key ? sample : undefined) };
     const pixels = Buffer.from(frame(610));
-    view.idleVideo = undefined;
+    view.video = undefined;
     assert.ok(pixels.equals(frame(610)));
   }
   view.reduced = true;
@@ -272,6 +272,35 @@ test("待机短片沿用图集脚底线，互动、移动与减少动态时仍�
   ignoresClip();
   view.body.phase = "walk";
   ignoresClip();
+});
+test("草莓裤的四个 Codex 提醒和演示选片一致，播放完回待机", () => {
+  const { view, frame } = render();
+  view.pet = builtin("citrus");
+  const source = createCanvas(176, 176);
+  source.getContext("2d").fillRect(52, 22, 72, 150);
+  const clips: string[] = [];
+  view.video = {
+    frame(key) {
+      if (key) clips.push(key);
+      return key ? (source as unknown as HTMLCanvasElement) : undefined;
+    },
+  };
+  for (const { scene, status } of hookScenes) {
+    const expected = status === "input" ? "input" : scene.slot;
+    view.scene = scene;
+    const shot = Buffer.from(frame(950));
+    assert.equal(clips.at(-1), expected);
+    assert.ok(shot.equals(frame(1200)), "不重复叠加程序点头或阅读旋转");
+    frame(duration(scene.motion) + 5);
+    assert.equal(clips.at(-1), "idle");
+    view.scene = undefined;
+    view.preview = scene.slot;
+    view.question = status === "input";
+    assert.ok(shot.equals(frame(950)));
+    assert.equal(clips.at(-1), expected);
+    view.preview = undefined;
+  }
+  assert.equal(new Set(clips).size, 5);
 });
 test("高刷下待机、挥爪和敲键盘不会整段停在同一幅画面", () => {
   const { view, frame } = render();

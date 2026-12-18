@@ -1,4 +1,4 @@
-// 管理开发版启动页、本机选角、命名与装扮、桌宠自启、置顶、版本更新、天气关心、私信提醒、在线轻互动和双端动作与位置授权，以及本机 Codex 联动。
+// 管理桌宠窗口、装扮、更新、天气、私信与双人互动，按来源调度本机 Codex 提醒和日常动作。
 import { previewFor } from "./attention";
 import { showPopup } from "./popup";
 import {
@@ -423,10 +423,10 @@ function hintWeather() {
   const hint = weather.takeHint();
   if (hint) play({ motion: "quilt", hint });
 }
-function play(scene: Scene) {
+function play(scene: Scene, source?: "codex") {
   if (quitting) return;
   const now = performance.now();
-  if (desk.action(scene.motion, now, !!scene.exchange)) {
+  if (desk.action(scene.motion, now, !!scene.exchange, source)) {
     if (!scene.exchange && scene.hint) desk.reserve(scene.motion, now, 5000);
     if (!scene.exchange && scene.mailId) {
       attentionUntil = now + 6100;
@@ -967,9 +967,9 @@ async function start() {
         !hidden &&
         !db.prefs.dnd &&
         !journey(currentTrip()).visitor &&
-        desk.canHint(performance.now())
+        desk.canHint(performance.now(), "codex")
       )
-        play(scene);
+        play(scene, "codex");
     },
     open: (link) =>
       link || linux ? shell.openExternal(link ?? "codex://") : activateCodex(),

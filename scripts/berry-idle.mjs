@@ -1,412 +1,517 @@
-// 根据花伴草莓裤原画的轮廓搭建三维玩偶，正交投影分层着色，输出循环序列供 VP9 编码。
+// 以双人原画左侧的噜噜为曲面贴图，按 30 fps 离屏渲染待机和四种 Codex 动作。
+import { performanceAt, drawTask, drawArms } from "./berry-tasks.mjs";
 import sharp from "sharp";
 import { mkdirSync } from "node:fs";
-const { sin, cos, sqrt, max, min, abs, exp, PI } = Math,
-  tau = PI * 2;
-const clamp = (x) => min(1, max(0, x));
-const ease = (x) => clamp(x) ** 2 * (3 - 2 * clamp(x));
-const smooth = (a, b, x) => ease((x - a) / (b - a));
-const bell = (x) => exp(-x * x);
-const mix = (a, b, t) => [
-  a[0] + (b[0] - a[0]) * t,
-  a[1] + (b[1] - a[1]) * t,
-  a[2] + (b[2] - a[2]) * t,
+const { abs, min, max, sqrt, cos, sin, PI, floor, round, exp } = Math;
+const clamp = (x, a = 0, b = 1) => min(b, max(a, x)),
+  lerp = (a, b, w) => a + (b - a) * w;
+function smooth(a, b, x) {
+  const s = clamp((x - a) / (b - a));
+  return s * s * (3 - 2 * s);
+}
+const pulse = (x, a, b, c, d) => smooth(a, b, x) * (1 - smooth(c, d, x));
+const gauss = (x) => exp(-x * x),
+  gl = (x, y) => exp(-x * x - y * y);
+const [slot = "idle", ...args] = process.argv.slice(2);
+const counts = { idle: 300, running: 168, review: 168, waiting: 78, input: 78 };
+if (!Object.hasOwn(counts, slot))
+  throw Error("请选择 idle、running、review、input 或 waiting");
+const dir = ".tmp/berry-" + slot;
+mkdirSync(dir, { recursive: true });
+const source = await sharp("apps/desktop/art/pair.png").raw().toBuffer();
+const W = 887,
+  N = 912,
+  src = new Uint8ClampedArray(W * W * 4);
+for (let y = 0; y < W; y++)
+  for (let x = 0; x < W; x++) {
+    const from = (1774 * y + x) * 4,
+      i = (W * y + x) * 4;
+    const a = source[from + 3];
+    src[i + 3] = 255 * smooth(28, 232, a);
+    for (let k = 0; k < 3; k++) src[i + k] = source[from + k];
+  }
+const headTex = new Uint8ClampedArray(src),
+  bodyTex = new Uint8ClampedArray(src),
+  fruitTex = new Uint8ClampedArray(src);
+const chinSamples = [
+  [330, 461],
+  [340, 467],
+  [360, 477],
+  [380, 484],
+  [400, 491],
+  [424, 497],
+  [448, 501],
+  [472, 503],
+  [496, 503.5],
+  [520, 502],
+  [544, 500],
+  [568, 497],
+  [592, 492],
+  [616, 487],
+  [640, 482],
+  [664, 474],
+  [684, 465],
+  [700, 455],
+  [730, 415],
 ];
-const dot = (x, y) => x * x + y * y;
-const compose = (a, b) =>
-  a.map((r, i) =>
-    r.map((_, j) => r[0] * b[0][j] + r[1] * b[1][j] + r[2] * b[2][j]),
-  );
-function orient(yaw = 0, tilt = 0, pitch = 0) {
+function interp(samples, x) {
+  for (let i = 1; i < samples.length; i++) {
+    const [a, y] = samples[i - 1],
+      [b, z] = samples[i];
+    if (x <= b) return lerp(y, z, (x - a) / (b - a));
+  }
+  return 400;
+}
+const chin = (x) => interp(chinSamples, x),
+  citrus = (x) =>
+    139.6 - 0.00068 * (x - 556) ** 2 - 0.00000047 * (x - 556) ** 4;
+for (let x = 220; x < 830; x++) {
+  const ychin = x <= 370 ? 483 : x >= 685 ? 465 : chin(x),
+    neck = round(ychin);
+  for (let y = 0; y < W; y++) {
+    const i = (W * y + x) * 4;
+    if (
+      y > ycitrus(x) ||
+      (abs(x - 556) > sqrt(max(0, 67 ** 2 - ((y - 102) * 1.19) ** 2)) && y > 90)
+    )
+      fruitTex[i + 3] = 0;
+    if (y < 148 && x > 482 && x < 629) {
+      if (y < ycitrus(x) + 2) {
+        const p = (round(142 + max(0, 135 - y) * 0.18) * W + x) * 4;
+        for (let k = 0; k < 3; k++)
+          headTex[i + k] = src[p + k] + min(29, (142 - y) * 2.15);
+        headTex[i + 3] =
+          255 *
+          smooth(
+            121 + 0.00185 * (x - 530) ** 2,
+            124 + 0.00185 * (x - 530) ** 2,
+            y,
+          );
+      }
+    }
+    headTex[i + 3] *= smooth(ychin + 0.7, ychin - 1, y);
+    if (y < ychin + 1) {
+      if (y < 432 || x < 370 || x >= 685) {
+        bodyTex[i + 3] = 0;
+        continue;
+      }
+      const mid = 526,
+        width = 143 + (y - 466) * 0.82;
+      const dist = abs(x - mid);
+      const q = (W * (neck + 6) + x) * 4;
+      for (let k = 0; k < 3; k++)
+        bodyTex[i + k] = src[q + k] * (0.96 - 0.16 * clamp((ychin - y) / 16));
+      bodyTex[i + 3] = 255 * smooth(width, width - 1.6, dist);
+    }
+  }
+}
+function ycitrus(x) {
+  return abs(x - 556) <= 67 ? citrus(x) : 0;
+}
+// 从参考眼窝的边缘确定上下眼睑，用立体眼球表面的方向控制虹膜。
+const eyes = [
+  { x: 390, y: 236, rx: 17, ry: 31, far: true, a: [], b: [] },
+  { x: 548, y: 254, rx: 39, ry: 36, far: false, a: [], b: [] },
+];
+for (const e of eyes) {
+  for (let x = e.x - 48; x <= e.x + 48; x++) {
+    let a = 999,
+      b = -1;
+    for (let y = e.y - e.ry - 3; y < e.y + e.ry + 2; y++) {
+      const p = (W * y + x) * 4;
+      if (src[p + 3] > 242 && (src[p + 2] > src[p + 1] - 23 || src[p] < 139)) {
+        a = min(a, y);
+        b = max(b, y);
+      }
+    }
+    if (b > a) {
+      e.a[x] = a;
+      e.b[x] = b;
+    }
+  }
+}
+function eyeSurface(turn, up, close, laugh) {
+  const tex = new Uint8ClampedArray(headTex);
+  for (const e of eyes) {
+    const { x: cx, y: cy, rx, ry, far } = e;
+    const xL = far ? 368 : 509,
+      xR = far ? 411 : 587;
+    for (let x = xL - 10; x <= xR + 10; x++) {
+      const xx0 = clamp(x, xL, xR),
+        a = e.a[xx0] ?? (far ? 230 : 245),
+        b = e.b[xx0] ?? (far ? 235 : 255);
+      let u = (x - cx) / (far ? 22 : 39);
+      const end =
+        cy +
+        (far ? 5 : 9) +
+        (far ? 3 : 6) * u * u -
+        (far ? 0.654 : 0.1) * (x - cx) -
+        laugh * (far ? 6 : 13) * (1 - u * u);
+      const upper = lerp(a - 8, end, close),
+        lower = lerp(b + 8, end, close);
+      const opacity = smooth(1.13, 0.88, abs(u));
+      for (let y = far ? 195 : 207; y < (far ? 277 : 300); y++) {
+        const i = (W * y + x) * 4;
+        const X = x - cx,
+          Y = y - cy,
+          w = far ? 35 : 48;
+        const z = sqrt(max(1, w * w - X * X - Y * Y));
+        const px = x - z * turn * (far ? 0.62 : 1),
+          py = y - z * up;
+        const xx = floor(px),
+          yy = floor(py),
+          rr = px - xx,
+          ss = py - yy;
+        const ins = min(y - a, b - y, x - xL, xR - x);
+        const inside = smooth(-1, 3, ins);
+        const lid = max(upper - y, y - lower);
+        const outer = far
+          ? ((x - 390 + 0.38 * (y - 236)) / 22.8) ** 2 + ((y - 236) / 35) ** 2
+          : ((x - 548 + 0.0 * (y - 254)) / 41) ** 2 + ((y - 254) / 38.2) ** 2;
+        const mask = max(
+          smooth(-8, 0, min(x - xL, xR - x)) *
+            smooth(-10, -2, min(y - a, b - y)),
+          smooth(1.57, 0.88, outer),
+        );
+        const amount =
+          smooth(-1.6, 0.7, lid) * mask * smooth(0.01, 0.22, close);
+        if (!amount && !inside) continue;
+        const rim =
+          smooth(3.9, 0.42, abs(lid)) * opacity * smooth(0.15, 0.85, close);
+        const v = (y - cy) / ry,
+          dust =
+            clamp(
+              src[(W * (y + 12) + x + (far ? 55 : 96)) * 4 + 1] -
+                (far ? 189 : 154),
+              -11,
+              11,
+            ) * 0.31;
+        const base = far
+          ? [252, 201 - 4 * u + 3 * v, 109 - 4 * v]
+          : [241 - 3 * u, 172 - 11 * u - 3 * v, 67 - 12 * u - 4 * v];
+        const shine = 2 * gl(u, v) - 12 * gauss(lid / 6) + dust;
+        for (let k = 0; k < 3; k++) {
+          let value = 0;
+          if (inside)
+            for (let ix = 0; ix < 2; ix++)
+              for (let iy = 0; iy < 2; iy++) {
+                const ex = xx + ix,
+                  ey = yy + iy;
+                const col =
+                  ey >= e.a[ex] && ey <= e.b[ex]
+                    ? src[4 * (ey * W + ex) + k]
+                    : [211, 194, 191][k];
+                value += col * (ix ? rr : 1 - rr) * (iy ? ss : 1 - ss);
+              }
+          const c = lerp(headTex[i + k], value, inside);
+          const tone = lerp(base[k] + shine, [105, 53, 17][k], rim);
+          tex[i + k] = lerp(c, tone, amount);
+        }
+      }
+    }
+  }
+  return tex;
+}
+function mat(yaw, tilt, pitch) {
   const a = cos(yaw),
     b = sin(yaw),
     c = cos(tilt),
     d = sin(tilt),
     e = cos(pitch),
     f = sin(pitch);
-  return compose(
-    [
-      [c, -d, 0],
-      [d, c, 0],
-      [0, 0, 1],
-    ],
-    compose(
-      [
-        [a, 0, b],
-        [0, 1, 0],
-        [-b, 0, a],
-      ],
-      [
-        [1, 0, 0],
-        [0, e, f],
-        [0, -f, e],
-      ],
-    ),
-  );
-}
-const apply = (m, x, y, z) => m.map((r) => r[0] * x + r[1] * y + r[2] * z);
-const move = (origin, m, ...v) => apply(m, ...v).map((a, i) => a + origin[i]);
-const N = 880,
-  k = N / 176;
-const gold = [255, 187, 83],
-  tummy = [255, 191, 98],
-  cream = [255, 242, 221];
-function render(t) {
-  const out = new Uint8ClampedArray(N * N * 4),
-    depth = new Float32Array(N * N).fill(-300),
-    phase = (t * tau) / 10;
-  // 眼神带动颈部，肩膀略微滞后；重心在两脚之间缓慢转移。
-  const beat = (a, b, c, d, u = t) => smooth(a, b, u) * (1 - smooth(c, d, u));
-  const breath = (u) =>
-    sin(phase * 3 - u) + 0.18 * sin(phase * 6 - 2 * u - 0.6);
-  const gaze = (u) =>
-    beat(1.62, 1.94, 3.55, 3.97, u) - 0.87 * beat(5.18, 5.55, 6.84, 7.22, u);
-  const turn = (u) =>
-    beat(1.78, 2.86, 3.38, 4.68, u) - 0.82 * beat(5.35, 6.39, 6.82, 8.05, u);
-  const tip = (u) =>
-    -0.135 * beat(2.25, 3.13, 3.47, 4.36, u) +
-    0.17 * beat(5.89, 6.72, 7.07, 8.17, u);
-  const smile = beat(6.45, 7.15, 7.85, 8.8);
-  const blink = max(
-    ...[1.12, 3.83, 4.16, 7.48, 9.21].map((s, i) =>
-      beat(
-        s - 0.104,
-        s - 0.01,
-        s + (i === 3 ? 0.21 : 0.026),
-        s + (i === 3 ? 0.38 : 0.17),
-      ),
-    ),
-  );
-  const lift = beat(2.15, 2.88, 3.39, 4.25),
-    nod = beat(7.08, 7.48, 7.59, 8.37);
-  const tilt = tip(t) + 0.023 * sin(phase * 2),
-    yaw = 0.285 * turn(t) + 0.017 * sin(phase * 2);
-  const pitch = -0.105 * lift + 0.089 * nod + 0.019 * breath(0.8);
-  const dx = 1.56 * turn(t - 0.24) + 0.85 * sin(phase);
-  const head = [
-    88 + dx + 1.56 * turn(t),
-    74 - 1.72 * breath(0.5) + 2.5 * nod - 0.84 * lift,
-    10,
+  return [
+    a * c,
+    b * c * -f - d * e,
+    b * c * e - d * f,
+    a * d,
+    -b * d * f + c * e,
+    b * d * e + c * f,
+    -b,
+    -a * f,
+    a * e,
   ];
-  const H = orient(yaw, tilt, pitch),
-    body = orient(0.055 * turn(t - 0.24), -0.022 * dx);
-  const at = (...v) => move(head, H, ...v);
-  const look = 2.64 * gaze(t) - 1.45 * turn(t),
-    pupilY = -1.3 * lift + 0.48 * nod;
-  // 在屏幕坐标求射线与椭球的最近交点，法线变换后计算漫反射、轮廓光、遮蔽和绒面。
-  function solid(center, m, radii, base, detail, fur = 1, soft = 0) {
-    const [cx, cy, cz] = center,
-      [rx, ry, rz] = radii;
-    const [a, b, c] = m[0].map((n, i) => n / radii[i]),
-      [d, e, f] = m[1].map((n, i) => n / radii[i]),
-      [g, h, l] = m[2].map((n, i) => n / radii[i]);
-    const A = g * g + h * h + l * l;
-    const bound = (r) =>
-      sqrt((r[0] * rx) ** 2 + (r[1] * ry) ** 2 + (r[2] * rz) ** 2);
-    const w = bound(m[0]),
-      height = bound(m[1]);
-    const x0 = max(0, Math.floor((cx - w) * k)),
-      x1 = min(N, (cx + w) * k),
-      y0 = max(0, Math.floor((cy - height) * k)),
-      y1 = min(N, (cy + height) * k);
-    for (let j = y0; j < y1; j++)
-      for (let i = x0; i < x1; i++) {
-        const x = (i + 0.5) / k - cx,
-          y = (j + 0.5) / k - cy,
-          idx = j * N + i;
-        const u = a * x + d * y,
-          v = b * x + e * y,
-          q = c * x + f * y,
-          B = g * u + h * v + l * q;
-        const D = B * B - A * (u * u + v * v + q * q - 1);
-        if (D <= 0) continue;
-        const z = (sqrt(D) - B) / A,
-          delta = cz + z - depth[idx];
-        if (delta < -soft) continue;
-        const X = u + g * z,
-          Y = v + h * z,
-          Z = q + l * z;
-        let nx = X * a + Y * b + Z * c,
-          ny = X * d + Y * e + Z * f,
-          nz = X * g + Y * h + Z * l;
-        const length = sqrt(nx * nx + ny * ny + nz * nz);
-        nx /= length;
-        ny /= length;
-        nz /= length;
-        const light = -0.48 * nx - 0.73 * ny + 0.48 * nz;
-        const rim = (1 - nz) ** 3 * (0.44 + 0.56 * max(0, -ny + 0.55 * nx));
-        const lit = 0.92 + 0.17 * light + 0.045 * nz - 0.045 * ny;
-        const speck =
-          sin(
-            Math.floor(X * rx * 3.9) * 12.9898 +
-              Math.floor(Y * ry * 3.9) * 78.233 +
-              Math.floor(Z * rz * 3.9) * 45.234,
-          ) * 43758.545;
-        const grain = fur * (speck - Math.floor(speck) - 0.5) * 18;
-        const high = 45 * rim + max(0, light) ** 5 * 12 + grain;
-        let color = [
-          base[0] * (0.32 + 0.68 * lit) + high,
-          base[1] * lit + high,
-          base[2] * (lit * 1.2 - 0.2) + high,
-        ];
-        if (detail)
-          color = detail(
-            color,
-            X * rx,
-            Y * ry,
-            Z * rz,
-            nx,
-            ny,
-            nz,
-            x + cx,
-            y + cy,
-          );
-        if (!color) continue;
-        const p = idx * 4;
-        if (soft && delta < soft)
-          color = mix(
-            [out[p], out[p + 1], out[p + 2]],
-            color,
-            smooth(-soft, soft, delta),
-          );
-        depth[idx] = max(cz + z, depth[idx]);
-        out[p] = color[0];
-        out[p + 1] = color[1];
-        out[p + 2] = color[2];
-        out[p + 3] = 255;
+}
+function transform(r, x, y, z) {
+  return [
+    r[0] * x + r[1] * y + r[2] * z,
+    r[3] * x + r[4] * y + r[5] * z,
+    r[6] * x + r[7] * y + r[8] * z,
+  ];
+}
+function surfaceZ(x, y, cx, cy, w, h, d) {
+  const r = ((x - cx) / w) ** 2 + ((y - cy) / h) ** 2;
+  return d * (sqrt(max(0.045, 1 - r)) - 0.213);
+}
+const V = (x, y, z, u, v, lighting) => ({
+  x: x - 74,
+  y: y + 26,
+  z,
+  u,
+  v,
+  lighting,
+});
+function triangle(A, B, C, texture, img, depth) {
+  const xx = B.x - A.x,
+    yx = B.y - A.y,
+    xy = C.x - A.x,
+    yy = C.y - A.y,
+    D = xx * yy - xy * yx;
+  if (D < 0.00001) return;
+  const x0 = max(0, Math.ceil(min(A.x, B.x, C.x))),
+    x1 = min(N - 1, floor(max(A.x, B.x, C.x)));
+  const y0 = max(0, Math.ceil(min(A.y, B.y, C.y))),
+    y1 = min(N - 1, floor(max(A.y, B.y, C.y)));
+  for (let j = y0; j <= y1; j++)
+    for (let i = x0; i <= x1; i++) {
+      const b = ((i - A.x) * yy - (j - A.y) * xy) / D,
+        c = ((j - A.y) * xx - (i - A.x) * yx) / D,
+        a = 1 - b - c;
+      if (min(a, b, c) < -0.000001) continue;
+      const idx = j * N + i,
+        z = A.z * a + B.z * b + C.z * c;
+      if (z < depth[idx]) continue;
+      const u = A.u * a + B.u * b + C.u * c,
+        v = A.v * a + B.v * b + C.v * c,
+        x = floor(u),
+        y = floor(v),
+        s = u - x,
+        t = v - y;
+      const from = 4 * (y * W + x),
+        to = idx * 4;
+      const t0 = (1 - s) * (1 - t) * texture[from + 3],
+        t1 = s * (1 - t) * texture[from + 7],
+        t2 = (1 - s) * t * texture[from + 4 * W + 3],
+        t3 = s * t * texture[from + 4 * W + 7],
+        alpha = t0 + t1 + t2 + t3;
+      if (alpha < 1.5) continue;
+      if (abs(z - depth[idx]) < 0.00001) continue;
+      depth[idx] = z;
+      const light = A.lighting * a + B.lighting * b + C.lighting * c;
+      const previous = (1 - alpha / 255) * img[to + 3],
+        opacity = alpha + previous;
+      for (let n = 0; n < 3; n++) {
+        const p = from + n;
+        img[to + n] =
+          ((t0 * texture[p] +
+            t1 * texture[p + 4] +
+            t2 * texture[p + 4 * W] +
+            t3 * texture[p + 4 * W + 4]) *
+            light +
+            img[to + n] * previous) /
+          opacity;
       }
-  }
-  const shade = (color, t) => mix(color, [111, 44, 9], clamp(t));
-  for (const s of [-1, 1]) {
-    solid(
-      [88 + s * 17, 159.7, 0],
-      orient(0, s * 0.05),
-      [14.7, 13.4, 16],
-      gold,
-      (col, x, y) =>
-        shade(col, 0.48 * smooth(10, -2, y) + 0.12 * smooth(8, 13, y)),
-    );
-  }
-  const waist = 137 - 0.42 * breath(0);
-  const chest = [88 + dx * 0.56, 126 - 0.76 * breath(0), 0];
-  solid(
-    chest,
-    body,
-    [32.6 + 0.55 * breath(0), 33.6 + 0.94 * breath(0), 28.8],
-    tummy,
-    (col, x, y, z, nx, ny, nz, sx, sy) => {
-      if (sy > 154) return;
-      const shadow =
-        0.6 * exp(-max(0, sy - (head[1] + 40 - 0.004 * x * x)) * 0.12);
-      return shade(
-        col,
-        shadow + 0.16 * smooth(21, 32, abs(x)) + 0.09 * smooth(134, 140, sy),
-      );
-    },
-  );
-  // 草莓印花按短裤表面弧长排列，裤脚包边和腰线随布面转向。
-  function fabric(col, x, y, z, nx, ny, nz, sx, sy) {
-    const u = Math.asin(min(1, abs(x) / 37)) * 37 * Math.sign(x),
-      v = sy - waist + 0.003 * x * x - 3;
-    if (
-      v < 0 ||
-      sy > 162.8 - 0.012 * (abs(x) - 16) ** 2 - 0.045 * max(0, 8 - abs(x)) ** 2
-    )
-      return;
-    const hem =
-      162.8 - 0.012 * (abs(x) - 16) ** 2 - 0.045 * max(0, 8 - abs(x)) ** 2 - sy;
-    if (v < 2.6 || hem < 1.3)
-      return mix(col, [255, 253, 235], 0.16 + 0.34 * bell(v - 0.8));
-    col = shade(
-      col,
-      0.15 * bell((v - 3) / 0.9) +
-        0.16 * bell((hem - 2) / 1.3) +
-        0.14 * smooth(19, 33, abs(x)),
-    );
-    for (const [px, py, ang, sz] of [
-      [-26, 7, -0.35, 1.05],
-      [-4, 6.6, 0.18, 0.96],
-      [21, 8, 0.3, 1.14],
-      [-15, 19, 0.46, 0.92],
-      [5, 15.7, -0.28, 1],
-      [35, 18, -0.25, 1.04],
-      [-40, 16, 0.2, 0.9],
-    ]) {
-      const xx = u - px,
-        yy = v - py;
-      if (abs(xx) > 8 || abs(yy) > 7) continue;
-      const a = (xx * cos(ang) + yy * sin(ang)) / sz,
-        b = (-xx * sin(ang) + yy * cos(ang)) / sz;
-      if (dot(a / (4.6 - 0.27 * b), b / 4.2) < 1) {
-        col = mix(col, [225 + 17 * ny, 59 - 20 * ny, 51 - 12 * ny], 0.91);
-        if (sin(2.9 * a + sin(2 * b)) + cos(3.2 * b) > 1.65)
-          col = mix(col, cream, 0.72);
-      }
-      if (abs(a) < 3.1 && abs(b + 3 - 0.56 * cos(a * 2.6)) < 1.06)
-        col = [89, 131, 59];
+      img[to + 3] = opacity;
     }
-    return col;
-  }
-  solid(
-    [88 + dx * 0.22, 146, 2],
-    orient(0.037 * turn(t)),
-    [37, 23.2, 32],
-    cream,
-    fabric,
-  );
-  for (const s of [-1, 1]) {
-    const swing = breath(0.9 + s * 0.3),
-      reach = smile * (s === 1 ? 1 : 0.25);
-    const arm = orient(
-      -s * 0.14,
-      -s * (0.385 + 0.033 * swing + 0.068 * turn(t) * s - 0.19 * reach),
-    );
-    solid(
-      [
-        88 + s * (36.75 + 0.78 * swing - 2 * reach) + dx * 0.8,
-        128.1 - 1.07 * swing - 2.9 * reach,
-        9 + 3 * reach,
-      ],
-      arm,
-      [9.14, 21, 10.5],
-      gold,
-      (col, x, y, z, nx, ny, nz, sx, sy) => {
-        const seam =
-          0.23 * bell((x + s * 2 + 0.45 * (y - 15)) / 0.52) * smooth(13, 19, y);
-        return shade(
-          col,
-          0.45 * smooth(129, 109, sy) + seam + 0.08 * smooth(0, 9, -s * x),
-        );
-      },
-    );
-  }
-  for (const s of [-1, 1]) {
-    const twitch =
-      0.22 * beat(0.59, 0.75, 0.82, 1.01) + 0.28 * beat(4.66, 4.79, 4.85, 5.14);
-    const ear = compose(H, orient(s * 0.15, s * (0.6 + twitch)));
-    solid(
-      at(35 * s, -29 - 2 * twitch, -6),
-      ear,
-      [8.7, 10.7, 7.7],
-      gold,
-      (col, x, y) => shade(col, 0.36 * smooth(1, 0.32, dot(x / 6.7, y / 8))),
-    );
-  }
-  // 眼球嵌入额头曲面，眼睑沿弧线闭合，虹膜在眼白内转动。
-  solid(head, H, [47.3, 41.4, 43], tummy, (col, x, y, z, nx, ny, nz) => {
-    col = shade(
-      col,
-      0.45 * bell((y + 41) / 5.5) * bell(x / 15) + 0.1 * smooth(19, 40, y),
-    );
-    if (z < 14) return col;
-    const s = Math.sign(x),
-      u = x - s * 20.8,
-      v = y + 17.5;
-    if (abs(u) > 12 || abs(v) > 11) return col;
-    const arc = 1.5 * (u / 8) ** 2;
-    const line = 0.6 - 1.5 * smile + arc * (0.8 + 0.8 * smile);
-    const top = -7.1 * sqrt(max(0, 1 - (u / 8.8) ** 2)),
-      base = -top * 0.93;
-    const open = (1 - blink) * (1 - 0.14 * smile);
-    const eyelid = top * open + line * (1 - open),
-      lower = base * open + line * (1 - open);
-    col = shade(col, 0.18 * bell((v - eyelid) / 1.7) * smooth(10, 7, abs(u)));
-    if (abs(u) > 8.8) return col;
-    if (abs(v - eyelid) < 0.26 + 0.48 * (1 - open)) return [86, 43, 22];
-    if (v < eyelid || v > lower) return col;
-    const dark =
-      0.21 * bell((v - eyelid) / 2.3) + 0.12 * bell((v - lower) / 1.9);
-    const ix = u + 1.24 * s - look,
-      iy = v - pupilY + 0.08,
-      r = dot(ix / 5.9, iy / 6.16);
-    if (r > 1) return mix([255, 249, 234], [124, 78, 50], dark);
-    let eye = mix([27, 17, 18], [122, 67, 27], smooth(-1, 6, iy) * 0.94);
-    if (r < 0.55) eye = [24, 16, 19];
-    if (r > 0.86) eye = [58, 35, 22];
-    eye = mix(eye, [133, 143, 170], 0.38 * bell((iy + 3.8) / 1.9));
-    if (
-      dot(ix + 1.88, iy + 2.64) < 1.52 ** 2 ||
-      dot(ix - 2.43, iy - 1.8) < 0.69 ** 2
-    )
-      return [255, 255, 249];
-    return eye;
-  });
-  // 圆润口鼻和两颊相接处用深度差融合，嘴角抬起时露出粉色舌尖。
-  solid(
-    at(0, 10.1, 6),
-    H,
-    [51.9, 31.1, 44.4],
-    [255, 160, 55],
-    (col, x, y, z, nx, ny, nz) => {
-      const u = x / 14.1,
-        v = y - 7.3 + smile * 1.4;
-      const lip = -4.7 * u * u - 1.6 * smile * u * u;
-      const gap = smile * 7 * max(0, 1 - u * u);
-      if (dot(abs(x) - 14.1, v + 4.7 + smile * 1.6) < 0.46)
-        return [140, 60, 17];
-      if (abs(u) < 1 && v > lip - 0.66 && v < lip + 0.6 + gap) {
-        if (gap > 3.3 && dot(x / 8.6, (v - 6.9) / 3.6) < 1)
-          return [249, 122, 110];
-        return mix([106, 36, 15], [165, 73, 19], 0.84 * (1 - smile));
+}
+function mesh(x0, y0, x1, y1, h, fn, texture, img, depth) {
+  let a = [],
+    b = [];
+  for (let y = y0; y <= y1; y += h) {
+    for (let x = x0, i = 0; x <= x1; x += h, i++) {
+      b[i] = fn(x, y);
+      if (y > y0 && i) {
+        triangle(a[i - 1], a[i], b[i], texture, img, depth);
+        triangle(a[i - 1], b[i], b[i - 1], texture, img, depth);
       }
-      const blush = bell((abs(x) - 31) / 10.7) * bell((y + 6) / 5.2);
-      col = mix(col, [255, 105, 94], blush * (0.19 + 0.47 * smile));
-      return shade(
-        col,
-        0.055 * bell((v - lip) / 1.9) * smooth(1.1, 0.9, abs(u)),
+    }
+    [a, b] = [b, a];
+  }
+}
+async function render(f) {
+  const t = f / 30,
+    phase = (t * PI) / 5;
+  const task = slot === "idle" ? undefined : performanceAt(slot, t);
+  const pixels = new Uint8ClampedArray(N * N * 4),
+    depth = new Float32Array(N * N).fill(-9999);
+  const breath = (u) =>
+    sin(3 * phase - u) + 0.12 * sin(6 * phase + 0.6 - u * 2);
+  const pose = (u) =>
+    task
+      ? task.weight * 0.34
+      : pulse(u, 1.6, 2.9, 3.28, 4.76) - 0.43 * pulse(u, 5.6, 6.65, 7.25, 8.65);
+  const glance =
+    pulse(t, 1.36, 1.77, 3.08, 3.54) - 0.38 * pulse(t, 5.3, 5.65, 7.12, 7.83);
+  const nod = task?.nod ?? pulse(t, 5.9, 6.94, 7.18, 8.36);
+  const lean =
+    task?.lean ??
+    ((u) =>
+      0.102 * pulse(u, 2.14, 3.12, 3.37, 4.55) -
+      0.091 * pulse(u, 5.75, 6.63, 7.26, 8.35) +
+      0.008 * sin((2 * PI * u) / 5));
+  const up = task ? 0 : pulse(t, 2, 2.72, 3.48, 4.58),
+    smile = task?.smile ?? pulse(t, 5.69, 6.38, 7.45, 8.7);
+  const closing =
+    task?.blink ??
+    max(
+      ...[0.99, 3.59, 6.98, 8.82].map((s, i) =>
+        pulse(
+          t,
+          s - 0.116,
+          s - 0.008,
+          s + (i === 2 ? 0.27 : 0.045),
+          s + (i === 2 ? 0.48 : 0.209),
+        ),
+      ),
+    );
+  const yaw = task?.yaw ?? pose(t) * 0.2 + 0.013 * sin(phase * 2),
+    tilt = lean(t),
+    pitch = task?.pitch ?? -0.083 * up + 0.087 * nod - 0.013 * breath(0.76);
+  const headR = mat(yaw, tilt, pitch);
+  const bx = 5.2 * sin(phase) + 5.5 * pose(t - 0.24),
+    by = -6.1 * breath(0.15) + 3.3 * nod;
+  const hx = bx + 6.7 * pose(t),
+    hy = -6.8 * breath(0.48) - 3.7 * up + 7.6 * nod;
+  const gaze =
+      task?.gaze ?? glance * 0.173 - pose(t) * 0.092 + 0.018 * sin(phase * 2),
+    eyeUp = task?.eyeUp ?? -0.062 * up + 0.042 * nod;
+  const eyeTexture = eyeSurface(gaze, eyeUp, closing, smile);
+  // 抬手时只从底层隐藏对应的原画手臂，短裤与脚部保持原位。
+  const torso = task ? new Uint8ClampedArray(bodyTex) : bodyTex;
+  if (task)
+    for (let y = 465; y < 655; y++)
+      for (let x = 250; x < 808; x++) {
+        const edge = x < 526 ? 394 - 0.24 * (y - 474) : 638 + 0.357 * (y - 474);
+        if (x < 526 && !task.desk) continue;
+        const delta = x < 526 ? edge - x : x - edge;
+        const i = 4 * (y * W + x);
+        if (y < 618 || x > 702 + (y - 618) * 0.47 || x < 354 - (y - 618) * 0.32)
+          torso[i + 3] *= 1 - task.arms * smooth(-4, 3, delta);
+      }
+  const chestR = mat(
+    0.058 * pose(t - 0.23),
+    0.018 * pose(t - 0.21) + 0.006 * sin(phase),
+    0,
+  );
+  const reach = task ? 0 : pulse(t, 1.93, 2.95, 3.13, 4.45);
+  mesh(
+    240,
+    420,
+    820,
+    880,
+    4,
+    (x, y) => {
+      const free = smooth(832, 710, y),
+        chest = smooth(675, 562, y);
+      const side = x < 525 ? -1 : 1;
+      const arm =
+        chest *
+        smooth(480, 571, y) *
+        (side === 1
+          ? smooth(630 + 0.57 * (y - 515), 678 + 0.55 * (y - 515), x)
+          : smooth(405 - 0.43 * (y - 505), 358 - 0.43 * (y - 505), x));
+      const pin = side > 0 ? 666 : 397;
+      const core = surfaceZ(x, y, 530, 633, 213, 183, 135);
+      const hand = surfaceZ(x, y, pin + side * 65, 595, 79, 101, 73) + 50;
+      const z = lerp(core, hand, arm);
+      const [dx, dy, dz] = transform(chestR, x - 530, y - 655, z);
+      let X = lerp(x, 530 + dx + bx * smooth(786, 502, y), free),
+        Y = lerp(y, 655 + dy + by * smooth(767, 492, y), free);
+      X +=
+        0.019 * breath(0.08) * (x - 530) * gl((x - 530) / 260, (y - 572) / 81);
+      const a =
+        arm *
+        (0.052 * breath(0.96 + 0.12 * side) + 0.077 * reach - 0.041 * nod);
+      const r = mat(side * a * 0.27, -side * a, -0.72 * a);
+      let [ax, ay, az] = transform(r, X - pin, Y - 478, dz - 52);
+      X = pin + ax;
+      Y = 478 + ay;
+      const light =
+        1 +
+        0.026 * breath(0.17) * chest -
+        0.095 * gl((x - 500 - hx * 1.5) / 150, (y - 502 - hy) / 21) +
+        0.013 * arm;
+      return V(X, Y, az - 280, x, y, light);
+    },
+    torso,
+    pixels,
+    depth,
+  );
+  if (task) drawArms(pixels, depth, N, task, bx, by);
+  function headPoint(x, y, z) {
+    const [dx, dy, dz] = transform(headR, x - 530, y - 356, z - 68);
+    return [530 + dx + hx, 356 + dy + hy, dz + 130];
+  }
+  const flick =
+    task?.flick ??
+    pulse(t, 1.175, 1.3, 1.38, 1.71) -
+      0.24 * pulse(t, 1.54, 1.71, 1.8, 2.04) +
+      0.76 * pulse(t, 7.69, 7.85, 7.95, 8.2);
+  mesh(
+    246,
+    90,
+    780,
+    516,
+    3,
+    (x, y) => {
+      const muzzle = surfaceZ(x, y, 458, 379, 192, 139, 132) + 116;
+      const skull = surfaceZ(x, y, 524, 319, 251, 202, 225);
+      const mw =
+        smooth(235, 312, y) *
+        smooth(529, 452, y) *
+        smooth(213, 124, abs(x - 456));
+      const ear = smooth(218, 148, y) * smooth(113, 170, abs(x - 540));
+      const z = lerp(lerp(skull, muzzle, mw), -16, ear);
+      const side = x < 520 ? -1 : 1;
+      let X = x,
+        Y = y;
+      if (ear > 0) {
+        const wx = side > 0 ? 684 : 423,
+          wy = side > 0 ? 199 : 156;
+        const a = side * (side > 0 ? flick * 0.136 : flick * 0.066) * ear;
+        X = wx + cos(a) * (x - wx) - sin(a) * (y - wy);
+        Y = wy + sin(a) * (x - wx) + cos(a) * (y - wy);
+      }
+      const w = gl((x - 427) / 55, (y - 432) / 28) * smile;
+      X += w * (x - 427) * 0.27;
+      Y -=
+        w * (1.7 + 0.0065 * (x - 427) ** 2) +
+        smile * 3.2 * gl((x - 535) / 61, (y - 380) / 50);
+      const [sx, sy, sz] = headPoint(X, Y, z);
+      const light =
+        1 -
+        (yaw * 0.097 * (x - 500)) / 243 -
+        (pitch * 0.19 * (y - 300)) / 198 +
+        0.007 * breath(0.46);
+      return V(sx, sy, sz, x, y, light);
+    },
+    eyeTexture,
+    pixels,
+    depth,
+  );
+  const lag = lean(t - 0.15) - tilt;
+  const R = mat(yaw * 0.57, tilt + lag * 2 + 0.025 * breath(1.03), pitch * 0.7);
+  const [fx, fy, fz] = headPoint(556, 132, 58);
+  mesh(
+    474,
+    12,
+    642,
+    156,
+    3,
+    (x, y) => {
+      const z = surfaceZ(x, y, 556, 103, 72, 63, 66) + 8;
+      const [dx, dy, dz] = transform(R, x - 556, y - 132, z);
+      return V(
+        fx + dx + lag * 120,
+        fy + dy - 0.83 * breath(0.84) + 0.7,
+        fz + dz + 200,
+        x,
+        y,
+        1 - 0.053 * yaw,
       );
     },
-    1,
-    4.8,
+    fruitTex,
+    pixels,
+    depth,
   );
-  const lag = tip(t - 0.17) - tip(t);
-  const citrus = compose(
-    H,
-    orient(0.06 * sin(phase * 3), lag * 1.8 + 0.057 * breath(0.96)),
-  );
-  const center = at(lag * 11, -45.45 - 0.31 * breath(1.1), 0);
-  solid(
-    center,
-    citrus,
-    [15.4, 12.7, 15],
-    [255, 138, 19],
-    (col, x, y, z, nx, ny, nz) => {
-      const peel = bell((x + 6) / 5) * bell((y + 6) / 2) * 0.44;
-      return mix(shade(col, 0.27 * smooth(3, 9, y)), [255, 242, 139], peel);
-    },
-  );
-  const stem = move(center, citrus, 0, -13.35, 1);
-  solid(
-    stem,
-    compose(citrus, orient(0, 0.185)),
-    [1.43, 3.73, 1.34],
-    [131, 84, 28],
-  );
-  solid(
-    move(stem, citrus, 3.4, -1.9, 1),
-    compose(citrus, orient(0, -0.56 + lag)),
-    [5.5, 2.62, 2],
-    [109, 156, 42],
-    (col, x, y) => mix(col, [201, 209, 79], 0.55 * bell(y / 0.26)),
-  );
-  solid(
-    move(stem, citrus, -2.45, -0.9, 1),
-    compose(citrus, orient(0, 0.65)),
-    [3.72, 1.92, 1.9],
-    [100, 142, 46],
-  );
-  return sharp(Buffer.from(out.buffer), {
-    raw: { width: N, height: N, channels: 4 },
+  const size = task ? 384 : 512;
+  const data = task ? drawTask(pixels, N, task) : Buffer.from(pixels.buffer);
+  await sharp(data, {
+    raw: { width: N, height: N, channels: 4, premultiplied: !!task },
   })
-    .resize(384, 384)
-    .png();
+    .resize(size, size)
+    .png()
+    .toFile(dir + "/" + String(f).padStart(3, "0") + ".png");
 }
-
-// 单独放在开发目录，普通桌面构建只读取已编码的短片。
-const dir = ".tmp/berry-idle";
-mkdirSync(dir, { recursive: true });
-for (let frame = 0; frame < 300; frame++) {
-  await render(frame / 30).toFile(
-    dir + "/" + String(frame).padStart(3, "0") + ".png",
-  );
-}
+const [begin = 0, end = counts[slot] - 1, step = 1] = args.map(Number);
+if (!Number.isInteger(step) || step < 1) throw Error("步长必须为正整数");
+for (let i = begin; i <= end; i += step) await render(i);

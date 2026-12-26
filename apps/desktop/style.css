@@ -513,6 +513,134 @@ small {
   background: var(--paper);
   box-shadow: 0 10px 26px rgb(72 41 19 / 6%);
 }
+.todo-home {
+  min-height: calc(100vh - 118px);
+  padding: clamp(22px, 4vw, 54px) clamp(18px, 5vw, 72px);
+  border: 1px solid #d9e6ef;
+  border-radius: 24px;
+  background: linear-gradient(145deg, #f7fbff, #edf5fb 58%, #e8f1f6);
+  box-shadow: 0 18px 40px rgb(48 76 98 / 10%);
+}
+.todo-hero {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  border-bottom: 1px solid #d7e2eb;
+  padding-bottom: 22px;
+}
+.todo-kicker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #176653;
+  font-weight: 700;
+}
+.todo-hero h1 {
+  margin: 10px 0 4px;
+  color: #1f3442;
+}
+.todo-hero p {
+  margin: 0;
+  color: #627584;
+}
+.todo-date {
+  color: #627584;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.todo-home .todo-add {
+  margin: 24px 0 4px;
+  padding: 8px;
+  border: 1px solid #c8d9e4;
+  border-radius: 14px;
+  background: white;
+  box-shadow: 0 6px 16px rgb(42 73 97 / 7%);
+}
+.todo-home .todo-add input {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.voice-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  padding: 9px;
+  color: #176653;
+}
+.voice-button.listening {
+  color: #b43c46;
+  background: #ffe7e6;
+}
+.voice-button svg {
+  width: 19px;
+  height: 19px;
+}
+.todo-note {
+  margin: 0 8px 8px;
+  color: #176653;
+}
+.todo-tabs {
+  display: flex;
+  gap: 8px;
+  margin: 22px 0 10px;
+}
+.todo-tabs button {
+  padding: 8px 14px;
+  border-radius: 999px;
+  color: #627584;
+  background: transparent;
+}
+.todo-tabs button[aria-pressed="true"] {
+  color: #176653;
+  background: #d9f0e8;
+}
+.todo-home .todo-items {
+  min-height: 160px;
+  padding: 8px;
+  border-radius: 14px;
+  background: rgb(255 255 255 / 72%);
+}
+.todo-home .todo-item {
+  min-height: 52px;
+  border-bottom: 1px solid #edf2f5;
+  border-radius: 8px;
+}
+.todo-home .todo-item label input {
+  width: 19px;
+  height: 19px;
+  accent-color: #176653;
+}
+.todo-footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+.todo-footer button {
+  color: #176653;
+}
+.todo-api-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
+}
+.todo-api {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 16px;
+  border: 1px solid #c8d9e4;
+  border-radius: 14px;
+  background: white;
+}
+.todo-api input {
+  width: 100%;
+  margin: 0;
+}
 .todo-heading,
 .motion-board .title {
   border: 0;

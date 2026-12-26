@@ -1,5 +1,5 @@
 // HuaPet 本地版工作区，提供首页待办、角色装扮与动作展示、桌宠设置。
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Home,
@@ -7,6 +7,9 @@ import {
   Settings2,
   Plus,
   Trash2,
+  Mic,
+  ListChecks,
+  Link2,
 } from "lucide-react";
 import { dress, prepareTransition } from "./companion";
 import { Stage } from "./canvas";
@@ -187,71 +190,109 @@ function UpdateSettings({
 }
 function TodoList({ s, run }: { s: Snapshot; run: Run }) {
   const [text, setText] = useState("");
+  const [filter, setFilter] = useState<"today" | "all" | "done">("today");
+  const [listening, setListening] = useState(false);
+  const [voiceNote, setVoiceNote] = useState("");
+  const [apiOpen, setApiOpen] = useState(false);
+  const [endpoint, setEndpoint] = useState(s.todoApi?.endpoint ?? "");
+  const [apiKey, setApiKey] = useState("");
+  const recognition = useRef<any>(null);
   const todos = s.todos ?? [];
+  const remaining = todos.filter((item) => !item.done).length;
+  const visible = todos.filter((item) =>
+    filter === "done" ? item.done : filter === "all" ? true : !item.done,
+  );
   const add = async () => {
     const value = text.trim();
     if (!value) return;
     const result = await run({ op: "todo", action: "add", text: value });
     if (!result.error) setText("");
   };
+  const listen = () => {
+    if (listening) {
+      recognition.current?.stop();
+      return;
+    }
+    const source = window as unknown as {
+      SpeechRecognition?: new () => any;
+      webkitSpeechRecognition?: new () => any;
+    };
+    const Constructor = source.SpeechRecognition ?? source.webkitSpeechRecognition;
+    if (!Constructor) {
+      setVoiceNote("当前环境不支持语音输入");
+      return;
+    }
+    const next = new Constructor();
+    next.lang = "zh-CN";
+    next.interimResults = false;
+    next.continuous = false;
+    next.onresult = (event: any) => {
+      const transcript = event.results?.[0]?.[0]?.transcript?.trim();
+      if (transcript) setText((value) => (value ? value + " " + transcript : transcript));
+      setVoiceNote("已识别语音，可以继续编辑后添加");
+    };
+    next.onend = () => setListening(false);
+    recognition.current = next;
+    setVoiceNote("正在听，请说出一条待办");
+    setListening(true);
+    next.start();
+  };
+  const saveApi = async () => {
+    const result = await run({
+      op: "todoApi",
+      action: "save",
+      endpoint: endpoint.trim(),
+      key: apiKey,
+    });
+    if (!result.error) {
+      setApiKey("");
+      setApiOpen(false);
+    }
+  };
+  const addWithApi = async () => {
+    const value = text.trim();
+    if (!value) return;
+    const result = await run({ op: "todoApi", action: "add", text: value });
+    if (!result.error) setText("");
+  };
   return (
-    <section className="todo-card">
-      <div className="row todo-heading">
+    <section className="todo-home">
+      <div className="todo-hero">
         <div>
-          <h2>今天要做什么</h2>
-          <small>待办只保存在这台电脑，随时可以勾掉或删除。</small>
+          <div className="todo-kicker"><ListChecks size={18} /> 我的待办</div>
+          <h1>今天要做什么？</h1>
+          <p>{remaining ? `${remaining} 项待完成，先处理最重要的一件。` : "今天的清单已经清空了。"}</p>
         </div>
-        <strong>{todos.filter((item) => !item.done).length} 项未完成</strong>
+        <div className="todo-date">{new Date().toLocaleDateString("zh-CN", { weekday: "long", month: "long", day: "numeric" })}</div>
       </div>
-      <form
-        className="todo-add"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void add();
-        }}
-      >
-        <input
-          value={text}
-          maxLength={120}
-          placeholder="例如：给桌宠换一套新衣服"
-          aria-label="新增待办"
-          onChange={(event) => setText(event.target.value)}
-        />
-        <button className="primary" disabled={!text.trim()}>
-          <Plus />
-          添加
-        </button>
+      <form className="todo-add" onSubmit={(event) => { event.preventDefault(); void add(); }}>
+        <input value={text} maxLength={120} placeholder="添加任务" aria-label="新增待办" onChange={(event) => setText(event.target.value)} />
+        <button type="button" className={listening ? "voice-button listening" : "voice-button"} aria-label={listening ? "停止语音输入" : "语音输入"} title={listening ? "停止语音输入" : "语音输入"} onClick={listen}><Mic /></button>
+        <button className="primary" disabled={!text.trim()}><Plus />添加</button>
       </form>
-      <div className="todo-items" role="list">
-        {todos.length ? (
-          todos.map((item) => (
-            <div className="todo-item" role="listitem" key={item.id}>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={item.done}
-                  onChange={() =>
-                    void run({ op: "todo", action: "toggle", id: item.id })
-                  }
-                />
-                <span className={item.done ? "done" : undefined}>{item.text}</span>
-              </label>
-              <button
-                className="icon-button"
-                title="删除待办"
-                aria-label="删除待办"
-                onClick={() =>
-                  void run({ op: "todo", action: "remove", id: item.id })
-                }
-              >
-                <Trash2 />
-              </button>
-            </div>
-          ))
-        ) : (
-          <p className="empty-todo">还没有待办，写下一件想完成的小事吧。</p>
-        )}
+      {voiceNote && <small className="todo-note" role="status">{voiceNote}</small>}
+      <div className="todo-tabs" role="group" aria-label="待办筛选">
+        {([["today", "我的一天"], ["all", "全部"], ["done", "已完成"]] as const).map(([id, label]) => <button key={id} aria-pressed={filter === id} onClick={() => setFilter(id)}>{label}</button>)}
       </div>
+      <div className="todo-items" role="list">
+        {visible.length ? visible.map((item) => (
+          <div className="todo-item" role="listitem" key={item.id}>
+            <label><input type="checkbox" checked={item.done} onChange={() => void run({ op: "todo", action: "toggle", id: item.id })} /><span className={item.done ? "done" : undefined}>{item.text}</span></label>
+            <button className="icon-button" title="删除待办" aria-label="删除待办" onClick={() => void run({ op: "todo", action: "remove", id: item.id })}><Trash2 /></button>
+          </div>
+        )) : <p className="empty-todo">还没有符合条件的任务，写下一件想完成的小事吧。</p>}
+      </div>
+      <div className="todo-footer">
+        <button className="todo-api-toggle" onClick={() => setApiOpen((open) => !open)}><Link2 size={16} />{s.todoApi?.configured ? "API 已接入" : "接入 API"}</button>
+        {s.todoApi?.configured && <button onClick={addWithApi} disabled={!text.trim()}>让 API 整理并添加</button>}
+      </div>
+      {apiOpen && <section className="todo-api" aria-label="待办 API 设置">
+        <strong>待办 API</strong>
+        <small>填写一个接收 POST JSON 的接口。请求内容包含 text 和 action。</small>
+        <input value={endpoint} onChange={(event) => setEndpoint(event.target.value)} placeholder="https://example.com/todos" aria-label="待办 API 地址" />
+        <input value={apiKey} onChange={(event) => setApiKey(event.target.value)} type="password" placeholder="Bearer API 密钥（可选）" aria-label="待办 API 密钥" />
+        <button className="primary" onClick={() => void saveApi()}>保存 API</button>
+      </section>}
     </section>
   );
 }
@@ -475,31 +516,7 @@ function App() {
         </div>
         {s.error && <p role="status">{s.error}</p>}
         <fieldset disabled={busy}>
-          {tab === 0 && (
-            <>
-              <section className="meadow">
-                <div className="greeting">
-                  <h1>{s.pet.displayName}</h1>
-                  <p>
-                    {s.prefs.dnd
-                      ? "正在勿扰，待办和设置仍然可用。"
-                      : s.prefs.reduced
-                        ? "今天安安静静地陪着你。"
-                        : "左键点开小菜单，拖动提起，右键回到这里。"}
-                  </p>
-                  <button
-                    className="primary"
-                    onClick={() => page(1)}
-                  >
-                    <Paintbrush />
-                    去换装和玩耍
-                  </button>
-                </div>
-                <Stage state={s} scene={scene} />
-              </section>
-              <TodoList s={s} run={run} />
-            </>
-          )}
+          {tab === 0 && <TodoList s={s} run={run} />}
           {tab === 1 && <><Wardrobe s={s} run={run} /><MotionBoard s={s} run={run} /></>}
           {tab === 2 && <LocalSettings s={s} run={run} />}
         </fieldset>

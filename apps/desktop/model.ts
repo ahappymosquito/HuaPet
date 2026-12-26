@@ -157,6 +157,10 @@ export type Todo = {
   done: boolean;
   created: number;
 };
+export type TodoApi = {
+  endpoint: string;
+  configured: boolean;
+};
 const todoText = z.string().trim().min(1).max(120);
 const schedule = z.object({
   pair: uuid,
@@ -187,6 +191,13 @@ export const command = z.discriminatedUnion("op", [
     })
     .strict(),
   z.object({ op: z.literal("preferences"), patch: prefs.partial().strict() }),
+  z.object({
+    op: z.literal("todoApi"),
+    action: z.enum(["save", "add"]),
+    endpoint: z.string().trim().max(1024).optional(),
+    key: z.string().max(2048).optional(),
+    text: todoText.optional(),
+  }),
   z.object({
     op: z.literal("todo"),
     action: z.enum(["add", "toggle", "remove"]),
@@ -335,6 +346,7 @@ export type Snapshot = {
   linux?: boolean;
   weather?: import("./weather").WeatherState;
   todos?: Todo[];
+  todoApi?: TodoApi;
   profile?: z.infer<typeof profile>;
   peerProfile?: z.infer<typeof profile>;
   messages?: boolean;

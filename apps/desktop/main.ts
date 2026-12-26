@@ -383,6 +383,10 @@ function snapshot() {
     pet: db.localPet,
     closet: db.closet,
     todos: db.todos,
+    todoApi: {
+      endpoint: db.todoApi.endpoint,
+      configured: !!db.todoApi.endpoint,
+    },
     codex: codex.state,
     outing: currentTrip(),
     demo: !!demoAt && !client.pair,
@@ -649,6 +653,79 @@ async function execute(
     } else if (!c.id) return { error: "找不到这条待办" };
     else if (c.action === "toggle") db.toggleTodo(c.id);
     else db.removeTodo(c.id);
+    notify();
+    return {};
+  }
+  if (c.op === "todoApi") {
+    if (c.action === "save") {
+      const endpoint = c.endpoint?.trim() ?? db.todoApi.endpoint;
+      if (endpoint) {
+        let url: URL;
+        try {
+          url = new URL(endpoint);
+        } catch {
+          throw Error("API 地址无效");
+        }
+        if (
+          !["https:", "http:"].includes(url.protocol) ||
+          (url.protocol === "http:" &&
+            !["127.0.0.1", "localhost"].includes(url.hostname))
+        )
+          throw Error("API 仅支持 HTTPS 或本机 HTTP");
+      }
+      const previous = db.todoApi;
+      let key = previous.key;
+      if (c.key !== undefined) {
+        if (c.key) {
+          if (!safeStorage.isEncryptionAvailable())
+            throw Error("系统保护存储不可用，无法保存 API 密钥");
+          key = safeStorage.encryptString(c.key).toString("base64");
+        } else key = undefined;
+      }
+      db.set("todoApi", { endpoint, key });
+      notify();
+      return {};
+    }
+    const endpoint = db.todoApi.endpoint;
+    if (!endpoint) throw Error("请先配置 API 地址");
+    if (!c.text) throw Error("请填写待办内容");
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (db.todoApi.key) {
+      try {
+        headers.Authorization =
+          "Bearer " +
+          safeStorage.decryptString(Buffer.from(db.todoApi.key, "base64"));
+      } catch {
+        throw Error("API 密钥无法解密，请重新保存");
+      }
+    }
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ text: c.text, action: "add-todo" }),
+      signal: AbortSignal.timeout(12000),
+    });
+    const raw = await response.text();
+    if (!response.ok) throw Error("API 请求失败（" + response.status + "）");
+    let payload: unknown;
+    try {
+      payload = raw ? JSON.parse(raw) : undefined;
+    } catch {
+      payload = raw;
+    }
+    const value =
+      typeof payload === "string"
+        ? payload
+        : payload && typeof payload === "object"
+          ? String(
+              (payload as { text?: unknown; title?: unknown; task?: unknown })
+                .text ??
+                (payload as { title?: unknown }).title ??
+                (payload as { task?: unknown }).task ??
+                c.text,
+            )
+          : c.text;
+    db.addTodo(value.split(/\r?\n/)[0].trim() || c.text);
     notify();
     return {};
   }

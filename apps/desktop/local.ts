@@ -82,6 +82,11 @@ export class Local {
         typeof item.done === "boolean",
     );
   }
+  get todoApi() {
+    return this.get<{ endpoint: string; key?: string }>("todoApi", {
+      endpoint: "",
+    });
+  }
   addTodo(text: string) {
     const value = text.trim();
     if (!value || value.length > 120) throw Error("待办内容需为 1 至 120 个字");

@@ -1,29 +1,17 @@
-// HuaPet 小窝、装扮与舞台入口，连接合影相册、双人状态、设置、正式版更新、天气关心、配对与 Codex 联动、互动和信箱。
-import { Pair } from "./friends";
-import { PairPresence } from "./teammates";
+// HuaPet 本地版工作区，提供首页待办、角色装扮与动作展示、桌宠设置。
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Home,
-  Mail,
   Paintbrush,
-  Send,
-  Users,
-  ArrowRight,
-  RefreshCw,
   Settings2,
-  ChevronRight,
+  Plus,
+  Trash2,
 } from "lucide-react";
 import { dress, prepareTransition } from "./companion";
-import { InteractionPage } from "./interaction";
-import { Inbox } from "./inbox";
 import { Stage } from "./canvas";
-import { UpdateButton } from "./update-button";
-import { WeatherCard, WeatherSettings } from "./weather-panel";
 import { Wardrobe } from "./wardrobe";
-import { CodexSettings } from "./pairing";
-import { Identity, Personalization, peerName, peerStatus } from "./personal";
-import { journey } from "./journey";
+import { UpdateButton } from "./update-button";
 import {
   tricks,
   groups,
@@ -35,8 +23,8 @@ import {
   type Bridge,
 } from "./model";
 const isStage = location.hash === "#stage";
-const tabs = ["小窝", "装扮", "互动", "信箱", "配对", "设置"];
-const icons = [Home, Paintbrush, Send, Mail, Users, Settings2];
+const tabs = ["首页", "装扮与动作", "设置"];
+const icons = [Home, Paintbrush, Settings2];
 type Run = (c: Command, message?: string) => ReturnType<Bridge["run"]>;
 function Feedback({ s, version }: { s: Snapshot; version: string }) {
   const [detail, edit] = useState("");
@@ -197,25 +185,194 @@ function UpdateSettings({
     </section>
   );
 }
+function TodoList({ s, run }: { s: Snapshot; run: Run }) {
+  const [text, setText] = useState("");
+  const todos = s.todos ?? [];
+  const add = async () => {
+    const value = text.trim();
+    if (!value) return;
+    const result = await run({ op: "todo", action: "add", text: value });
+    if (!result.error) setText("");
+  };
+  return (
+    <section className="todo-card">
+      <div className="row todo-heading">
+        <div>
+          <h2>今天要做什么</h2>
+          <small>待办只保存在这台电脑，随时可以勾掉或删除。</small>
+        </div>
+        <strong>{todos.filter((item) => !item.done).length} 项未完成</strong>
+      </div>
+      <form
+        className="todo-add"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void add();
+        }}
+      >
+        <input
+          value={text}
+          maxLength={120}
+          placeholder="例如：给桌宠换一套新衣服"
+          aria-label="新增待办"
+          onChange={(event) => setText(event.target.value)}
+        />
+        <button className="primary" disabled={!text.trim()}>
+          <Plus />
+          添加
+        </button>
+      </form>
+      <div className="todo-items" role="list">
+        {todos.length ? (
+          todos.map((item) => (
+            <div className="todo-item" role="listitem" key={item.id}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={item.done}
+                  onChange={() =>
+                    void run({ op: "todo", action: "toggle", id: item.id })
+                  }
+                />
+                <span className={item.done ? "done" : undefined}>{item.text}</span>
+              </label>
+              <button
+                className="icon-button"
+                title="删除待办"
+                aria-label="删除待办"
+                onClick={() =>
+                  void run({ op: "todo", action: "remove", id: item.id })
+                }
+              >
+                <Trash2 />
+              </button>
+            </div>
+          ))
+        ) : (
+          <p className="empty-todo">还没有待办，写下一件想完成的小事吧。</p>
+        )}
+      </div>
+    </section>
+  );
+}
+
+const localToggles = [
+  ["autoStart", "开机自启", "登录 Windows 后自动启动桌宠。"],
+  ["hideFullscreen", "全屏时隐藏", "进入全屏或演示时暂时隐藏桌宠。"],
+  ["roam", "桌面散步", "让桌宠在当前屏幕走走停停。"],
+  ["inertia", "抛掷和回弹", "拖动桌宠时保留轻微惯性。"],
+  ["bubbles", "心情气泡", "偶尔显示一句轻松的本地气泡。"],
+  ["dnd", "勿扰", "暂时隐藏桌宠，待办仍然保留。"],
+  ["reduced", "减少动态效果", "暂停表演和散步，保留静态桌宠。"],
+] as const;
+function LocalSettings({ s, run }: { s: Snapshot; run: Run }) {
+  const p = s.prefs;
+  const size = p.autoSize ? (s.desktopSize ?? p.size) : p.size;
+  const [drag, setDrag] = useState<number>();
+  return (
+    <section className="local-settings">
+      <section className="size-setting">
+        <div className="row">
+          <div>
+            <h2>桌宠大小</h2>
+            <small>拖动滑杆即可调整桌面上的显示尺寸。</small>
+          </div>
+          <button
+            aria-pressed={p.autoSize}
+            onClick={() =>
+              void run({ op: "preferences", patch: { autoSize: !p.autoSize, size } })
+            }
+          >
+            跟随屏幕
+          </button>
+        </div>
+        <label className="line">
+          <small>小</small>
+          <input
+            type="range"
+            aria-label="桌宠大小"
+            min="80"
+            max="240"
+            value={drag ?? size}
+            onChange={(event) => {
+              const value = +event.target.value;
+              setDrag(value);
+              void run({ op: "preferences", patch: { size: value, autoSize: false } }).finally(() =>
+                setDrag((last) => (last === value ? undefined : last)),
+              );
+            }}
+          />
+          <small>大</small>
+          <strong>{drag ?? size} px</strong>
+        </label>
+      </section>
+      <section className="settings-list">
+        {localToggles.map(([key, title, desc]) => (
+          <label className="row" key={key}>
+            <span>
+              {title}
+              <small>{desc}</small>
+            </span>
+            <input
+              type="checkbox"
+              checked={p[key]}
+              onChange={(event) =>
+                void run({ op: "preferences", patch: { [key]: event.target.checked } })
+              }
+            />
+          </label>
+        ))}
+      </section>
+    </section>
+  );
+}
+
+function MotionBoard({ s, run }: { s: Snapshot; run: Run }) {
+  const [groupIndex, pickGroup] = useState(0);
+  return (
+    <section className="motion-board">
+      <div className="row title">
+        <div>
+          <h2>动作展示</h2>
+          <small>点一下动作，桌宠会立刻回应。</small>
+        </div>
+        <strong>{Object.keys(tricks).length} 个动作</strong>
+      </div>
+      <div className="line play-groups" role="group" aria-label="动作分类">
+        {groups.map((group, index) => (
+          <button
+            key={group.title}
+            aria-pressed={groupIndex === index}
+            onClick={() => pickGroup(index)}
+          >
+            {group.title}
+          </button>
+        ))}
+      </div>
+      <div className="grid motion-grid">
+        {groups[groupIndex].items.map((motion) => (
+          <button
+            key={motion}
+            disabled={s.prefs.reduced}
+            onClick={() => void run({ op: "do", motion })}
+          >
+            <span aria-hidden="true">{trickIcons[motion]}</span>
+            {tricks[motion]}
+          </button>
+        ))}
+      </div>
+      {s.prefs.reduced && <p>关闭设置中的「减少动态效果」即可播放动作。</p>}
+    </section>
+  );
+}
 function App() {
   const [s, set] = useState<Snapshot>(),
     [scene, play] = useState<Scene>(),
     [tab, go] = useState(0),
-    [friends, showFriends] = useState(true),
-    [groupIndex, pickGroup] = useState(0),
     [note, tell] = useState(""),
     [busy, lock] = useState(false);
-  const [update, showUpdate] = useState<UpdateInfo>();
-  const [focus, compose] = useState(0);
-  const [opened, open] = useState("");
   useEffect(() => {
     window.pet.listen(set);
-    if (!isStage) {
-      window.pet.update(showUpdate);
-      void window.pet.run({ op: "upgrade", task: "status" }).then((r) => {
-        if (r.update) showUpdate((previous) => previous ?? r.update);
-      });
-    }
     window.pet.size((size, autoSize) =>
       set(
         (prev) =>
@@ -226,27 +383,14 @@ function App() {
           },
       ),
     );
-    window.pet.tasks((codex) =>
-      set((previous) => previous && { ...previous, codex }),
-    );
     window.pet.play(play);
-    window.pet.home((album) => {
-      go(album ? 2 : 0);
-      if (album) showFriends(true);
+    window.pet.home(() => {
+      go(0);
       document.querySelector("main")?.scrollTo(0, 0);
-      open("");
       tell("");
-    });
-    window.pet.inbox((id) => {
-      go(3);
-      open(id ?? "");
-      compose((v) => v + 1);
-      if (id) void window.pet.run({ op: "open", id });
     });
     void window.pet.run({ op: "state" }).then((r) => {
       if (r.startPage === "wardrobe") go(1);
-      if (r.startPage === "interaction") go(2);
-      if (r.startPage === "pair") go(4);
       if (r.state) set(r.state);
       else tell(r.error || "无法加载");
     });
@@ -261,17 +405,14 @@ function App() {
   if (isStage) return <Stage stage state={s} scene={scene} />;
   const run: Run = async (c, message) => {
     if (
-      c.op === "upgrade" ||
       c.op === "preferences" ||
-      c.op === "profile" ||
+      c.op === "todo" ||
       (c.op === "backdrop" && c.action === "read") ||
       c.op === "save" ||
       c.op === "selectPet" ||
       c.op === "outfit" ||
       c.op === "skirt" ||
-      c.op === "introSeen" ||
-      c.op === "open" ||
-      c.op === "message"
+      c.op === "introSeen"
     ) {
       const result = await window.pet.run(c);
       if (result.error || message) tell(result.error || message || "");
@@ -287,18 +428,21 @@ function App() {
       lock(false);
     }
   };
-  const unread = s.mail.filter((m) => !m.seen).length;
   const page = (i: number) => {
-    showFriends(true);
     go(i);
     document.querySelector("main")?.scrollTo(0, 0);
-    open("");
     tell("");
   };
   return (
     <div className="shell">
       <aside>
-        <Identity s={s} run={run} />
+        <div className="local-brand">
+          <img src="./icon.png" width="38" height="38" alt="" />
+          <span>
+            <strong>HuaPet</strong>
+            <small>本地桌宠</small>
+          </span>
+        </div>
         <nav>
           {tabs.map((v, i) => {
             const Icon = icons[i];
@@ -310,33 +454,15 @@ function App() {
               >
                 <Icon />
                 {v}
-                {i === 3 && !!unread && <b>{unread}</b>}
               </button>
             );
           })}
         </nav>
-        <footer>
-          <UpdateButton status={update} run={run} compact />
-          <PairPresence s={s} toPair={() => page(4)} />
-        </footer>
+        <footer><small>数据保存在本机</small></footer>
       </aside>
       <main>
         <div className="top">
-          {tab === 4 && s.codex ? (
-            <div className="pair-switch" role="group" aria-label="配对与联动">
-              <button aria-pressed={friends} onClick={() => showFriends(true)}>
-                双人配对
-              </button>
-              <button
-                aria-pressed={!friends}
-                onClick={() => showFriends(false)}
-              >
-                Codex 联动
-              </button>
-            </div>
-          ) : (
-            <strong>{tabs[tab]}</strong>
-          )}
+          <strong>{tabs[tab]}</strong>
           {tab === 0 && (
             <button
               disabled={busy}
@@ -344,13 +470,6 @@ function App() {
             >
               <Home />
               {s.prefs.dnd ? "关闭勿扰并找回" : "找回桌宠"}
-            </button>
-          )}
-          {s.pending > 0 && <small>{s.pending} 封待投递</small>}
-          {s.account && (
-            <button disabled={busy} onClick={() => run({ op: "sync" })}>
-              <RefreshCw />
-              同步
             </button>
           )}
         </div>
@@ -363,124 +482,26 @@ function App() {
                   <h1>{s.pet.displayName}</h1>
                   <p>
                     {s.prefs.dnd
-                      ? "正在勿扰，信箱依旧开着。"
+                      ? "正在勿扰，待办和设置仍然可用。"
                       : s.prefs.reduced
                         ? "今天安安静静地陪着你。"
-                        : s.outing?.current
-                          ? journey(s.outing).hint
-                          : s.pair
-                            ? peerStatus(s)
-                              ? peerName(s) + " · " + peerStatus(s)
-                              : "点红爪印看私信，点任务气泡回 Codex。"
-                            : s.codex?.enabled
-                              ? "右键回小窝，点任务气泡回 Codex。"
-                              : "左键点开小菜单，拖动提起，右键回小窝。"}
+                        : "左键点开小菜单，拖动提起，右键回到这里。"}
                   </p>
                   <button
                     className="primary"
-                    onClick={() => page(s.pair ? 3 : 2)}
+                    onClick={() => page(1)}
                   >
-                    <Send />
-                    {s.pair ? "留句话" : "去互动"}
-                    <ArrowRight />
+                    <Paintbrush />
+                    去换装和玩耍
                   </button>
                 </div>
-                {s.pair ? (
-                  <button
-                    className="meadow-pet"
-                    aria-label="打开配对信箱"
-                    onClick={() => {
-                      page(3);
-                      compose((v) => v + 1);
-                    }}
-                  >
-                    <Stage state={s} scene={scene} />
-                  </button>
-                ) : (
-                  <Stage state={s} scene={scene} />
-                )}
+                <Stage state={s} scene={scene} />
               </section>
-              <WeatherCard s={s} run={run} />
-              <div className="row title">
-                <h2>陪它玩一会儿</h2>
-                <button onClick={() => page(1)}>
-                  换装扮
-                  <ChevronRight />
-                </button>
-              </div>
-              <div
-                className="line play-groups"
-                role="group"
-                aria-label="动作分类"
-              >
-                {groups.map((g, i) => (
-                  <button
-                    key={g.title}
-                    aria-pressed={groupIndex === i}
-                    onClick={() => pickGroup(i)}
-                  >
-                    {g.title}
-                  </button>
-                ))}
-                <small>共 {Object.keys(tricks).length} 个动作</small>
-              </div>
-              <div className="grid">
-                {groups[groupIndex].items.map((motion) => (
-                  <button
-                    key={motion}
-                    disabled={s.prefs.reduced}
-                    onClick={() => run({ op: "do", motion })}
-                  >
-                    <span aria-hidden="true">{trickIcons[motion]}</span>
-                    {tricks[motion]}
-                  </button>
-                ))}
-              </div>
-              {s.prefs.reduced && (
-                <p>在设置里关闭「减少动态效果」即可播放动作。</p>
-              )}
+              <TodoList s={s} run={run} />
             </>
           )}
-          {tab === 1 && <Wardrobe s={s} run={run} />}
-          {tab === 5 && (
-            <>
-              <Personalization s={s} run={run} />
-              <WeatherSettings s={s} run={run} />
-              {update && <UpdateSettings run={run} s={s} status={update} />}
-            </>
-          )}
-          {tab === 2 && (
-            <InteractionPage
-              key={s.pair ?? "single"}
-              s={s}
-              run={run}
-              page={page}
-            />
-          )}
-          {tab === 3 && (
-            <Inbox
-              key={s.pair ?? "single"}
-              s={s}
-              run={run}
-              focus={focus}
-              opened={opened}
-              scene={scene}
-              open={open}
-              compose={() => compose((v) => v + 1)}
-              toPair={() => page(4)}
-              clearScene={() => play(undefined)}
-            />
-          )}
-          {tab === 4 && (
-            <>
-              {s.codex && !friends && (
-                <CodexSettings s={s} state={s.codex} run={run} />
-              )}
-              <div hidden={!!s.codex && !friends}>
-                <Pair s={s} run={run} page={page} />
-              </div>
-            </>
-          )}
+          {tab === 1 && <><Wardrobe s={s} run={run} /><MotionBoard s={s} run={run} /></>}
+          {tab === 2 && <LocalSettings s={s} run={run} />}
         </fieldset>
       </main>
       {note && <output>{note}</output>}

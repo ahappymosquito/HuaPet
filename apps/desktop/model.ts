@@ -1,4 +1,4 @@
-// 桌面窗口共享的启动页、设置、天气、舞台手势、串门合影、更新、身份、衣柜、信箱、Codex 任务场景和装扮命令，不含中转凭据。
+// 桌面窗口共享的启动页、设置、待办、天气、舞台手势、串门合影、更新、身份、衣柜、信箱、Codex 任务场景和装扮命令，不含中转凭据。
 import { targets } from "./gesture";
 import { displayModes } from "./tasks";
 import {
@@ -151,6 +151,13 @@ export const prefs = z.object({
   reduced: z.boolean(),
   side: z.enum(["left", "right"]),
 });
+export type Todo = {
+  id: string;
+  text: string;
+  done: boolean;
+  created: number;
+};
+const todoText = z.string().trim().min(1).max(120);
 const schedule = z.object({
   pair: uuid,
   version: uuid.optional(),
@@ -180,6 +187,12 @@ export const command = z.discriminatedUnion("op", [
     })
     .strict(),
   z.object({ op: z.literal("preferences"), patch: prefs.partial().strict() }),
+  z.object({
+    op: z.literal("todo"),
+    action: z.enum(["add", "toggle", "remove"]),
+    id: z.string().max(64).optional(),
+    text: todoText.optional(),
+  }),
   z.object({ op: z.literal("profile"), patch: profile.partial() }),
   z.object({ op: z.literal("message"), pair: uuid, text: newMessage }),
   z.object({ op: z.literal("outfit"), outfit: z.enum(outfits) }),
@@ -321,6 +334,7 @@ export type Mail = Letter & {
 export type Snapshot = {
   linux?: boolean;
   weather?: import("./weather").WeatherState;
+  todos?: Todo[];
   profile?: z.infer<typeof profile>;
   peerProfile?: z.infer<typeof profile>;
   messages?: boolean;

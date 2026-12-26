@@ -1,9 +1,9 @@
 {
   "name": "huapet",
-  "productName": "HuaPet",
-  "version": "0.8.0",
+  "productName": "HuaPet 本地版",
+  "version": "0.8.1",
   "private": true,
-  "description": "花伴 · 双人桌宠与来访信箱",
+  "description": "花伴 · 本地单客户端桌宠与待办",
   "author": "HuaPet",
   "license": "UNLICENSED",
   "main": "dist/main.cjs",

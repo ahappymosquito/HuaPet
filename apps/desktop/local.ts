@@ -1,4 +1,4 @@
-// 管理 SQLite 本机资料、各角色装扮、桌宠设置、永久信箱、待投递队列、串门、明信片与同步游标。
+// 管理 SQLite 本机资料、各角色装扮、桌宠设置、待办、永久信箱、待投递队列、串门、明信片与同步游标。
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import {
@@ -12,7 +12,7 @@ import {
   type page,
 } from "../../packages/protocol";
 import type { z } from "zod";
-import type { Mail, Schedule, Snapshot } from "./model";
+import type { Mail, Schedule, Snapshot, Todo } from "./model";
 import {
   currentOutfit,
   type Art,
@@ -72,6 +72,37 @@ export class Local {
   }
   get closet() {
     return this.get<NonNullable<Snapshot["closet"]>>("closet", {});
+  }
+  get todos(): Todo[] {
+    return this.get<Todo[]>("todos", []).filter(
+      (item) =>
+        !!item &&
+        typeof item.id === "string" &&
+        typeof item.text === "string" &&
+        typeof item.done === "boolean",
+    );
+  }
+  addTodo(text: string) {
+    const value = text.trim();
+    if (!value || value.length > 120) throw Error("待办内容需为 1 至 120 个字");
+    const item: Todo = {
+      id: randomUUID(),
+      text: value,
+      done: false,
+      created: Date.now(),
+    };
+    this.set("todos", [item, ...this.todos].slice(0, 100));
+  }
+  toggleTodo(id: string) {
+    this.set(
+      "todos",
+      this.todos.map((item) =>
+        item.id === id ? { ...item, done: !item.done } : item,
+      ),
+    );
+  }
+  removeTodo(id: string) {
+    this.set("todos", this.todos.filter((item) => item.id !== id));
   }
   selectPet(skin: Pet["skin"]) {
     if (skin === this.pet.skin) return;

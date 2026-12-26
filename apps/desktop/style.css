@@ -1,4 +1,4 @@
-/* HuaPet 侧栏身份、双宠在线状态与更新入口、聚光灯选角、即时设置、天气关心、配对与 Codex 联动、串门互动与明信片、分组信箱和透明舞台。 */
+/* HuaPet 本地版侧栏、待办卡片、角色装扮、动作展示、桌宠设置和透明舞台。 */
 :root {
   --sky: #db9161;
   --primary: #974124;
@@ -138,6 +138,29 @@ aside {
 aside {
   position: relative;
   min-width: 0;
+}
+.local-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 6px;
+}
+.local-brand img {
+  border-radius: 12px;
+  box-shadow: 0 4px 12px rgb(151 65 36 / 18%);
+}
+.local-brand strong,
+.local-brand small {
+  display: block;
+}
+.local-brand strong {
+  color: var(--primary);
+  font-size: 17px;
+}
+.local-brand small,
+footer small {
+  color: var(--muted);
+  font-size: 12px;
 }
 .identity summary,
 .fold summary {
@@ -423,6 +446,7 @@ small {
   overflow: hidden;
   background: #ffead1 url("./room.png") center / 100% 100% no-repeat;
   height: 246px;
+  box-shadow: 0 14px 32px rgb(151 65 36 / 10%);
 }
 .greeting {
   position: absolute;
@@ -478,6 +502,100 @@ small {
 .play-groups button[aria-pressed="true"] {
   background: var(--primary);
   color: white;
+}
+.todo-card,
+.motion-board,
+.local-settings {
+  margin-top: 22px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--paper);
+  box-shadow: 0 10px 26px rgb(72 41 19 / 6%);
+}
+.todo-heading,
+.motion-board .title {
+  border: 0;
+  padding: 0;
+}
+.todo-heading strong,
+.motion-board .title strong {
+  color: var(--primary);
+  font-size: 13px;
+}
+.todo-add {
+  display: flex;
+  gap: 10px;
+  margin: 18px 0 6px;
+}
+.todo-add input {
+  flex: 1;
+  width: auto;
+  margin: 0;
+}
+.todo-add button {
+  flex: 0 0 auto;
+}
+.todo-items {
+  display: grid;
+  gap: 4px;
+}
+.todo-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 3px 4px 3px 8px;
+  border-radius: 10px;
+}
+.todo-item:hover {
+  background: var(--tint);
+}
+.todo-item label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.todo-item label input {
+  flex: 0 0 20px;
+  margin: 0;
+}
+.todo-item label span {
+  overflow-wrap: anywhere;
+}
+.todo-item label span.done {
+  color: #aa9a8e;
+  text-decoration: line-through;
+}
+.icon-button {
+  padding: 7px;
+  color: var(--muted);
+}
+.icon-button svg {
+  width: 16px;
+  height: 16px;
+}
+.empty-todo {
+  margin: 12px 0 0;
+  padding: 10px;
+  border-radius: 10px;
+  background: #fff7ec;
+  text-align: center;
+}
+.motion-board {
+  margin-bottom: 24px;
+}
+.motion-grid {
+  margin-top: 12px;
+}
+.settings-list {
+  margin-top: 22px;
+}
+.settings-list .row {
+  padding: 14px 0;
 }
 .play-groups small {
   margin-left: auto;

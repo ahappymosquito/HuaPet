@@ -1,4 +1,4 @@
-// 管理桌宠窗口、舞台交互、串门合影、装扮、更新、天气、私信与双人互动，按来源调度本机 Codex 提醒和日常动作。
+// 管理本地版桌宠窗口、舞台交互、待办、装扮与动作，保持桌面菜单和本机 SQLite 状态同步。
 import { album, keepCard, photograph, shareable } from "./postcard";
 import { previewFor } from "./attention";
 import { showPopup } from "./popup";
@@ -45,19 +45,17 @@ import { readWeather } from "./weather-source";
 let weather: WeatherCare;
 let codex: CodexController;
 declare const UPDATE_KEY: string, DESKTOP_VERSION: string;
+// 本地版只使用本机 SQLite 和桌宠舞台，不连接中转、天气或 Codex。
+const LOCAL_ONLY = true;
 // X11 / XWayland 支持桌宠绝对定位、光标命中和跨屏拖动。
 const linux = process.platform === "linux";
 const startPage = app.isPackaged
   ? undefined
-  : process.argv.includes("--interaction")
-    ? "interaction"
-    : process.argv.includes("--pair")
-      ? "pair"
-      : process.argv.includes("--wardrobe")
-        ? "wardrobe"
-        : undefined;
+  : process.argv.includes("--wardrobe")
+    ? "wardrobe"
+    : undefined;
 if (linux) app.commandLine.appendSwitch("ozone-platform", "x11");
-const profile = process.env.HUAPET_PROFILE || "Pajamas";
+const profile = process.env.HUAPET_PROFILE || "Local";
 if (profile && /^[a-zA-Z0-9_-]{1,32}$/.test(profile)) {
   const dir = join(app.getPath("appData"), "HuaPet-" + profile);
   mkdirSync(dir, { recursive: true });
@@ -193,6 +191,26 @@ function options(): MenuItemConstructorOptions[] {
     desk.refresh();
     visibility();
     notify();
+  }
+  if (LOCAL_ONLY) {
+    return [
+      { label: "打开本地工作区", click: show },
+      { label: desk.asleep ? "叫醒它" : "睡到我叫醒", click: nap },
+      {
+        label: "陪它玩",
+        enabled: active,
+        submenu: groups.map((g) => ({
+          label: g.title,
+          submenu: g.items.map((motion) => ({
+            label: tricks[motion],
+            click: () => doTrick(motion),
+          })),
+        })),
+      },
+      { label: "找回桌宠", click: recoverPet },
+      { type: "separator" },
+      { label: "退出 HuaPet 本地版", click: () => app.quit() },
+    ];
   }
   const target = client.pair;
   const items: MenuItemConstructorOptions[] = [
@@ -348,7 +366,7 @@ let demoAt = 0,
   tripKey = "",
   hosting = false;
 function currentTrip() {
-  return client.pair ? client.outing : demoOuting(demoAt, Date.now());
+  return LOCAL_ONLY ? undefined : client.pair ? client.outing : demoOuting(demoAt, Date.now());
 }
 function snapshot() {
   return {
@@ -360,6 +378,7 @@ function snapshot() {
     intro: db.get("hookIntro", false),
     pet: db.localPet,
     closet: db.closet,
+    todos: db.todos,
     codex: codex.state,
     outing: currentTrip(),
     demo: !!demoAt && !client.pair,
@@ -459,12 +478,15 @@ function loginItem(enabled?: boolean) {
   if (
     process.platform !== "win32" ||
     !app.isPackaged ||
-    profile !== "Pajamas"
+    (profile !== "Pajamas" && profile !== "Local")
   ) {
     if (enabled) throw Error("请在 Windows 正式版中设置开机自启");
     return false;
   }
-  const item = { path: process.execPath, name: "HuaPet" };
+  const item = {
+    path: process.execPath,
+    name: profile === "Local" ? "HuaPet 本地版" : "HuaPet",
+  };
   if (enabled !== undefined)
     app.setLoginItemSettings({ ...item, openAtLogin: enabled });
   return app.getLoginItemSettings(item).openAtLogin;
@@ -601,6 +623,16 @@ async function execute(
       return {};
     }
     visibility();
+    notify();
+    return {};
+  }
+  if (c.op === "todo") {
+    if (c.action === "add") {
+      if (!c.text) return { error: "请填写待办内容" };
+      db.addTodo(c.text);
+    } else if (!c.id) return { error: "找不到这条待办" };
+    else if (c.action === "toggle") db.toggleTodo(c.id);
+    else db.removeTodo(c.id);
     notify();
     return {};
   }
@@ -1069,8 +1101,10 @@ async function start() {
         })
       ).response === 1,
   });
-  await codex.restore();
-  setInterval(() => codex.tick(), 1000);
+  if (!LOCAL_ONLY) {
+    await codex.restore();
+    setInterval(() => codex.tick(), 1000);
+  }
   refreshTray();
   ipcMain.on("body-ready", (e) => {
     if (e.sender === stage.webContents && e.senderFrame?.url === url + "#stage")
@@ -1130,32 +1164,37 @@ async function start() {
   powerMonitor.on("unlock-screen", () => {
     locked = false;
     visibility();
-    void client.sync();
+    if (!LOCAL_ONLY) void client.sync();
   });
   powerMonitor.on("resume", () => {
     visibility();
-    void weather.tick();
-    void client.sync();
+    if (!LOCAL_ONLY) {
+      void weather.tick();
+      void client.sync();
+    }
   });
   setInterval(visibility, 1100);
   setInterval(() => {
     if (!quitting && journey(currentTrip()).key !== tripKey) notify();
   }, 500);
-  setInterval(() => {
-    const t = client.outing;
-    if (
-      !quitting &&
-      t &&
-      !client.running &&
-      (t.current || (!client.push && t.mode !== "off"))
-    )
-      void client.sync();
-  }, 5000);
+  if (!LOCAL_ONLY)
+    setInterval(() => {
+      const t = client.outing;
+      if (
+        !quitting &&
+        t &&
+        !client.running &&
+        (t.current || (!client.push && t.mode !== "off"))
+      )
+        void client.sync();
+    }, 5000);
   const checkAutomatic = () => {
     if (!quitting && app.isPackaged) void updates.automatic();
   };
-  setTimeout(checkAutomatic, 5000);
-  setInterval(checkAutomatic, 6 * 3600 * 1000);
+  if (!LOCAL_ONLY) {
+    setTimeout(checkAutomatic, 5000);
+    setInterval(checkAutomatic, 6 * 3600 * 1000);
+  }
   // 移动时由可见舞台的刷新回调驱动，失焦或沉睡时由低频计时器兜底。
   let lastPulse = 0;
   ipcMain.on("stage-pulse", (e) => {
@@ -1170,15 +1209,17 @@ async function start() {
     if (!quitting && now - lastPulse > 45)
       desk.tick(now, hosting || client.duet?.leader === false);
   }, 50);
-  void weather.tick();
-  setInterval(() => {
-    if (weather.state()) notify();
+  if (!LOCAL_ONLY) {
     void weather.tick();
-    hintWeather();
+    setInterval(() => {
+      if (weather.state()) notify();
+      void weather.tick();
+      hintWeather();
+      void client.sync();
+    }, 60000);
+    client.connect();
     void client.sync();
-  }, 60000);
-  client.connect();
-  void client.sync();
+  }
 }
 if (!app.requestSingleInstanceLock()) app.quit();
 else {

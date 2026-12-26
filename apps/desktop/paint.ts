@@ -432,21 +432,35 @@ export function paint(c: Ink, v: View) {
   } else if (v.visitor && step === "still" && !body.asleep && !reduced) {
     const center = Math.max(size * 0.8, Math.min(width - size * 0.8, foot.x));
     const spacing = v.photo ? 0.23 : 0.37;
+    const arriving =
+      !!scene && "outing" in scene && scene.outing && scene.slot === "arrive";
+    const guestMotion = arriving ? m : v.photo ? "heart" : "wave";
+    const hostMotion = arriving
+      ? m === "wave"
+        ? "bow"
+        : m
+      : v.photo
+        ? "hug"
+        : "idle";
     const guestHead = drawActor(
       c,
       v.visitor,
-      v.photo ? "heart" : "wave",
-      v.photo ? 1100 : clock,
+      guestMotion,
+      v.photo || arriving ? ms : clock,
       { x: center - size * spacing, y: foot.y },
       size * 0.74,
-      { ...v, flow: undefined, preview: v.photo ? undefined : "arrive" },
+      {
+        ...v,
+        flow: undefined,
+        preview: v.photo || arriving ? undefined : "arrive",
+      },
       1,
     );
     const hostHead = drawActor(
       c,
       pet,
-      v.photo ? "hug" : "idle",
-      v.photo ? 1100 : clock,
+      hostMotion,
+      v.photo || arriving ? ms : clock,
       { x: center + size * spacing, y: foot.y },
       size * 0.74,
       { ...v, flow: undefined, scene: undefined },

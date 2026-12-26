@@ -536,6 +536,21 @@ test("各端一只：无素材寄信、回礼、重拉与换装回放均只传�
   assert.equal(b.db.pet.skin, "fox");
   assert.equal(a.db.jobs().length + b.db.jobs().length, 0);
 });
+
+test("送心意先在本机播放，服务端确认后不重复播放", async (t) => {
+  const { a, b, pair, clips } = await setup(t, false);
+  a.queue("flower", pair, undefined, true);
+  assert.deepEqual(clips.a, [
+    { motion: "flower", exchange: "out", letterId: undefined },
+  ]);
+  await a.sync();
+  assert.equal(clips.a.length, 1);
+  await b.sync();
+  assert.deepEqual(clips.b, [
+    { motion: "flower", exchange: "in", letterId: b.db.mail()[0].id },
+  ]);
+});
+
 test("纯动作自动互动仍需接收方门牌，自动确认一次，关门后停止", async (t) => {
   const { a, b, pair, clips, admin } = await setup(t, false);
   const plan = { kind: "tea", hours: 6, pair } as const;

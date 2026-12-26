@@ -282,7 +282,7 @@ function options(): MenuItemConstructorOptions[] {
         label,
         click: () => {
           if (target === client.pair && (client.actionsOnly || client.shared))
-            client.queue(kind, target);
+            client.queue(kind, target, undefined, true);
         },
       })),
     });
@@ -366,7 +366,11 @@ let demoAt = 0,
   tripKey = "",
   hosting = false;
 function currentTrip() {
-  return LOCAL_ONLY ? undefined : client.pair ? client.outing : demoOuting(demoAt, Date.now());
+  return LOCAL_ONLY
+    ? undefined
+    : client.pair
+      ? client.outing
+      : demoOuting(demoAt, Date.now());
 }
 function snapshot() {
   return {
@@ -400,6 +404,18 @@ function notify() {
       if (visit?.phase === "pending" && !visit.host)
         play({ motion: "wave", slot: "depart" });
       else if (
+        visit?.phase === "away" &&
+        visit.host &&
+        previous.includes("/pending/true")
+      ) {
+        play({ motion: "wave", slot: "arrive", outing: true });
+      } else if (
+        visit?.phase === "gift" &&
+        visit.host &&
+        previous.includes("/away/true")
+      ) {
+        play({ motion: "flower", exchange: "out" });
+      } else if (
         visit?.phase === "gift" &&
         !visit.host &&
         db.get("lastGift", "") !== visit.id
@@ -918,7 +934,7 @@ async function execute(
   }
   if (c.op === "unlink" && client.pair)
     await client.request("pairs/" + client.pair, undefined, "DELETE");
-  if (c.op === "send") client.queue(c.kind, c.pair);
+  if (c.op === "send") client.queue(c.kind, c.pair, undefined, true);
   if (c.op === "open" || c.op === "respond") {
     const m = db.findMail(c.id);
     if (!m) return { error: "找不到这封信" };
@@ -929,7 +945,7 @@ async function execute(
       if (m.mock) {
         db.put({ ...m, answer: c.kind });
         play({ motion: c.kind, exchange: "out", letterId: m.id });
-      } else client.queue(c.kind, m.pair, m.id);
+      } else client.queue(c.kind, m.pair, m.id, true);
     }
   }
   if (["enter", "bind", "unlink", "sync", "revoke"].includes(c.op))

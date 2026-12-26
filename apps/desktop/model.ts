@@ -377,6 +377,7 @@ export type Scene =
       letterId?: never;
       mailId?: string;
       slot?: Slot;
+      outing?: true;
       // 提问与审批使用同一个可覆盖的 waiting 槽，内置演出区分两种手势。
       question?: boolean;
       hint?: string;

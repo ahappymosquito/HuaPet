@@ -26,7 +26,7 @@ import {
 } from "../../packages/protocol";
 import { Local } from "./local";
 import { visitingLook } from "./artwork";
-import type { Snapshot, Scene, Schedule } from "./model";
+import type { Interaction, Snapshot, Scene, Schedule } from "./model";
 
 export function origin(input: string) {
   const url = new URL(input);
@@ -148,6 +148,8 @@ export class Sync {
   online = false;
   lastSync?: number;
   private trip?: OutingState;
+  // 即时送出后记录已播放的本地动作，服务端回执到达时避免再次播放。
+  private optimistic = new Set<string>();
   get push() {
     return this.socket?.readyState === WebSocket.OPEN;
   }
@@ -442,7 +444,7 @@ export class Sync {
     this.notify();
     void this.sync();
   }
-  queue(kind: string, pair: string, letter?: string) {
+  queue(kind: string, pair: string, letter?: string, immediate = false) {
     const v = this.actionsOnly ? undefined : this.shared;
     if (
       !this.pair ||
@@ -452,16 +454,25 @@ export class Sync {
       throw Error("请先配对并分享当前形象");
     if (letter && this.db.jobs().some((j) => j.letter === letter)) return;
     this.db.set("failed", "");
+    const nonce = randomUUID();
     this.db.enqueue({
       path: letter ? "visits/" + letter + "/reaction" : "visits",
       body: {
         pair,
-        nonce: randomUUID(),
+        nonce,
         kind,
         ...(letter || !v ? {} : { version: v }),
       },
       letter,
     });
+    if (immediate && this.active) {
+      this.optimistic.add(letter ?? nonce);
+      this.play({
+        motion: kind as Interaction,
+        exchange: "out",
+        letterId: letter,
+      });
+    }
     this.notify();
     void this.sync();
   }
@@ -510,6 +521,11 @@ export class Sync {
     const jobs = this.db.jobs();
     const plan = this.db.plan;
     for (const row of rows) {
+      if (
+        this.optimistic.delete(row.nonce) ||
+        (row.incoming && row.answer && this.optimistic.delete(row.id))
+      )
+        continue;
       if (
         !row.incoming &&
         !row.text &&
